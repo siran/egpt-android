@@ -1,0 +1,159 @@
+package app.egpt.android.notify
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
+import app.egpt.android.MainActivity
+import app.egpt.android.net.Message
+import app.egpt.android.ui.cleanBeingText
+
+const val CH_CONNECTION = "connection"
+const val CH_MESSAGES = "messages"
+const val EXTRA_CHAT = "egpt_chat_id"
+const val KEY_REPLY = "reply_text"
+const val ACTION_REPLY = "app.egpt.android.REPLY"
+const val ACTION_MUTE = "app.egpt.android.MUTE"
+
+data class ChatRef(val id: String, val title: String, val being: String, val emoji: String)
+
+object Notifier {
+    private val lines = HashMap<String, ArrayDeque<String>>()
+    private val ids = HashMap<String, MutableSet<Int>>()
+
+    fun ensureChannels(ctx: Context) {
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+    }
+
+    fun stripMarkdown(text: String): String = text
+        .replace(Regex("```[a-zA-Z0-9]*"), "")
+        .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+        .replace(Regex("(?m)^\\s*#{1,6}\\s+"), "")
+        .replace(Regex("(?m)^\\s*[-*+]\\s+"), "• ")
+        .replace("**", "").replace("`", "")
+        .replace(Regex("(?<![\\w*])\\*(\\S[^*]*?)\\*"), "$1")
+        .replace(Regex("\\s*\\n\\s*"), " ")
+        .trim()
+
+    fun preview(chat: ChatRef, m: Message): String {
+        val body = stripMarkdown(cleanBeingText(m.text, chat.being))
+        val f = m.file ?: return body
+        return ("📎 ${f.name}" + if (body.isNotBlank()) " - $body" else "")
+    }
+
+    private fun title(chat: ChatRef) = "${chat.emoji} ${chat.being}".trim()
+    private fun summaryId(chat: ChatRef) = chat.id.hashCode()
+    private fun group(chat: ChatRef) = "egpt:" + chat.id
+
+    private fun tapIntent(ctx: Context, chat: ChatRef, id: Int): PendingIntent =
+        PendingIntent.getActivity(
+            ctx, id,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_CHAT, chat.id)
+                .setData(Uri.parse("egpt://chat/$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+    private fun extras(i: Intent, chat: ChatRef, id: Int, summary: Boolean): Intent = i
+        .putExtra(EXTRA_CHAT, chat.id).putExtra("title", chat.title).putExtra("being", chat.being)
+        .putExtra("emoji", chat.emoji).putExtra("nid", id).putExtra("summary", summary)
+        .setData(Uri.parse("egpt://${i.action}/$id"))
+
+    private fun builder(ctx: Context, chat: ChatRef, id: Int, summary: Boolean): NotificationCompat.Builder {
+        val reply = PendingIntent.getBroadcast(
+            ctx, id, extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_REPLY), chat, id, summary),
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val mute = PendingIntent.getBroadcast(
+            ctx, id, extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_MUTE), chat, id, summary),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(ctx, CH_MESSAGES)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title(chat))
+            .setSubText(chat.title)
+            .setContentIntent(tapIntent(ctx, chat, id))
+            .setAutoCancel(true)
+            .setGroup(group(chat))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .addAction(
+                NotificationCompat.Action.Builder(0, "Reply", reply)
+                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build())
+                    .setAllowGeneratedReplies(false).build()
+            )
+            .addAction(0, "Mute chat", mute)
+    }
+
+    private fun post(ctx: Context, id: Int, n: android.app.Notification) {
+        val nm = NotificationManagerCompat.from(ctx)
+        try { nm.notify(id, n) } catch (_: SecurityException) {}
+    }
+
+    private fun postSummary(ctx: Context, chat: ChatRef) {
+        val l = lines[chat.id] ?: return
+        val id = summaryId(chat)
+        val style = NotificationCompat.InboxStyle().setSummaryText(chat.title)
+        l.forEach { style.addLine(it) }
+        val n = builder(ctx, chat, id, true)
+            .setContentText(l.last())
+            .setStyle(style)
+            .setNumber(l.size)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setOnlyAlertOnce(true)
+            .build()
+        ids.getOrPut(chat.id) { mutableSetOf() }.add(id)
+        post(ctx, id, n)
+    }
+
+    private fun remember(chat: ChatRef, line: String) {
+        val l = lines.getOrPut(chat.id) { ArrayDeque() }
+        l.addLast(line)
+        while (l.size > 6) l.removeFirst()
+    }
+
+    @Synchronized
+    fun show(ctx: Context, chat: ChatRef, m: Message) {
+        val text = preview(chat, m)
+        val id = chat.id.hashCode() * 31 + (m.seq.toInt() + 1)
+        val n = builder(ctx, chat, id, false)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setWhen(if (m.ts > 0) m.ts else System.currentTimeMillis())
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .build()
+        ids.getOrPut(chat.id) { mutableSetOf() }.add(id)
+        remember(chat, text)
+        post(ctx, id, n)
+        postSummary(ctx, chat)
+    }
+
+    /** After a reply, show it on the notification that carried the reply box. */
+    @Synchronized
+    fun showReply(ctx: Context, chat: ChatRef, nid: Int, summary: Boolean, body: String) {
+        remember(chat, body)
+        if (!summary) {
+            val n = builder(ctx, chat, nid, false)
+                .setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setOnlyAlertOnce(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).build()
+            post(ctx, nid, n)
+        }
+        postSummary(ctx, chat)
+    }
+
+    @Synchronized
+    fun cancelChat(ctx: Context, chatId: String) {
+        val nm = NotificationManagerCompat.from(ctx)
+        ids.remove(chatId)?.forEach { nm.cancel(it) }
+        nm.cancel(chatId.hashCode())
+        lines.remove(chatId)
+    }
+}

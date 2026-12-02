@@ -241,6 +241,15 @@ class NodeApi(baseUrl: String, private val token: String?) {
         if (e.code == 404) null else throw e
     }
 
+    /** Node-wide event stream for notifications; resumes after `since`. */
+    fun openEvents(since: String, listener: EventSourceListener): EventSource {
+        val rb = req("/app/events" + if (since.isNotBlank()) "?since=${enc(since)}" else "")
+            .header("Accept", "text/event-stream")
+        if (since.isNotBlank()) rb.header("Last-Event-ID", since)
+        val client = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()
+        return EventSources.createFactory(client).newEventSource(rb.build(), listener)
+    }
+
     /** Live messages via SSE; reconnects from the last seen seq until collection stops. */
     fun events(chatId: String, since: () -> Long): Flow<Message> = callbackFlow {
         val factory = EventSources.createFactory(sseHttp)

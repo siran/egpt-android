@@ -39,6 +39,10 @@ import app.egpt.android.ui.originOf
 class WindowActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
 
+    override fun onStart() { super.onStart(); app.egpt.android.notify.NotifyState.onStart() }
+
+    override fun onStop() { app.egpt.android.notify.NotifyState.onStop(); super.onStop() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

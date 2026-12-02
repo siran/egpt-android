@@ -26,6 +26,10 @@ import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.notify.Notifications
+import app.egpt.android.notify.Notifier
+import app.egpt.android.notify.NotifyPrefs
+import app.egpt.android.notify.NotifyState
 import app.egpt.android.ui.WebHolder
 import app.egpt.android.ui.isWindowUrl
 import app.egpt.android.ui.originOf
@@ -94,6 +98,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val r = NodeApi(clean, null).pair(code.trim(), device)
         val p = Pairing(clean, r.token, r.nodeName, r.nodeVersion, device)
         pairingStore.save(p)
+        NotifyPrefs(ctx).reset()
         _pairing.value = p
     }
 
@@ -117,6 +122,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .also { window = it }
     }
 
+    val pendingChat = MutableStateFlow<String?>(null)
+
+    fun openChatFromNotification(id: String) {
+        pendingChat.value = id
+        Notifier.cancelChat(ctx, id)
+    }
+
+    fun setViewing(chatId: String?) {
+        val id = chatId?.takeIf { it.isNotBlank() && it != "null" }
+        NotifyState.viewing = id
+        if (id != null) Notifier.cancelChat(ctx, id)
+    }
+
     fun openWindow(url: String) {
         val p = _pairing.value ?: return
         if (!isWindowUrl(url, originOf(p.url))) { error.value = "Blocked window URL"; return }
@@ -134,6 +152,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unpair() {
         closeChat()
+        Notifications.setEnabled(ctx, false)
+        NotifyPrefs(ctx).reset()
         web?.destroy()
         web = null
         android.webkit.CookieManager.getInstance().removeAllCookies(null)

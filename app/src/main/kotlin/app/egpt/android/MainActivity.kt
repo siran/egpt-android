@@ -2,6 +2,9 @@ package app.egpt.android
 
 import android.os.Bundle
 import android.app.Activity
+import app.egpt.android.notify.EXTRA_CHAT
+import app.egpt.android.notify.Notifications
+import app.egpt.android.notify.NotifyState
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -53,15 +56,24 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState == null) {
+            handleShare(intent)
+            intent.getStringExtra(EXTRA_CHAT)?.let { vm.openChatFromNotification(it) }
+        }
+        Notifications.ensureRunning(this)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Root(vm) }
         }
     }
 
+    override fun onStart() { super.onStart(); NotifyState.onStart() }
+
+    override fun onStop() { NotifyState.onStop(); super.onStop() }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+        intent.getStringExtra(EXTRA_CHAT)?.let { vm.openChatFromNotification(it) }
     }
 
     private fun handleShare(intent: Intent) {
@@ -89,6 +101,18 @@ private fun Root(vm: AppViewModel) {
     LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
     val context = LocalContext.current
+    val pendingChat by vm.pendingChat.collectAsState()
+    val paired by vm.pairing.collectAsState()
+    LaunchedEffect(pendingChat, paired) {
+        val id = pendingChat
+        val p = paired
+        if (id != null && p != null) {
+            vm.webHolder(p.url).navigateChat(id)
+            tab = Tab.Chats
+            detail = null
+            vm.pendingChat.value = null
+        }
+    }
     LaunchedEffect(Unit) {
         vm.intents.collect {
             try {

@@ -1,0 +1,58 @@
+package app.egpt.android.notify
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import androidx.core.app.RemoteInput
+import app.egpt.android.data.PairingStore
+import app.egpt.android.net.NodeApi
+import app.egpt.android.net.describeError
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+/** Handles the Reply and Mute actions on message notifications. */
+class NotifyReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val chat = ChatRef(
+            intent.getStringExtra(EXTRA_CHAT) ?: return,
+            intent.getStringExtra("title").orEmpty(),
+            intent.getStringExtra("being").orEmpty(),
+            intent.getStringExtra("emoji").orEmpty()
+        )
+        when (intent.action) {
+            ACTION_MUTE -> {
+                NotifyPrefs(context).setMuted(chat.id, true)
+                Notifier.cancelChat(context, chat.id)
+            }
+            ACTION_REPLY -> {
+                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()
+                if (text.isNullOrBlank()) return
+                val nid = intent.getIntExtra("nid", 0)
+                val summary = intent.getBooleanExtra("summary", false)
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    val body = try {
+                        val p = PairingStore(context).load() ?: throw IllegalStateException("Not paired")
+                        NodeApi(p.url, p.token).send(chat.id, text, UUID.randomUUID().toString())
+                        "You: $text"
+                    } catch (e: Exception) {
+                        "Reply failed: ${describeError(e)}"
+                    }
+                    Notifier.showReply(context, chat, nid, summary, body)
+                    pending.finish()
+                }
+            }
+        }
+    }
+}
+
+/** Restarts the connection after boot and after the app is updated. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            Notifications.ensureRunning(context)
+        }
+    }
+}

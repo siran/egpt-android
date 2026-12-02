@@ -186,6 +186,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
             Button(onClick = openStatus) { Text("Node status") }
             OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update") }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
+            NotificationSettings(vm)
             OutlinedButton(onClick = { confirm = true }) { Text("Unpair") }
         }
         if (confirm) AlertDialog(

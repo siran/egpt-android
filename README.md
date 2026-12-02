@@ -12,6 +12,12 @@ With no node paired it is a plain offline notes app.
 - A small `Target` interface (`target/Target.kt`) is where other destinations (web SI, on-device SI,
   peer node) will plug in. Only the eGPT node target exists today.
 
+Notifications are optional (Node tab). They use a persistent connection from the app to your own node
+(a foreground service holding the node's `/app/events` stream), so nothing goes through Google Play
+services, Firebase or any third-party push service. Messages show with inline reply, can be muted per
+chat, and the connection restarts after boot and after app updates. Because it is a live connection,
+some phones need battery optimization turned off for reliable delivery ("Keep connected reliably").
+
 No Google Play services or Firebase. Requires Android 8.0 (API 26) or newer.
 
 ## Node API

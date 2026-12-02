@@ -91,6 +91,11 @@ open class NativeBridge(
     }
 
     @JavascriptInterface
+    fun viewing(chatId: String?) {
+        if (onNode()) vm.setViewing(chatId)
+    }
+
+    @JavascriptInterface
     fun version(): String = if (onNode()) vm.installedName else ""
 }
 
@@ -131,6 +136,7 @@ class WebHolder(
     private var retried = false
     private var started = false
     private var pageLoaded = false
+    private var pendingHash: String? = null
     private var renewal: Job? = null
     private var retryLoadAfterRenew = false
     private var chooserCb: ValueCallback<Array<Uri>>? = null
@@ -185,7 +191,8 @@ class WebHolder(
         scope.launch {
             try {
                 fetchSession()
-                webView().loadUrl(startUrl)
+                webView().loadUrl(startUrl + pendingHash.orEmpty())
+                pendingHash = null
                 state.value = WebState.Ready
             } catch (e: Exception) {
                 state.value = if (e is ApiException && e.code == 401) WebState.Revoked else WebState.Failed(describeError(e))
@@ -199,6 +206,14 @@ class WebHolder(
     }
 
     fun goBack() { web?.goBack() }
+
+    /** Show a chat in the web UI: set the hash if the page is up, else load with it. */
+    fun navigateChat(chatId: String) {
+        val hash = "#/chat/" + java.net.URLEncoder.encode(chatId, "UTF-8").replace("+", "%20")
+        val w = web
+        if (w != null && pageLoaded) w.evaluateJavascript("location.hash=" + org.json.JSONObject.quote(hash), null)
+        else pendingHash = hash
+    }
 
     /** Called when the view enters/leaves composition. */
     fun attach(activity: Context): WebView {

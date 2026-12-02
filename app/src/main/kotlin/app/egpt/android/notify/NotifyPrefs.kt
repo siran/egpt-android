@@ -1,0 +1,39 @@
+package app.egpt.android.notify
+
+import android.content.Context
+
+/** Process-wide view of what the user is looking at, used to suppress notifications for the open chat. */
+object NotifyState {
+    @Volatile var viewing: String? = null
+    @Volatile private var started = 0
+
+    val foreground: Boolean get() = started > 0
+
+    fun onStart() { started++ }
+    fun onStop() { if (started > 0) started-- }
+}
+
+/** Persisted notification settings and the event-stream cursor. */
+class NotifyPrefs(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("notify", Context.MODE_PRIVATE)
+
+    var enabled: Boolean
+        get() = prefs.getBoolean("enabled", false)
+        set(v) = prefs.edit().putBoolean("enabled", v).apply()
+
+    var cursor: String
+        get() = prefs.getString("cursor", "") ?: ""
+        set(v) = prefs.edit().putString("cursor", v).apply()
+
+    val muted: Set<String> get() = prefs.getStringSet("muted", emptySet()) ?: emptySet()
+
+    fun isMuted(chatId: String) = chatId in muted
+
+    fun setMuted(chatId: String, mute: Boolean) {
+        val s = muted.toMutableSet()
+        if (mute) s.add(chatId) else s.remove(chatId)
+        prefs.edit().putStringSet("muted", s).apply()
+    }
+
+    fun reset() = prefs.edit().clear().apply()
+}
