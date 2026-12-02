@@ -12,8 +12,8 @@ android {
         applicationId = "app.egpt.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = System.getenv("APP_VERSION") ?: "0.1.0"
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 1
+        versionName = System.getenv("APP_VERSION") ?: "0.1.1"
     }
 
     val ksPath = System.getenv("KEYSTORE_PATH")

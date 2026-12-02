@@ -50,6 +50,7 @@ private fun Root(vm: AppViewModel) {
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
     val chat by vm.openChat.collectAsState()
+    val lastError by vm.lastError.collectAsState()
 
     LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
@@ -72,6 +73,9 @@ private fun Root(vm: AppViewModel) {
     ) { pad ->
         Column(Modifier.padding(pad)) {
             val d = detail
+            if (tab != Tab.Node || d != null) lastError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+            }
             when {
                 d == "chat" -> ChatScreen(vm) { vm.closeChat(); detail = null }
                 d == "status" -> StatusScreen(vm) { detail = null }

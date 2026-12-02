@@ -67,8 +67,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     private fun failure(code: Int, body: String): ApiException {
-        val msg = try { JSONObject(body).optString("error") } catch (e: Exception) { "" }
-        return ApiException(code, msg.ifBlank { "HTTP $code" })
+        return ApiException(code, "HTTP $code: ${body.trim().take(500).ifBlank { "(empty body)" }}")
     }
 
     private suspend fun call(rb: Request.Builder): String = withContext(Dispatchers.IO) {

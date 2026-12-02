@@ -2,6 +2,9 @@ package app.egpt.android
 
 import android.app.Application
 import android.os.Build
+import android.util.Log
+import app.egpt.android.net.describeError
+import app.egpt.android.net.normalizeUrl
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.NotesStore
@@ -32,6 +35,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val info = MutableStateFlow<String?>(null)
+    val lastError = MutableStateFlow<String?>(null)
 
     val status = MutableStateFlow<NodeStatus?>(null)
     val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
@@ -49,10 +53,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun run(block: suspend () -> Unit) {
         viewModelScope.launch {
             busy.value = true
+            lastError.value = null
             try {
                 block()
             } catch (e: Exception) {
-                error.value = e.message ?: e.javaClass.simpleName
+                Log.w("egpt", "call failed", e)
+                describeError(e).let { error.value = it; lastError.value = it }
             } finally {
                 busy.value = false
             }
@@ -62,7 +68,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearMessages() { error.value = null; info.value = null }
 
     fun pair(url: String, code: String) = run {
-        val clean = url.trim().let { if (it.contains("://")) it else "https://$it" }
+        val clean = normalizeUrl(url)
+        Log.i("egpt", "pairing with $clean")
         val device = Build.MODEL ?: "android"
         val r = NodeApi(clean, null).pair(code.trim(), device)
         val p = Pairing(clean, r.token, r.nodeName, r.nodeVersion, device)
@@ -107,7 +114,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         merge(page.messages)
         chatJob = viewModelScope.launch {
             api.events(chat.id) { messages.value.maxOfOrNull { it.seq } ?: 0L }
-                .catch { error.value = it.message }
+                .catch { describeError(it).let { m -> error.value = m; lastError.value = m } }
                 .collect { merge(listOf(it)) }
         }
     }

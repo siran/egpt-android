@@ -33,6 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
+import androidx.compose.ui.platform.LocalClipboardManager
+import app.egpt.android.net.looksLikePairReply
+import app.egpt.android.net.normalizeUrl
+import app.egpt.android.net.parsePairReply
+import kotlinx.coroutines.delay
 import java.text.DateFormat
 import java.util.Date
 
@@ -119,16 +124,34 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
 fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
     val pairing by vm.pairing.collectAsState()
     val busy by vm.busy.collectAsState()
+    val lastError by vm.lastError.collectAsState()
     Header("Node")
     val p = pairing
     if (p == null) {
         var url by remember { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
+        val clipboard = LocalClipboardManager.current
+        fun fillFrom(text: String): Boolean {
+            if (!looksLikePairReply(text)) return false
+            val r = parsePairReply(text)
+            r.code?.let { code = it }
+            r.url?.let { url = it }
+            return true
+        }
+        LaunchedEffect(Unit) {
+            delay(300)
+            if (url.isBlank() && code.isBlank()) clipboard.getText()?.text?.let { fillFrom(it) }
+        }
         Column(pad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Pair with an eGPT node. Send /pair in an operator chat to get an 8-digit code and the node URL.")
-            OutlinedTextField(url, { url = it }, label = { Text("Node URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
+            Text("Pair with an eGPT node. Send /pair in an operator chat, then paste its reply here or type the host and code.")
+            OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text("Node URL or host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
+                OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text("Paste reply") }
+            }
+            if (url.isNotBlank()) Text("Will use: ${normalizeUrl(url)}", style = MaterialTheme.typography.bodySmall)
+            lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         }
     } else {
         var confirm by remember { mutableStateOf(false) }
