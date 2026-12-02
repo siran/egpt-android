@@ -26,6 +26,8 @@ import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.ui.WebHolder
+import app.egpt.android.ui.webStartUrl
 import app.egpt.android.net.Conversation
 import app.egpt.android.net.Message
 import app.egpt.android.net.NodeApi
@@ -93,8 +95,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _pairing.value = p
     }
 
+    private var web: WebHolder? = null
+
+    /** One WebView per paired node, kept across tab switches. */
+    fun webHolder(nodeUrl: String): WebHolder {
+        val url = webStartUrl(nodeUrl)
+        web?.takeIf { it.startUrl == url }?.let { return it }
+        web?.destroy()
+        return WebHolder(getApplication(), this, viewModelScope, url).also { web = it }
+    }
+
+    override fun onCleared() {
+        web?.destroy()
+        web = null
+    }
+
     fun unpair() {
         closeChat()
+        web?.destroy()
+        web = null
+        android.webkit.CookieManager.getInstance().removeAllCookies(null)
         pairingStore.clear()
         File(ctx.cacheDir, "downloads").deleteRecursively()
         File(ctx.cacheDir, "thumbs").deleteRecursively()

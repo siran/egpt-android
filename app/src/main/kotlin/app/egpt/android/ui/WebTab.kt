@@ -1,7 +1,9 @@
 package app.egpt.android.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -29,22 +31,21 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import app.egpt.android.AppViewModel
 import app.egpt.android.net.describeError
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.net.URI
 
 private fun portOf(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("https", true)) 443 else 80
@@ -53,6 +54,8 @@ fun originOf(url: String): String {
     val u = URI(url.trim())
     return "${u.scheme}://${u.host}" + if (u.port != -1) ":${u.port}" else ""
 }
+
+fun webStartUrl(nodeUrl: String) = nodeUrl.trim().trimEnd('/') + "/app/ui/"
 
 /** True only for URLs on the node's origin under /app/. */
 fun insideNode(url: String, origin: String): Boolean = try {
@@ -78,10 +81,169 @@ private class NativeBridge(private val vm: AppViewModel, private val origin: Str
     fun version(): String = if (insideNode(pageUrl, origin)) vm.installedName else ""
 }
 
-private sealed interface WebState {
+sealed interface WebState {
     data object Loading : WebState
     data object Ready : WebState
     data class Failed(val message: String) : WebState
+}
+
+/** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
+class WebHolder(
+    private val appContext: Context,
+    private val vm: AppViewModel,
+    private val scope: CoroutineScope,
+    val startUrl: String
+) {
+    private val origin = originOf(startUrl)
+    private val contextWrapper = MutableContextWrapper(appContext)
+    private val bridge = NativeBridge(vm, origin)
+    private var web: WebView? = null
+    private var retried = false
+    private var started = false
+    private var chooserCb: ValueCallback<Array<Uri>>? = null
+
+    val state = MutableStateFlow<WebState>(WebState.Loading)
+    private val _canBack = MutableStateFlow(false)
+    val canBack: StateFlow<Boolean> = _canBack
+    var launchChooser: ((Intent) -> Unit)? = null
+
+    fun begin() {
+        if (started) return
+        started = true
+        exchange()
+    }
+
+    fun retry() {
+        retried = false
+        exchange()
+    }
+
+    /** Re-run the cookie exchange, then (re)load the UI. */
+    private fun exchange() {
+        state.value = WebState.Loading
+        scope.launch {
+            try {
+                val cookies = vm.uiSession()
+                val cm = CookieManager.getInstance()
+                cm.setAcceptCookie(true)
+                cookies.forEach { cm.setCookie(startUrl, it) }
+                cm.flush()
+                webView().loadUrl(startUrl)
+                state.value = WebState.Ready
+            } catch (e: Exception) {
+                state.value = WebState.Failed(describeError(e))
+            }
+        }
+    }
+
+    fun deliverChooserResult(resultCode: Int, data: Intent?) {
+        chooserCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        chooserCb = null
+    }
+
+    fun goBack() { web?.goBack() }
+
+    /** Called when the view enters/leaves composition. */
+    fun attach(activity: Context): WebView {
+        contextWrapper.baseContext = activity
+        return webView().also { (it.parent as? ViewGroup)?.removeView(it) }
+    }
+
+    fun detach() {
+        contextWrapper.baseContext = appContext
+        web?.let { (it.parent as? ViewGroup)?.removeView(it) }
+    }
+
+    fun destroy() {
+        detach()
+        web?.destroy()
+        web = null
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun webView(): WebView {
+        web?.let { return it }
+        val wv = WebView(contextWrapper)
+        wv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        wv.addJavascriptInterface(bridge, "egptNative")
+        var failed = false
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (insideNode(request.url.toString(), origin)) return false
+                try {
+                    appContext.startActivity(Intent(Intent.ACTION_VIEW, request.url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: Exception) {
+                }
+                return true
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                failed = false
+                bridge.pageUrl = url
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                bridge.pageUrl = url
+                _canBack.value = view.canGoBack()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                bridge.pageUrl = url
+                _canBack.value = view.canGoBack()
+                if (!failed) retried = false
+            }
+
+            override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
+                if (!request.isForMainFrame || resp.statusCode < 400) return
+                failed = true
+                if (resp.statusCode == 401) {
+                    if (!retried) { retried = true; exchange() }
+                    else state.value = WebState.Failed("The node rejected the session (401) twice. Try unpairing and pairing again.")
+                } else {
+                    state.value = WebState.Failed("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
+                }
+            }
+
+            override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame) return
+                failed = true
+                state.value = WebState.Failed("${error.description} (code ${error.errorCode}) for ${request.url}")
+            }
+
+            override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
+                handler.cancel()
+                failed = true
+                state.value = WebState.Failed("TLS error: ${error.primaryError} for ${error.url}")
+            }
+        }
+        wv.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams
+            ): Boolean {
+                chooserCb?.onReceiveValue(null)
+                chooserCb = cb
+                val launch = launchChooser
+                if (launch == null) { chooserCb = null; cb.onReceiveValue(null); return false }
+                return try {
+                    launch(params.createIntent())
+                    true
+                } catch (e: Exception) {
+                    chooserCb = null
+                    cb.onReceiveValue(null)
+                    false
+                }
+            }
+        }
+        web = wv
+        return wv
+    }
 }
 
 @Composable
@@ -93,145 +255,34 @@ fun WebTab(vm: AppViewModel) {
         Text("Pair a node on the Node tab to chat with its beings.", modifier = Modifier.padding(16.dp))
         return
     }
-    val origin = remember(p.url) { originOf(p.url) }
-    val startUrl = remember(p.url) { p.url.trim().trimEnd('/') + "/app/ui/" }
-    var attempt by remember { mutableIntStateOf(0) }
-    var retried by remember { mutableStateOf(false) }
-    var state by remember { mutableStateOf<WebState>(WebState.Loading) }
-
-    LaunchedEffect(p.url, attempt) {
-        state = WebState.Loading
-        try {
-            val cookies = vm.uiSession()
-            val cm = CookieManager.getInstance()
-            cm.setAcceptCookie(true)
-            cookies.forEach { cm.setCookie(startUrl, it) }
-            cm.flush()
-            state = WebState.Ready
-        } catch (e: Exception) {
-            state = WebState.Failed(describeError(e))
-        }
-    }
+    val holder = vm.webHolder(p.url)
+    val state by holder.state.collectAsState()
+    val canBack by holder.canBack.collectAsState()
+    LaunchedEffect(holder) { holder.begin() }
 
     when (val s = state) {
-        WebState.Loading -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) { CircularProgressIndicator() }
+        WebState.Loading -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+        }
         is WebState.Failed -> Column(
             Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally
         ) {
             Text("Node unreachable", style = MaterialTheme.typography.titleLarge)
             Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
-            Button(onClick = { retried = false; attempt++ }) { Text("Retry") }
+            Button(onClick = { holder.retry() }) { Text("Retry") }
         }
-        WebState.Ready -> NodeWebView(
-            vm, origin, startUrl,
-            onUnauthorized = { if (!retried) { retried = true; attempt++ } else state = WebState.Failed("The node rejected the session (401) twice. Try unpairing and pairing again.") },
-            onFail = { state = WebState.Failed(it) },
-            onLoaded = { retried = false }
-        )
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun NodeWebView(
-    vm: AppViewModel,
-    origin: String,
-    startUrl: String,
-    onUnauthorized: () -> Unit,
-    onFail: (String) -> Unit,
-    onLoaded: () -> Unit
-) {
-    var canBack by remember { mutableStateOf(false) }
-    var web by remember { mutableStateOf<WebView?>(null) }
-    var chooserCb by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
-    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        chooserCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
-        chooserCb = null
-    }
-    val bridge = remember(origin) { NativeBridge(vm, origin) }
-
-    BackHandler(enabled = canBack) { web?.goBack() }
-    DisposableEffect(Unit) { onDispose { web?.destroy(); web = null } }
-
-    AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
-        val swipe = SwipeRefreshLayout(ctx)
-        val wv = WebView(ctx).apply {
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                allowFileAccess = false
-                allowContentAccess = false
+        WebState.Ready -> {
+            val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                holder.deliverChooserResult(r.resultCode, r.data)
             }
-            addJavascriptInterface(bridge, "egptNative")
-            var failed = false
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    val url = request.url.toString()
-                    if (insideNode(url, origin)) return false
-                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, request.url)) } catch (_: Exception) {}
-                    return true
-                }
-
-                override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                    failed = false
-                    bridge.pageUrl = url
-                }
-
-                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                    bridge.pageUrl = url
-                    canBack = view.canGoBack()
-                }
-
-                override fun onPageFinished(view: WebView, url: String) {
-                    bridge.pageUrl = url
-                    swipe.isRefreshing = false
-                    canBack = view.canGoBack()
-                    if (!failed) onLoaded()
-                }
-
-                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
-                    if (!request.isForMainFrame || resp.statusCode < 400) return
-                    failed = true
-                    if (resp.statusCode == 401) onUnauthorized()
-                    else onFail("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
-                }
-
-                override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                    if (!request.isForMainFrame) return
-                    failed = true
-                    onFail("${error.description} (code ${error.errorCode}) for ${request.url}")
-                }
-
-                override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-                    handler.cancel()
-                    failed = true
-                    onFail("TLS error: ${error.primaryError} for ${error.url}")
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onShowFileChooser(
-                    webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams
-                ): Boolean {
-                    chooserCb?.onReceiveValue(null)
-                    chooserCb = cb
-                    return try {
-                        chooser.launch(params.createIntent())
-                        true
-                    } catch (e: Exception) {
-                        chooserCb = null
-                        cb.onReceiveValue(null)
-                        false
-                    }
-                }
-            }
-            loadUrl(startUrl)
+            SideEffect { holder.launchChooser = { chooser.launch(it) } }
+            BackHandler(enabled = canBack) { holder.goBack() }
+            val activity = LocalContext.current
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { holder.attach(activity) },
+                onRelease = { holder.detach() }
+            )
         }
-        swipe.addView(wv)
-        swipe.setOnChildScrollUpCallback { _, _ -> wv.scrollY > 0 }
-        swipe.setOnRefreshListener { wv.reload() }
-        web = wv
-        swipe
-    })
+    }
 }
