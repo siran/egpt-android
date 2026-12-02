@@ -163,9 +163,31 @@ class EventsService : Service() {
             val hidden = prefs.isMuted(chat.id) || (NotifyState.foreground && NotifyState.viewing == chat.id)
             val msg = parseMessage(m)
             val stale = msg.ts in 1 until prefs.enabledAt
-            if (chat.id.isNotBlank() && !hidden && !stale) Notifier.show(this, chat, msg)
+            if (chat.id.isNotBlank() && !hidden && !stale) {
+                if (m.optString("kind") == "work") handleWork(prefs, chat, m, msg.seq, o.optBoolean("work_done", false))
+                else Notifier.show(this, chat, msg)
+            }
         }
         if (cursor.isNotBlank() && cursor != "null") prefs.cursor = cursor
+    }
+
+    private fun handleWork(prefs: NotifyPrefs, chat: ChatRef, m: JSONObject, seq: Long, workDone: Boolean) {
+        val work = m.optJSONObject("work")
+        val items = work?.optJSONArray("items")
+        val all = (0 until (items?.length() ?: 0)).map { items!!.getJSONObject(it) }
+        if (workDone) {
+            if (!prefs.workDone) { Notifier.cancelRunningWork(this, chat); return }
+            val finished = all.filter { it.optString("state") in setOf("done", "ended") }.ifEmpty { all }
+            val text = finished.map { it.optString("title") }.filter { it.isNotBlank() }.joinToString(", ")
+                .ifBlank { Notifier.stripMarkdown(m.optString("text")) }
+            Notifier.showWork(this, chat, true, text, seq)
+        } else if (prefs.showRunning) {
+            val text = all.filter { it.optString("state") == "running" }.ifEmpty { all }.joinToString("\n") {
+                val min = it.optDouble("minutes", 0.0).toInt()
+                it.optString("title") + if (min > 0) " ($min min)" else ""
+            }.ifBlank { Notifier.stripMarkdown(m.optString("text")) }
+            Notifier.showWork(this, chat, false, text, seq)
+        }
     }
 
     override fun onDestroy() {

@@ -1,6 +1,7 @@
 package app.egpt.android.notify
 
 import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -16,6 +17,8 @@ import app.egpt.android.ui.cleanBeingText
 
 const val CH_CONNECTION = "connection"
 const val CH_MESSAGES = "messages"
+const val CH_WORK_RUNNING = "work_running"
+const val CH_WORK_DONE = "work_done"
 const val EXTRA_CHAT = "egpt_chat_id"
 const val KEY_REPLY = "reply_text"
 const val ACTION_REPLY = "app.egpt.android.REPLY"
@@ -32,6 +35,16 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannelGroup(NotificationChannelGroup("work", "Background work"))
+        nm.createNotificationChannel(
+            NotificationChannel(CH_WORK_RUNNING, "Background work: running", NotificationManager.IMPORTANCE_LOW).apply {
+                group = "work"
+                setSound(null, null)
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_WORK_DONE, "Background work: finished", NotificationManager.IMPORTANCE_DEFAULT).apply { group = "work" }
+        )
     }
 
     fun stripMarkdown(text: String): String = text
@@ -134,6 +147,31 @@ object Notifier {
         remember(chat, text)
         post(ctx, id, n)
         postSummary(ctx, chat)
+    }
+
+    /** Background-work status: quiet while running, with sound when done. Tapping opens the chat. */
+    @Synchronized
+    fun showWork(ctx: Context, chat: ChatRef, done: Boolean, text: String, seq: Long) {
+        val id = if (done) ("work-done:" + chat.id + seq).hashCode() else ("work-run:" + chat.id).hashCode()
+        val b = NotificationCompat.Builder(ctx, if (done) CH_WORK_DONE else CH_WORK_RUNNING)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(if (done) "\u2713 ${chat.emoji} work done".replace("  ", " ") else "\u2699\uFE0F ${chat.emoji} working".replace("  ", " "))
+            .setSubText(chat.title)
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(tapIntent(ctx, chat, id))
+            .setAutoCancel(done)
+            .setOngoing(!done)
+            .setOnlyAlertOnce(true)
+            .setPriority(if (done) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
+        if (done) {
+            NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.id).hashCode())
+        }
+        post(ctx, id, b.build())
+    }
+
+    fun cancelRunningWork(ctx: Context, chat: ChatRef) {
+        NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.id).hashCode())
     }
 
     /** After a reply, show it on the notification that carried the reply box. */

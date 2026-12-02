@@ -2,6 +2,7 @@ package app.egpt.android
 
 import android.app.ActivityManager
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,10 +11,11 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,22 @@ import app.egpt.android.ui.originOf
 /** A separate task hosting one node page (a document) so it can sit beside the chat in split screen. */
 class WindowActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private var fallbackTitle = ""
+
+    /** Task label (recents / split-screen switcher) and activity title: "egpt . <page title>". */
+    private fun applyLabel(page: String) {
+        val label = if (page.isBlank()) "egpt" else "egpt \u00b7 $page"
+        title = label
+        @Suppress("DEPRECATION")
+        setTaskDescription(ActivityManager.TaskDescription(label))
+    }
+
+    /** Before the page reports a title: its file name, from a query parameter or the last path segment. */
+    private fun titleFromUrl(url: String): String {
+        val u = Uri.parse(url)
+        val q = listOf("name", "file", "path", "title").firstNotNullOfOrNull { u.getQueryParameter(it)?.takeIf { v -> v.isNotBlank() } }
+        return (q ?: u.lastPathSegment.orEmpty()).substringAfterLast('/')
+    }
 
     override fun onStart() { super.onStart(); app.egpt.android.notify.NotifyState.onStart() }
 
@@ -52,6 +70,8 @@ class WindowActivity : ComponentActivity() {
             finishAndRemoveTask()
             return
         }
+        fallbackTitle = titleFromUrl(url)
+        applyLabel(fallbackTitle)
         val holder = vm.windowHolder(url)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -66,16 +86,17 @@ class WindowActivity : ComponentActivity() {
                         try { startActivity(it) } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
                     }
                 }
-                LaunchedEffect(title) {
-                    @Suppress("DEPRECATION")
-                    setTaskDescription(ActivityManager.TaskDescription(if (title.isBlank()) "egpt" else "egpt · $title"))
-                }
-                Scaffold(snackbarHost = { SnackbarHost(snack) }) { pad ->
-                    Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
+                val label = title.ifBlank { fallbackTitle }
+                LaunchedEffect(label) { applyLabel(label) }
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snack) },
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0)
+                ) { pad ->
+                    Column(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { finishAndRemoveTask() }) { Text("Close") }
                             Text(
-                                title.ifBlank { "egpt" }, style = MaterialTheme.typography.titleMedium,
+                                label, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
                             )
                         }

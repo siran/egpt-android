@@ -32,6 +32,16 @@ class NotifyPrefs(context: Context) {
         get() = prefs.getString("cursor", "") ?: ""
         set(v) = prefs.edit().putString("cursor", v).apply()
 
+    /** Notify when background work finishes (default on). */
+    var workDone: Boolean
+        get() = prefs.getBoolean("workDone", true)
+        set(v) = prefs.edit().putBoolean("workDone", v).apply()
+
+    /** Show a quiet notification for running background work (default off). */
+    var showRunning: Boolean
+        get() = prefs.getBoolean("showRunning", false)
+        set(v) = prefs.edit().putBoolean("showRunning", v).apply()
+
     val muted: Set<String> get() = prefs.getStringSet("muted", emptySet()) ?: emptySet()
 
     fun isMuted(chatId: String) = chatId in muted

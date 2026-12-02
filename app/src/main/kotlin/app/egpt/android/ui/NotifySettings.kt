@@ -70,6 +70,16 @@ fun NotificationSettings(vm: AppViewModel) {
             style = MaterialTheme.typography.bodySmall
         )
         if (enabled) {
+            var workDone by remember { mutableStateOf(prefs.workDone) }
+            var showRunning by remember { mutableStateOf(prefs.showRunning) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Notify when background work finishes", modifier = Modifier.weight(1f))
+                Switch(checked = workDone, onCheckedChange = { workDone = it; prefs.workDone = it })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Show running work", modifier = Modifier.weight(1f))
+                Switch(checked = showRunning, onCheckedChange = { showRunning = it; prefs.showRunning = it })
+            }
             OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
             OutlinedButton(onClick = {
                 val pm = ctx.getSystemService(PowerManager::class.java)
