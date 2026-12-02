@@ -234,25 +234,38 @@ class EventsService : Service() {
         }
     }
 
+    /** Never throws: a bad or unknown event is logged and skipped, and the cursor still advances. */
     private fun handle(node: Pairing, prefs: NotifyPrefs, sseId: String?, data: String) {
-        val o = JSONObject(data)
-        val cursor = sseId ?: o.optString("cursor")
-        Diag.event(this, cursor, node.id)
-        val c = o.optJSONObject("chat")
-        val m = o.optJSONObject("message")
-        if (c != null && m != null) {
-            val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"), node.id, node.nodeName)
-            val hidden = prefs.isMuted(chat.key) || (NotifyState.foreground && NotifyState.viewing == chat.key)
-            val msg = parseMessage(m)
-            val stale = msg.ts in 1 until prefs.enabledAt
-            if (chat.id.isNotBlank() && !hidden && !stale) {
-                if (m.optString("kind") == "work") handleWork(prefs, chat, m, msg.seq, o.optBoolean("work_done", false))
-                else Notifier.show(this, chat, msg)
+        var cursor = sseId.orEmpty()
+        try {
+            val o = JSONObject(data)
+            if (cursor.isBlank()) cursor = o.optString("cursor")
+            Diag.event(this, cursor, node.id)
+            val c = o.optJSONObject("chat")
+            val m = o.optJSONObject("message")
+            if (c == null || m == null) {
+                Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")
             } else {
-                Diag.log(this, "event skipped (muted/viewing/stale/blank): chat=${chat.id}")
+                notify(node, prefs, o, c, m)
             }
+        } catch (t: Throwable) {
+            Diag.log(this, "[${node.nodeName}] event skipped: ${t.javaClass.simpleName}: ${t.message}")
+        } finally {
+            if (cursor.isNotBlank() && cursor != "null") prefs.setCursor(node.id, cursor)
         }
-        if (cursor.isNotBlank() && cursor != "null") prefs.setCursor(node.id, cursor)
+    }
+
+    private fun notify(node: Pairing, prefs: NotifyPrefs, o: JSONObject, c: JSONObject, m: JSONObject) {
+        val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"), node.id, node.nodeName)
+        val hidden = prefs.isMuted(chat.key) || (NotifyState.foreground && NotifyState.viewing == chat.key)
+        val msg = parseMessage(m)
+        val stale = msg.ts in 1 until prefs.enabledAt
+        if (chat.id.isNotBlank() && !hidden && !stale) {
+            if (m.optString("kind") == "work") handleWork(prefs, chat, m, msg.seq, o.optBoolean("work_done", false))
+            else Notifier.show(this, chat, msg)
+        } else {
+            Diag.log(this, "event skipped (muted/viewing/stale/blank): chat=${chat.id}")
+        }
     }
 
     private fun handleWork(prefs: NotifyPrefs, chat: ChatRef, m: JSONObject, seq: Long, workDone: Boolean) {
