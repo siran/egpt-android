@@ -19,7 +19,12 @@ import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.RequestBody
+import okio.BufferedSink
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -37,8 +42,13 @@ data class NodeStatus(
     val background: List<Background>,
     val health: Map<String, String>
 )
-data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long)
-data class Message(val seq: Long, val id: String, val from: String, val text: String, val ts: Long, val edited: Boolean)
+data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "")
+data class FileInfo(val id: String, val name: String, val size: Long, val mime: String)
+data class Message(
+    val seq: Long, val id: String, val from: String, val text: String, val ts: Long,
+    val edited: Boolean, val file: FileInfo? = null
+)
+data class UpdateInfo(val versionName: String, val versionCode: Long, val size: Long, val fileId: String)
 data class MessagePage(val seq: Long, val messages: List<Message>)
 data class PairResult(val token: String, val nodeName: String, val nodeVersion: String)
 
@@ -50,7 +60,10 @@ fun parseMessage(o: JSONObject) = Message(
     from = o.optString("from"),
     text = o.optString("text"),
     ts = o.optLong("ts"),
-    edited = o.optBoolean("edited", false)
+    edited = o.optBoolean("edited", false),
+    file = o.optJSONObject("file")?.let {
+        FileInfo(it.optString("id"), it.optString("name"), it.optLong("size"), it.optString("mime"))
+    }
 )
 
 /** Client for the eGPT node `app` limb (API v0.1). `token` is null only for pairing. */
@@ -112,7 +125,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     private fun chat(o: JSONObject) =
-        ChatInfo(o.optString("id"), o.optString("title"), o.optString("being"), o.optLong("last_ts"))
+        ChatInfo(o.optString("id"), o.optString("title"), o.optString("being"), o.optLong("last_ts"), o.optString("emoji"))
 
     suspend fun chats(): List<ChatInfo> {
         val a = JSONArray(call(req("/app/chats")))
@@ -133,6 +146,73 @@ class NodeApi(baseUrl: String, private val token: String?) {
         if (note) b.put("note", true)
         val o = JSONObject(call(post("/app/chats/${enc(chatId)}/messages", b)))
         return parseMessage(o.getJSONObject("message"))
+    }
+
+    private val bulk = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
+
+    private fun pct(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    suspend fun upload(
+        chatId: String, name: String, mime: String, size: Long, caption: String, clientId: String,
+        open: () -> InputStream, onProgress: (Long) -> Unit
+    ): Message = withContext(Dispatchers.IO) {
+        val body = object : RequestBody() {
+            override fun contentType() = mime.ifBlank { "application/octet-stream" }.toMediaTypeOrNull()
+            override fun contentLength() = size
+            override fun writeTo(sink: BufferedSink) {
+                open().use { input ->
+                    val buf = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        sink.write(buf, 0, n)
+                        total += n
+                        onProgress(total)
+                    }
+                }
+            }
+        }
+        val rb = req("/app/chats/${enc(chatId)}/files").post(body)
+            .header("X-Filename", pct(name)).header("X-Id", clientId)
+        if (caption.isNotBlank()) rb.header("X-Caption", pct(caption))
+        bulk.newCall(rb.build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw failure(r.code, text)
+            parseMessage(JSONObject(text).getJSONObject("message"))
+        }
+    }
+
+    suspend fun download(fileId: String, dest: File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
+        bulk.newCall(req("/app/files/${enc(fileId)}").build()).execute().use { r ->
+            if (!r.isSuccessful) throw failure(r.code, r.body?.string().orEmpty())
+            val total = r.body?.contentLength() ?: -1L
+            dest.parentFile?.mkdirs()
+            val tmp = File(dest.path + ".part")
+            r.body!!.byteStream().use { input ->
+                tmp.outputStream().use { out ->
+                    val buf = ByteArray(65536)
+                    var done = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        done += n
+                        onProgress(done, total)
+                    }
+                }
+            }
+            dest.delete()
+            tmp.renameTo(dest)
+        }
+    }
+
+    /** Newest APK the node offers, or null when it has none (404). */
+    suspend fun update(): UpdateInfo? = try {
+        val o = JSONObject(call(req("/app/update")))
+        UpdateInfo(o.optString("versionName"), o.optLong("versionCode"), o.optLong("size"), o.optString("file_id"))
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
     }
 
     /** Live messages via SSE; reconnects from the last seen seq until collection stops. */

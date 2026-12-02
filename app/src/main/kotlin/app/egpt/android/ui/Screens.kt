@@ -56,6 +56,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import app.egpt.android.net.Message
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.LinearProgressIndicator
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -185,6 +189,8 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
                 }
             }
             Button(onClick = openStatus) { Text("Node status") }
+            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update") }
+            Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
             OutlinedButton(onClick = { confirm = true }) { Text("Unpair") }
         }
         if (confirm) AlertDialog(
@@ -240,7 +246,7 @@ fun ChatsScreen(vm: AppViewModel) {
     LazyColumn(Modifier.fillMaxSize()) {
         items(chats, key = { it.id }) { c ->
             Column(Modifier.fillMaxWidth().clickable { vm.enterChat(c) }.padding(16.dp)) {
-                Text(c.title.ifBlank { c.being }, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text("${c.emoji} ${c.title.ifBlank { c.being }}".trim(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text("${c.being}  ${fmtTime(c.lastTs)}", style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider()
@@ -298,7 +304,16 @@ fun ChatScreen(vm: AppViewModel, back: () -> Unit) {
     var draft by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     val being = chat?.being.orEmpty()
-    val emoji = status?.beings?.firstOrNull { it.handle.equals(being, true) }?.emoji.orEmpty()
+    val emoji = chat?.emoji?.ifBlank { null }
+        ?: status?.beings?.firstOrNull { it.handle.equals(being, true) }?.emoji.orEmpty()
+    val transfer by vm.transfer.collectAsState()
+    var attachMenu by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) { vm.attach(uri, draft.trim()); draft = "" }
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { vm.attach(uri, draft.trim()); draft = "" }
+    }
     val items = remember(messages) { chatItems(messages) }
     var stick by remember { mutableStateOf(true) }
     val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
@@ -323,12 +338,32 @@ fun ChatScreen(vm: AppViewModel, back: () -> Unit) {
                         item.label, style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
                     )
-                    is ChatItem.Msg -> Bubble(item.m, being, emoji)
+                    is ChatItem.Msg -> Bubble(vm, item.m, being, emoji)
                 }
+            }
+        }
+        transfer?.let { t ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                TextButton(onClick = { attachMenu = true }, enabled = transfer == null) { Text("Attach") }
+                DropdownMenu(attachMenu, { attachMenu = false }) {
+                    DropdownMenuItem(text = { Text("Photo") }, onClick = {
+                        attachMenu = false
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+                    })
+                    DropdownMenuItem(text = { Text("File") }, onClick = {
+                        attachMenu = false
+                        filePicker.launch(arrayOf("*/*"))
+                    })
+                }
+            }
             OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4)
             TextButton(
                 onClick = { vm.sendMessage(draft); draft = ""; stick = true },
@@ -339,7 +374,7 @@ fun ChatScreen(vm: AppViewModel, back: () -> Unit) {
 }
 
 @Composable
-private fun Bubble(m: Message, being: String, emoji: String) {
+private fun Bubble(vm: AppViewModel, m: Message, being: String, emoji: String) {
     val fromBeing = m.from.equals(being, ignoreCase = true)
     val text = if (fromBeing) cleanBeingText(m.text, being) else m.text
     val colors = MaterialTheme.colorScheme
@@ -361,7 +396,8 @@ private fun Bubble(m: Message, being: String, emoji: String) {
             modifier = Modifier.widthIn(max = 320.dp)
         ) {
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Markdown(text)
+                m.file?.let { Attachment(vm, it) }
+                if (text.isNotBlank()) Markdown(text, Modifier.padding(top = if (m.file != null) 6.dp else 0.dp))
                 Text(
                     hhmm(m.ts) + if (m.edited) " (edited)" else "",
                     style = MaterialTheme.typography.labelSmall,

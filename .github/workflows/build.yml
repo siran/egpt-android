@@ -26,21 +26,31 @@ jobs:
         run: |
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=0.2.0; fi
+          echo "APP_VERSION=$V" >> "$GITHUB_ENV"
       - name: Build release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          APP_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '0.1.2' }}
         run: gradle --no-daemon :app:assembleRelease
       - name: Name the APK
         run: cp app/build/outputs/apk/release/app-release.apk egpt-android.apk
+      - name: latest.json
+        run: |
+          printf '{ "versionName": "%s", "versionCode": %s, "file": "egpt-android.apk" }\n' \
+            "$APP_VERSION" "$((GITHUB_RUN_NUMBER + 1))" > latest.json
+          cat latest.json
       - uses: actions/upload-artifact@v4
         with:
           name: egpt-android-apk
-          path: egpt-android.apk
+          path: |
+            egpt-android.apk
+            latest.json
       - name: Attach to release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" egpt-android.apk --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" egpt-android.apk latest.json --generate-notes

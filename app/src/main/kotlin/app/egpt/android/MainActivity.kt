@@ -1,7 +1,13 @@
 package app.egpt.android
 
 import android.os.Bundle
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.IntentCompat
+import app.egpt.android.ui.ShareDialog
+import app.egpt.android.ui.UpdateDialog
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -46,9 +52,26 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) handleShare(intent)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Root(vm) }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    private fun handleShare(intent: Intent) {
+        val uris = when (intent.action) {
+            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            Intent.ACTION_SEND_MULTIPLE ->
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> return
+        }
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        if (uris.isNotEmpty() || !text.isNullOrBlank()) vm.share(Shared(text, uris))
     }
 }
 
@@ -64,12 +87,21 @@ private fun Root(vm: AppViewModel) {
 
     LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        vm.intents.collect {
+            try { context.startActivity(it) } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
+        }
+    }
     LaunchedEffect(chat) { if (chat != null) detail = "chat" else if (detail == "chat") detail = null }
 
     BackHandler(enabled = detail != null) {
         if (detail == "chat") vm.closeChat()
         detail = null
     }
+
+    ShareDialog(vm) { id -> tab = Tab.Notes; detail = "note:$id" }
+    UpdateDialog(vm)
 
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },

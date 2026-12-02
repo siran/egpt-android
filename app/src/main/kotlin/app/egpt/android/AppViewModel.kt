@@ -1,7 +1,22 @@
 package app.egpt.android
 
 import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
+import app.egpt.android.net.FileInfo
+import app.egpt.android.net.UpdateInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import android.util.Log
 import app.egpt.android.net.describeError
 import app.egpt.android.net.normalizeUrl
@@ -80,6 +95,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun unpair() {
         closeChat()
         pairingStore.clear()
+        File(ctx.cacheDir, "downloads").deleteRecursively()
+        File(ctx.cacheDir, "thumbs").deleteRecursively()
         _pairing.value = null
         status.value = null
         chats.value = emptyList()
@@ -149,4 +166,169 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         t.sendNote(to, noteText)
         info.value = "Sent to ${to.label}"
     }
+
+    // ---- files, share, updates ----
+
+    private val ctx get() = getApplication<Application>()
+
+    val transfer = MutableStateFlow<Transfer?>(null)
+    val shared = MutableStateFlow<Shared?>(null)
+    val update = MutableStateFlow<UpdateInfo?>(null)
+    val intents = MutableSharedFlow<Intent>(extraBufferCapacity = 4)
+
+    val installedCode: Long
+        get() = PackageInfoCompat.getLongVersionCode(ctx.packageManager.getPackageInfo(ctx.packageName, 0))
+    val installedName: String
+        get() = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName.orEmpty()
+
+    private fun safe(s: String) = s.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "file" }
+
+    private fun progress(label: String): (Long, Long) -> Unit {
+        var last = -1
+        return { done, total ->
+            val pct = if (total > 0) (done * 100 / total).toInt() else -1
+            if (pct != last) {
+                last = pct
+                transfer.value = Transfer(label, if (pct >= 0) pct / 100f else -1f)
+            }
+        }
+    }
+
+    private suspend fun uploadUri(api: NodeApi, chatId: String, uri: Uri, caption: String) {
+        val cr = ctx.contentResolver
+        var name = "file"
+        var size = -1L
+        cr.query(uri, null, null, null, null)?.use { c ->
+            if (c.moveToFirst()) {
+                val ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (ni >= 0) c.getString(ni)?.let { name = it }
+                val si = c.getColumnIndex(OpenableColumns.SIZE)
+                if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
+            }
+        }
+        if (size < 0) size = withContext(Dispatchers.IO) {
+            cr.openInputStream(uri)?.use { s ->
+                var n = 0L
+                val b = ByteArray(65536)
+                while (true) { val r = s.read(b); if (r < 0) break; n += r }
+                n
+            } ?: -1L
+        }
+        if (size > MAX_UPLOAD) throw IOException("$name is ${size / 1048576} MB; the node accepts at most 50 MB")
+        val mime = cr.getType(uri) ?: "application/octet-stream"
+        val report = progress("Uploading $name")
+        transfer.value = Transfer("Uploading $name", 0f)
+        try {
+            val m = api.upload(
+                chatId, name, mime, size, caption, UUID.randomUUID().toString(),
+                { cr.openInputStream(uri) ?: throw IOException("Cannot read $name") }
+            ) { report(it, size) }
+            if (openChat.value?.id == chatId) merge(listOf(m))
+        } finally {
+            transfer.value = null
+        }
+    }
+
+    fun attach(uri: Uri, caption: String) = run {
+        val api = api() ?: return@run
+        val chat = openChat.value ?: return@run
+        uploadUri(api, chat.id, uri, caption)
+    }
+
+    private suspend fun fetch(api: NodeApi, fileId: String, dest: File, label: String) {
+        val report = progress(label)
+        transfer.value = Transfer(label, 0f)
+        try { api.download(fileId, dest, report) } finally { transfer.value = null }
+    }
+
+    fun openFile(f: FileInfo) = run {
+        val api = api() ?: return@run
+        val dest = File(ctx.cacheDir, "downloads/${safe(f.id)}/${safe(f.name)}")
+        if (!(dest.exists() && (f.size <= 0 || dest.length() == f.size))) fetch(api, f.id, dest, "Downloading ${f.name}")
+        view(dest, f.mime)
+    }
+
+    private fun view(file: File, mime: String) {
+        val isApk = file.name.endsWith(".apk", true) || mime == APK_MIME
+        if (isApk && !ctx.packageManager.canRequestPackageInstalls()) {
+            intents.tryEmit(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
+            )
+            info.value = "Allow installs from this app, then tap the file again"
+            return
+        }
+        val type = when {
+            isApk -> APK_MIME
+            mime.isNotBlank() && mime != "application/octet-stream" -> mime
+            else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "*/*"
+        }
+        val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
+        intents.tryEmit(
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        )
+    }
+
+    suspend fun thumbnail(f: FileInfo): Bitmap? = withContext(Dispatchers.IO) {
+        try {
+            val api = api() ?: return@withContext null
+            if (f.size > 20L * 1048576) return@withContext null
+            val file = File(ctx.cacheDir, "thumbs/${safe(f.id)}")
+            if (!file.exists()) api.download(f.id, file) { _, _ -> }
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.path, bounds)
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 800) sample *= 2
+            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun checkUpdate() = run {
+        val api = api() ?: return@run
+        val u = api.update()
+        when {
+            u == null -> info.value = "The node offers no update"
+            u.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
+            else -> update.value = u
+        }
+    }
+
+    fun installUpdate(u: UpdateInfo) = run {
+        val api = api() ?: return@run
+        update.value = null
+        val dest = File(ctx.cacheDir, "updates/egpt-android-${u.versionCode}.apk")
+        fetch(api, u.fileId, dest, "Downloading ${u.versionName}")
+        view(dest, APK_MIME)
+    }
+
+    fun dismissUpdate() { update.value = null }
+
+    fun share(s: Shared?) { shared.value = s }
+
+    fun sendShared(being: String, s: Shared) = run {
+        shared.value = null
+        val api = api() ?: return@run
+        enter(api, api.openChat(being))
+        val chatId = openChat.value?.id ?: return@run
+        val text = s.text.orEmpty()
+        if (s.uris.isEmpty()) {
+            if (text.isNotBlank()) merge(listOf(api.send(chatId, text, UUID.randomUUID().toString())))
+        } else {
+            s.uris.forEachIndexed { i, u -> uploadUri(api, chatId, u, if (i == 0) text else "") }
+        }
+    }
+
+    fun newNoteFromShare(text: String): String {
+        shared.value = null
+        return notes.save(null, text)
+    }
+
+    private companion object {
+        const val MAX_UPLOAD = 50L * 1048576
+        const val APK_MIME = "application/vnd.android.package-archive"
+    }
 }
+
+data class Transfer(val label: String, val fraction: Float)
+data class Shared(val text: String?, val uris: List<Uri>)
