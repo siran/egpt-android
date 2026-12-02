@@ -37,7 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.ui.ChatScreen
-import app.egpt.android.ui.ChatsScreen
+import app.egpt.android.ui.WebTab
 import app.egpt.android.ui.NodeScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
@@ -123,7 +123,7 @@ private fun Root(vm: AppViewModel) {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
-                tab == Tab.Chats -> ChatsScreen(vm)
+                tab == Tab.Chats -> WebTab(vm)
                 else -> NodeScreen(vm) { detail = "status" }
             }
         }

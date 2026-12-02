@@ -105,6 +105,14 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return PairResult(o.getString("token"), n?.optString("name").orEmpty(), n?.optString("version").orEmpty())
     }
 
+    /** Exchanges the bearer for the web-UI session cookie(s); returns raw Set-Cookie values. */
+    suspend fun uiSession(): List<String> = withContext(Dispatchers.IO) {
+        http.newCall(post("/app/ui/session", JSONObject()).build()).execute().use { r ->
+            if (!r.isSuccessful) throw failure(r.code, r.body?.string().orEmpty())
+            r.headers("Set-Cookie")
+        }
+    }
+
     suspend fun status(): NodeStatus {
         val o = JSONObject(call(req("/app/status")))
         val beings = o.optJSONArray("beings") ?: JSONArray()

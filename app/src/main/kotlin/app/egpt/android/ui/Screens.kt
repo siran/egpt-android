@@ -68,7 +68,7 @@ import java.util.Date
 private val pad = Modifier.padding(16.dp)
 
 @Composable
-private fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1)
@@ -224,30 +224,6 @@ private fun fmtUptime(s: Long): String = when {
     s >= 86400 -> "${s / 86400}d ${s % 86400 / 3600}h"
     s >= 3600 -> "${s / 3600}h ${s % 3600 / 60}m"
     else -> "${s / 60}m"
-}
-
-@Composable
-fun ChatsScreen(vm: AppViewModel) {
-    val pairing by vm.pairing.collectAsState()
-    val chats by vm.chats.collectAsState()
-    val status by vm.status.collectAsState()
-    var picker by remember { mutableStateOf(false) }
-    Header("Chats") {
-        if (pairing != null) Button(onClick = { picker = true }) { Text("New") }
-    }
-    if (pairing == null) { Text("Pair a node on the Node tab to chat with its beings.", modifier = pad); return }
-    LaunchedEffect(pairing) { vm.refreshChats(); vm.refreshStatus() }
-    if (chats.isEmpty()) Text("No conversations yet.", modifier = pad)
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(chats, key = { it.id }) { c ->
-            Column(Modifier.fillMaxWidth().clickable { vm.enterChat(c) }.padding(16.dp)) {
-                Text("${c.emoji} ${c.title.ifBlank { c.being }}".trim(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                Text("${c.being}  ${fmtTime(c.lastTs)}", style = MaterialTheme.typography.bodySmall)
-            }
-            HorizontalDivider()
-        }
-    }
-    if (picker) BeingPickerDialog(vm, { picker = false }) { r -> picker = false; vm.startChat(r.id, r.conversation) }
 }
 
 private sealed interface ChatItem {

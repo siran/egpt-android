@@ -250,10 +250,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try { api.download(fileId, dest, report) } finally { transfer.value = null }
     }
 
+    suspend fun uiSession(): List<String> = (api() ?: throw IOException("Not paired")).uiSession()
+
+    fun openFileById(id: String, name: String, mime: String) = openFile(FileInfo(id, name, 0, mime))
+
     fun openFile(f: FileInfo) = run {
         val api = api() ?: return@run
         val dest = File(ctx.cacheDir, "downloads/${safe(f.id)}/${safe(f.name)}")
-        if (!(dest.exists() && (f.size <= 0 || dest.length() == f.size))) fetch(api, f.id, dest, "Downloading ${f.name}")
+        if (!(f.size > 0 && dest.exists() && dest.length() == f.size)) fetch(api, f.id, dest, "Downloading ${f.name}")
         view(dest, f.mime)
     }
 
