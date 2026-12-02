@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import androidx.compose.ui.platform.LocalClipboardManager
 import app.egpt.android.net.looksLikePairReply
+import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.net.parsePairReply
 import kotlinx.coroutines.delay
@@ -196,6 +197,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
 @Composable
 private fun PairForm(vm: AppViewModel, busy: Boolean) {
     val lastError by vm.lastError.collectAsState()
+    val usedUrl by vm.usedUrl.collectAsState()
     var url by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     val clipboard = LocalClipboardManager.current
@@ -218,7 +220,15 @@ private fun PairForm(vm: AppViewModel, busy: Boolean) {
             Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
             OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text("Paste reply") }
         }
-        if (url.isNotBlank()) Text("Will use: ${normalizeUrl(url)}", style = MaterialTheme.typography.bodySmall)
+        if (url.isNotBlank()) {
+            val first = normalizeUrl(url)
+            val second = fallbackUrl(url)
+            val used = usedUrl?.takeIf { it == first || it == second }
+            Text(
+                "Will use: " + (used ?: first) + if (used == null && second != null) " (or $second if it does not answer)" else "",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }

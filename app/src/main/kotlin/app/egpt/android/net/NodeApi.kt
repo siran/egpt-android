@@ -114,6 +114,16 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
+    /** Quick reachability check: any 2xx or a 401 from /app/status means a node answered. */
+    suspend fun probe(): Boolean = withContext(Dispatchers.IO) {
+        val quick = http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
+        try {
+            quick.newCall(req("/app/status").build()).execute().use { it.code in 200..299 || it.code == 401 }
+        } catch (e: IOException) {
+            false
+        }
+    }
+
     suspend fun status(): NodeStatus {
         val o = JSONObject(call(req("/app/status")))
         val beings = o.optJSONArray("beings") ?: JSONArray()

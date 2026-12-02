@@ -27,6 +27,7 @@ import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
 import app.egpt.android.net.UpdateInfo
 import app.egpt.android.net.describeError
+import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.Notifications
@@ -68,6 +69,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val error = MutableStateFlow<String?>(null)
     val info = MutableStateFlow<String?>(null)
     val lastError = MutableStateFlow<String?>(null)
+    /** The URL pairing actually used, after probing a bare host. */
+    val usedUrl = MutableStateFlow<String?>(null)
 
     val status = MutableStateFlow<NodeStatus?>(null)
     val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
@@ -121,7 +124,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun clearMessages() { error.value = null; info.value = null }
 
     fun pair(url: String, code: String) = run {
-        val clean = normalizeUrl(url)
+        val first = normalizeUrl(url)
+        val second = fallbackUrl(url)
+        val clean = when {
+            second == null -> first
+            NodeApi(first, null).probe() -> first
+            NodeApi(second, null).probe() -> second
+            else -> throw IOException("Neither $first nor $second answered /app/status")
+        }
+        usedUrl.value = clean
         Log.i("egpt", "pairing with $clean")
         val device = Build.MODEL ?: "android"
         val r = NodeApi(clean, null).pair(code.trim(), device)

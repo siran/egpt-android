@@ -1,17 +1,23 @@
 package app.egpt.android.net
 
-const val DEFAULT_PORT = 8443
+const val FALLBACK_PORT = 8443
 
-/** Bare host -> https://host:8443; keeps a typed scheme, port and path. */
+fun hasScheme(input: String) = input.contains("://")
+
+/** A URL with a scheme is kept as typed (https://host means port 443); a bare host becomes https://host. */
 fun normalizeUrl(input: String): String {
-    var s = input.trim().trimEnd('/')
+    val s = input.trim().trimEnd('/')
     if (s.isEmpty()) return ""
-    if (!s.contains("://")) s = "https://$s"
-    val schemeEnd = s.indexOf("://") + 3
-    val pathStart = s.indexOf('/', schemeEnd).let { if (it < 0) s.length else it }
-    val authority = s.substring(schemeEnd, pathStart)
-    val hasPort = Regex(""":\d+$""").containsMatchIn(authority)
-    return if (hasPort) s else s.substring(0, pathStart) + ":$DEFAULT_PORT" + s.substring(pathStart)
+    return if (hasScheme(s)) s else "https://$s"
+}
+
+/** For a bare host only: the second URL to try when https://host does not answer. */
+fun fallbackUrl(input: String): String? {
+    val s = input.trim().trimEnd('/')
+    if (s.isEmpty() || hasScheme(s)) return null
+    val authority = s.substringBefore('/')
+    if (Regex(""":\d+$""").containsMatchIn(authority)) return null
+    return "https://" + authority + ":$FALLBACK_PORT" + s.removePrefix(authority)
 }
 
 data class PairReply(val code: String?, val url: String?)
