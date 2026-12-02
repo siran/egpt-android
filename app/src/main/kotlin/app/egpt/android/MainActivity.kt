@@ -1,0 +1,85 @@
+package app.egpt.android
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import app.egpt.android.ui.ChatScreen
+import app.egpt.android.ui.ChatsScreen
+import app.egpt.android.ui.NodeScreen
+import app.egpt.android.ui.NoteEditScreen
+import app.egpt.android.ui.NotesScreen
+import app.egpt.android.ui.StatusScreen
+
+private enum class Tab(val label: String) { Notes("Notes"), Chats("Chats"), Node("Node") }
+
+/** Detail screens on top of the tabs: "note:<id or empty>", "status", "chat". */
+class MainActivity : ComponentActivity() {
+    private val vm: AppViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { MaterialTheme { Root(vm) } }
+    }
+}
+
+@Composable
+private fun Root(vm: AppViewModel) {
+    var tab by rememberSaveable { mutableStateOf(Tab.Notes) }
+    var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    val snack = remember { SnackbarHostState() }
+    val error by vm.error.collectAsState()
+    val info by vm.info.collectAsState()
+    val chat by vm.openChat.collectAsState()
+
+    LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
+    LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
+    LaunchedEffect(chat) { if (chat != null) detail = "chat" else if (detail == "chat") detail = null }
+
+    BackHandler(enabled = detail != null) {
+        if (detail == "chat") vm.closeChat()
+        detail = null
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snack) },
+        bottomBar = {
+            if (detail == null) NavigationBar {
+                Tab.entries.forEach {
+                    NavigationBarItem(selected = tab == it, onClick = { tab = it }, icon = {}, label = { Text(it.label) })
+                }
+            }
+        }
+    ) { pad ->
+        Column(Modifier.padding(pad)) {
+            val d = detail
+            when {
+                d == "chat" -> ChatScreen(vm) { vm.closeChat(); detail = null }
+                d == "status" -> StatusScreen(vm) { detail = null }
+                d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
+                tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
+                tab == Tab.Chats -> ChatsScreen(vm)
+                else -> NodeScreen(vm) { detail = "status" }
+            }
+        }
+    }
+}
