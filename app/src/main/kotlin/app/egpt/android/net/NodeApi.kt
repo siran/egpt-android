@@ -45,7 +45,7 @@ data class NodeStatus(
 data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
     val conversation: String? = null
 )
-data class Conversation(val conversation: String, val title: String, val surface: String
+data class Conversation(val conversation: String, val title: String, val surface: String)
 data class FileInfo(val id: String, val name: String, val size: Long, val mime: String)
 data class Message(
     val seq: Long, val id: String, val from: String, val text: String, val ts: Long,
