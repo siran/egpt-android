@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -110,14 +112,8 @@ fun NotificationSettings(vm: AppViewModel) {
         if (enabled) {
             var workDone by remember { mutableStateOf(prefs.workDone) }
             var showRunning by remember { mutableStateOf(prefs.showRunning) }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Notify when background work finishes", modifier = Modifier.weight(1f))
-                Switch(checked = workDone, onCheckedChange = { workDone = it; prefs.workDone = it })
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Show running work", modifier = Modifier.weight(1f))
-                Switch(checked = showRunning, onCheckedChange = { showRunning = it; prefs.showRunning = it })
-            }
+            SwitchRow("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
+            SwitchRow("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
             OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
             OutlinedButton(onClick = {
                 val pm = ctx.getSystemService(PowerManager::class.java)
@@ -136,6 +132,15 @@ fun NotificationSettings(vm: AppViewModel) {
         }
     }
     if (muteDialog) MuteDialog(vm, prefs) { muteDialog = false }
+}
+
+/** Label wraps in the remaining width; exactly one switch at the end. */
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
 }
 
 @Composable

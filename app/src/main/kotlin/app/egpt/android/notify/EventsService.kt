@@ -177,7 +177,10 @@ class EventsService : Service() {
                     override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
                         val code = response?.code ?: -1
                         val canceled = t is java.io.IOException && t.message == "Canceled"
-                        if (!canceled) {
+                        val normalClose = response != null && response.isSuccessful
+                        if (normalClose) {
+                            Diag.log(this@EventsService, "stream closed (reconnecting)")
+                        } else if (!canceled) {
                             val body = try { response?.body?.string()?.take(200).orEmpty() } catch (_: Exception) { "" }
                             if (code > 0) Diag.error(this@EventsService, "stream", null, "HTTP $code $body")
                             else Diag.error(this@EventsService, "stream", t)

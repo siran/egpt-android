@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -161,7 +163,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
             delay(300)
             if (url.isBlank() && code.isBlank()) clipboard.getText()?.text?.let { fillFrom(it) }
         }
-        Column(pad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Pair with an eGPT node. Send /pair in an operator chat, then paste its reply here or type the host and code.")
             OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text("Node URL or host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -174,7 +176,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
         }
     } else {
         var confirm by remember { mutableStateOf(false) }
-        Column(pad, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Card(Modifier.fillMaxWidth()) {
                 Column(pad) {
                     Text(p.nodeName.ifBlank { "eGPT node" }, style = MaterialTheme.typography.titleMedium)
