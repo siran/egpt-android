@@ -14,6 +14,7 @@ import app.egpt.android.ui.ShareDialog
 import app.egpt.android.ui.UpdateDialog
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -52,10 +53,15 @@ private enum class Tab(val label: String) { Notes("Notes"), Chats("Chats"), Node
 /** Detail screens on top of the tabs: "note:<id or empty>", "status", "chat". */
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        vm.chooserResult(r.resultCode, r.data)
+    }
+
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        vm.chooserLauncher = { chooser.launch(it) }
         if (savedInstanceState == null) {
             handleShare(intent)
             intent.getStringExtra(EXTRA_CHAT)?.let { vm.openChatFromNotification(it) }
@@ -64,6 +70,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Root(vm) }
         }
+    }
+
+    override fun onDestroy() {
+        vm.chooserLauncher = null
+        super.onDestroy()
     }
 
     override fun onStart() { super.onStart(); NotifyState.onStart() }

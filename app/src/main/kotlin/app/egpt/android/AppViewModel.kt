@@ -26,6 +26,7 @@ import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.notify.Diag
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
@@ -124,6 +125,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val pendingChat = MutableStateFlow<String?>(null)
 
+    /** Set by the hosting activity, which registers its result launcher before it is STARTED. */
+    @Volatile var chooserLauncher: ((Intent) -> Unit)? = null
+
+    fun chooserResult(resultCode: Int, data: Intent?) {
+        (web ?: window)?.deliverChooserResult(resultCode, data)
+    }
+
     fun openChatFromNotification(id: String) {
         pendingChat.value = id
         Notifier.cancelChat(ctx, id)
@@ -154,6 +162,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         closeChat()
         Notifications.setEnabled(ctx, false)
         NotifyPrefs(ctx).reset()
+        Diag.resetCounters(ctx)
         web?.destroy()
         web = null
         android.webkit.CookieManager.getInstance().removeAllCookies(null)

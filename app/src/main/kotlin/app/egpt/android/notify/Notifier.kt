@@ -1,12 +1,16 @@
 package app.egpt.android.notify
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -168,6 +172,47 @@ object Notifier {
             NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.id).hashCode())
         }
         post(ctx, id, b.build())
+    }
+
+    private fun channelImportance(ctx: Context, id: String): String =
+        if (Build.VERSION.SDK_INT < 26) "n/a"
+        else ctx.getSystemService(NotificationManager::class.java).getNotificationChannel(id)?.importance?.toString() ?: "missing"
+
+    private fun permissionGranted(ctx: Context) =
+        Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** One line on what the system will let us show. Channel importance 0 means the user blocked it. */
+    fun health(ctx: Context): String {
+        val enabled = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+        val exempt = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+        return "POST_NOTIFICATIONS granted: ${permissionGranted(ctx)}; app notifications enabled: $enabled; " +
+            "channels Messages=${channelImportance(ctx, CH_MESSAGES)} Connection=${channelImportance(ctx, CH_CONNECTION)}; " +
+            "battery exempt: $exempt"
+    }
+
+    /** Posts a local notification on the Messages channel, independent of the stream; returns what happened. */
+    fun test(ctx: Context): String {
+        ensureChannels(ctx)
+        val problems = mutableListOf<String>()
+        if (!permissionGranted(ctx)) problems += "notification permission not granted"
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) problems += "notifications disabled for the app"
+        if (channelImportance(ctx, CH_MESSAGES) == "0") problems += "Messages channel is blocked"
+        if (problems.isNotEmpty()) return "Blocked: " + problems.joinToString(", ")
+        val open = PendingIntent.getActivity(
+            ctx, 77, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, CH_MESSAGES)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Test notification")
+            .setContentText("Notifications can be shown on this device.")
+            .setContentIntent(open).setAutoCancel(true).build()
+        return try {
+            NotificationManagerCompat.from(ctx).notify(999001, n)
+            "Test notification posted"
+        } catch (t: Throwable) {
+            "Failed: ${t.javaClass.simpleName}: ${t.message}"
+        }
     }
 
     fun cancelRunningWork(ctx: Context, chat: ChatRef) {

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -40,6 +41,10 @@ import app.egpt.android.ui.originOf
 /** A separate task hosting one node page (a document) so it can sit beside the chat in split screen. */
 class WindowActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
+    private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        vm.chooserResult(r.resultCode, r.data)
+    }
+
     private var fallbackTitle = ""
 
     /** Task label (recents / split-screen switcher) and activity title: "egpt . <page title>". */
@@ -57,6 +62,11 @@ class WindowActivity : ComponentActivity() {
         return (q ?: u.lastPathSegment.orEmpty()).substringAfterLast('/')
     }
 
+    override fun onDestroy() {
+        vm.chooserLauncher = null
+        super.onDestroy()
+    }
+
     override fun onStart() { super.onStart(); app.egpt.android.notify.NotifyState.onStart() }
 
     override fun onStop() { app.egpt.android.notify.NotifyState.onStop(); super.onStop() }
@@ -64,6 +74,7 @@ class WindowActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        vm.chooserLauncher = { chooser.launch(it) }
         val url = intent.dataString
         val pairing = vm.pairing.value
         if (url == null || pairing == null || !isWindowUrl(url, originOf(pairing.url))) {

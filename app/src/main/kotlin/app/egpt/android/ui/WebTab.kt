@@ -1,6 +1,7 @@
 package app.egpt.android.ui
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.egpt.android.AppViewModel
 import app.egpt.android.net.ApiException
+import app.egpt.android.notify.Diag
 import app.egpt.android.net.describeError
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -145,7 +147,6 @@ class WebHolder(
     val title = MutableStateFlow("")
     private val _canBack = MutableStateFlow(false)
     val canBack: StateFlow<Boolean> = _canBack
-    var launchChooser: ((Intent) -> Unit)? = null
 
     fun begin() {
         if (started) return
@@ -200,9 +201,35 @@ class WebHolder(
         }
     }
 
+    /** Called from the activity's launcher. The pending callback is answered exactly once. */
     fun deliverChooserResult(resultCode: Int, data: Intent?) {
-        chooserCb?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+        val cb = chooserCb
         chooserCb = null
+        if (cb == null) { Diag.log(appContext, "file chooser: result with no pending callback"); return }
+        try {
+            val files = if (resultCode == Activity.RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
+            if (files == null || files.isEmpty()) {
+                Diag.log(appContext, "file chooser: cancelled (resultCode=$resultCode)")
+                cb.onReceiveValue(null)
+            } else {
+                Diag.log(appContext, "file chooser: ${files.size} files")
+                cb.onReceiveValue(files)
+            }
+        } catch (t: Throwable) {
+            Diag.log(appContext, "file chooser: error ${t.javaClass.simpleName}: ${t.message}")
+            try { cb.onReceiveValue(null) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun chooserIntent(params: WebChromeClient.FileChooserParams): Intent {
+        val types = params.acceptTypes.orEmpty().flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull {
+            if (it.startsWith(".")) android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.removePrefix(".").lowercase()) else it
+        }.distinct()
+        return Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
+            type = if (types.size == 1) types[0] else "*/*"
+            if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+            if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
     }
 
     fun goBack() { web?.goBack() }
@@ -306,17 +333,24 @@ class WebHolder(
             override fun onShowFileChooser(
                 webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams
             ): Boolean {
-                chooserCb?.onReceiveValue(null)
+                chooserCb?.let { Diag.log(appContext, "file chooser: dropping previous pending callback"); it.onReceiveValue(null) }
                 chooserCb = cb
-                val launch = launchChooser
-                if (launch == null) { chooserCb = null; cb.onReceiveValue(null); return false }
+                val launch = vm.chooserLauncher
+                if (launch == null) {
+                    chooserCb = null
+                    Diag.log(appContext, "file chooser: no launcher registered")
+                    cb.onReceiveValue(null)
+                    return true
+                }
                 return try {
-                    launch(params.createIntent())
+                    Diag.log(appContext, "file chooser: opening accept=${params.acceptTypes.joinToString()} mode=${params.mode}")
+                    launch(chooserIntent(params))
                     true
                 } catch (e: Exception) {
                     chooserCb = null
+                    Diag.log(appContext, "file chooser: error opening ${e.javaClass.simpleName}: ${e.message}")
                     cb.onReceiveValue(null)
-                    false
+                    true
                 }
             }
         }
@@ -365,10 +399,6 @@ fun WebContent(vm: AppViewModel, holder: WebHolder) {
             Button(onClick = { holder.retry() }) { Text("Retry") }
         }
         WebState.Ready -> {
-            val chooser = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-                holder.deliverChooserResult(r.resultCode, r.data)
-            }
-            SideEffect { holder.launchChooser = { chooser.launch(it) } }
             BackHandler(enabled = canBack) { holder.goBack() }
             val activity = LocalContext.current
             AndroidView(

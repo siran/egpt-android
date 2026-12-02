@@ -1,6 +1,8 @@
 package app.egpt.android.ui
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -23,6 +25,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,11 +34,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.egpt.android.AppViewModel
+import app.egpt.android.net.describeError
+import app.egpt.android.notify.Diag
+import app.egpt.android.notify.EventsService
 import app.egpt.android.notify.Notifications
+import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
+import kotlinx.coroutines.delay
 
 @Composable
 fun NotificationSettings(vm: AppViewModel) {
@@ -43,10 +52,25 @@ fun NotificationSettings(vm: AppViewModel) {
     val prefs = remember { NotifyPrefs(ctx) }
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var muteDialog by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf(Diag.summary(ctx, EventsService.running)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            status = Diag.summary(ctx, EventsService.running)
+            delay(1000)
+        }
+    }
 
-    fun turnOn() { enabled = true; Notifications.setEnabled(ctx, true) }
+    fun start() {
+        Notifications.start(ctx)?.let { vm.info.value = "Start failed: ${describeError(it)}" }
+    }
+    fun turnOn() {
+        enabled = true
+        prefs.enabled = true
+        start()
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) turnOn() else vm.info.value = "Notification permission denied; allow it in system settings"
+        if (!granted) vm.info.value = "Notification permission denied; allow it in system settings"
+        turnOn()
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -64,6 +88,20 @@ fun NotificationSettings(vm: AppViewModel) {
                     turnOn()
                 }
             })
+        }
+        Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (enabled) OutlinedButton(onClick = { start() }) { Text("Retry") }
+            OutlinedButton(onClick = {
+                val r = Notifier.test(ctx)
+                Diag.log(ctx, "test notification: $r")
+                vm.info.value = r
+            }) { Text("Test") }
+            OutlinedButton(onClick = {
+                val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
+                vm.info.value = "Diagnostics copied"
+            }) { Text("Copy diagnostics") }
         }
         Text(
             "Messages arrive over a persistent connection to your own node. No Google services are used.",
@@ -104,7 +142,7 @@ fun NotificationSettings(vm: AppViewModel) {
 private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) {
     val chats by vm.chats.collectAsState()
     var muted by remember { mutableStateOf(prefs.muted) }
-    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshChats() }
+    LaunchedEffect(Unit) { vm.refreshChats() }
     AlertDialog(
         onDismissRequest = close,
         title = { Text("Muted chats") },
@@ -125,3 +163,4 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
         confirmButton = { TextButton(onClick = close) { Text("Done") } }
     )
 }
+
