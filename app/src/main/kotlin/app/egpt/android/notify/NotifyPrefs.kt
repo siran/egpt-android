@@ -19,7 +19,14 @@ class NotifyPrefs(context: Context) {
 
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
-        set(v) = prefs.edit().putBoolean("enabled", v).apply()
+        set(v) {
+            val e = prefs.edit().putBoolean("enabled", v)
+            if (v && !enabled) e.putLong("enabledAt", System.currentTimeMillis())
+            e.apply()
+        }
+
+    /** When notifications were last switched on; older messages are never announced. */
+    val enabledAt: Long get() = prefs.getLong("enabledAt", 0L)
 
     var cursor: String
         get() = prefs.getString("cursor", "") ?: ""

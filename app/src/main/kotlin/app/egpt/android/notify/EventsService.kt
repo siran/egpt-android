@@ -122,6 +122,9 @@ class EventsService : Service() {
             val es = api.openEvents(prefs.cursor, object : EventSourceListener() {
                 override fun onOpen(eventSource: EventSource, response: Response) {
                     backoff = 1000L
+                    if (prefs.cursor.isBlank()) {
+                        response.header("X-Egpt-Cursor")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.cursor = it }
+                    }
                     updateStatus("Listening for messages")
                 }
 
@@ -158,7 +161,9 @@ class EventsService : Service() {
         if (c != null && m != null) {
             val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"))
             val hidden = prefs.isMuted(chat.id) || (NotifyState.foreground && NotifyState.viewing == chat.id)
-            if (chat.id.isNotBlank() && !hidden) Notifier.show(this, chat, parseMessage(m))
+            val msg = parseMessage(m)
+            val stale = msg.ts in 1 until prefs.enabledAt
+            if (chat.id.isNotBlank() && !hidden && !stale) Notifier.show(this, chat, msg)
         }
         if (cursor.isNotBlank() && cursor != "null") prefs.cursor = cursor
     }
