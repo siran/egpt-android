@@ -54,10 +54,18 @@ fun NotificationSettings(vm: AppViewModel) {
     val prefs = remember { NotifyPrefs(ctx) }
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var muteDialog by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(Diag.summary(ctx, EventsService.running)) }
-    LaunchedEffect(Unit) {
+    val nodes by vm.nodes.collectAsState()
+    fun statusText(): String = buildString {
+        append(Diag.summary(ctx, EventsService.running))
+        nodes.filter { it.notify }.forEach {
+            append("\n\n[").append(it.nodeName.ifBlank { it.url }).append("]\n")
+            append(Diag.summary(ctx, EventsService.running, it.id))
+        }
+    }
+    var status by remember { mutableStateOf(statusText()) }
+    LaunchedEffect(nodes) {
         while (true) {
-            status = Diag.summary(ctx, EventsService.running)
+            status = statusText()
             delay(1000)
         }
     }
@@ -147,6 +155,8 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) {
     val chats by vm.chats.collectAsState()
     var muted by remember { mutableStateOf(prefs.muted) }
+    val node by vm.pairing.collectAsState()
+    fun key(chatId: String) = "${node?.id.orEmpty()}|$chatId"
     LaunchedEffect(Unit) { vm.refreshChats() }
     AlertDialog(
         onDismissRequest = close,
@@ -156,8 +166,8 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
             LazyColumn {
                 items(chats, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = c.id in muted, onCheckedChange = {
-                            prefs.setMuted(c.id, it)
+                        Checkbox(checked = key(c.id) in muted, onCheckedChange = {
+                            prefs.setMuted(key(c.id), it)
                             muted = prefs.muted
                         })
                         Text("${c.emoji} ${c.title.ifBlank { c.being }}".trim())

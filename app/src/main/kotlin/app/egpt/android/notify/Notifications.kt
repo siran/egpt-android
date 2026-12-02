@@ -29,6 +29,6 @@ object Notifications {
 
     /** Starts the service if the user enabled it and a node is paired. */
     fun ensureRunning(ctx: Context) {
-        if (NotifyPrefs(ctx).enabled && PairingStore(ctx).load() != null && !EventsService.running) start(ctx)
+        if (NotifyPrefs(ctx).enabled && PairingStore(ctx).all().any { it.notify } && !EventsService.running) start(ctx)
     }
 }

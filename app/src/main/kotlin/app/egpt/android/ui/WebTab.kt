@@ -24,7 +24,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -75,6 +84,7 @@ fun insideNode(url: String, origin: String): Boolean = try {
 /** The only object exposed to page JS; every call re-checks the page's origin. */
 open class NativeBridge(
     protected val vm: AppViewModel,
+    protected val nodeId: String,
     protected val origin: String,
     private val renew: () -> Unit
 ) {
@@ -84,7 +94,7 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun download(fileId: String, name: String, mime: String) {
-        if (onNode()) vm.openFileById(fileId, name, mime)
+        if (onNode()) vm.openFileById(nodeId, fileId, name, mime)
     }
 
     @JavascriptInterface
@@ -94,7 +104,7 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun viewing(chatId: String?) {
-        if (onNode()) vm.setViewing(chatId)
+        if (onNode()) vm.setViewing(nodeId, chatId)
     }
 
     @JavascriptInterface
@@ -102,10 +112,10 @@ open class NativeBridge(
 }
 
 /** Main window only: also lets the page open a document window. */
-class MainBridge(vm: AppViewModel, origin: String, renew: () -> Unit) : NativeBridge(vm, origin, renew) {
+class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit) : NativeBridge(vm, nodeId, origin, renew) {
     @JavascriptInterface
     fun openWindow(url: String) {
-        if (onNode()) vm.openWindow(url)
+        if (onNode()) vm.openWindow(nodeId, url)
     }
 }
 
@@ -126,14 +136,15 @@ class WebHolder(
     private val vm: AppViewModel,
     private val scope: CoroutineScope,
     val startUrl: String,
+    val nodeId: String,
     private val exchangeFirst: Boolean = true,
     allowOpenWindow: Boolean = true
 ) {
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
     private val bridge: NativeBridge =
-        if (allowOpenWindow) MainBridge(vm, origin) { scope.launch { renew() } }
-        else NativeBridge(vm, origin) { scope.launch { renew() } }
+        if (allowOpenWindow) MainBridge(vm, nodeId, origin) { scope.launch { renew() } }
+        else NativeBridge(vm, nodeId, origin) { scope.launch { renew() } }
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -161,7 +172,7 @@ class WebHolder(
     }
 
     private suspend fun fetchSession() {
-        val cookies = vm.uiSession()
+        val cookies = vm.uiSession(nodeId)
         val cm = CookieManager.getInstance()
         cm.setAcceptCookie(true)
         cookies.forEach { cm.setCookie(startUrl, it) }
@@ -336,6 +347,7 @@ class WebHolder(
                 chooserCb?.let { Diag.log(appContext, "file chooser: dropping previous pending callback"); it.onReceiveValue(null) }
                 chooserCb = cb
                 val launch = vm.chooserLauncher
+                vm.chooserOwner = this@WebHolder
                 if (launch == null) {
                     chooserCb = null
                     Diag.log(appContext, "file chooser: no launcher registered")
@@ -362,13 +374,30 @@ class WebHolder(
 @Composable
 fun WebTab(vm: AppViewModel) {
     val pairing by vm.pairing.collectAsState()
+    val nodes by vm.nodes.collectAsState()
     val p = pairing
     if (p == null) {
         Header("Chats")
         Text("Pair a node on the Node tab to chat with its beings.", modifier = Modifier.padding(16.dp))
         return
     }
-    WebContent(vm, vm.webHolder(p.url))
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            TextButton(onClick = { if (nodes.size > 1) menu = true }) {
+                Text(p.nodeName.ifBlank { "node" } + if (nodes.size > 1) " \u25BE" else "")
+            }
+            DropdownMenu(menu, { menu = false }) {
+                nodes.forEach { n ->
+                    DropdownMenuItem(
+                        text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
+                        onClick = { menu = false; vm.selectNode(n.id) }
+                    )
+                }
+            }
+        }
+    }
+    androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
 }
 
 @Composable
@@ -389,7 +418,7 @@ fun WebContent(vm: AppViewModel, holder: WebHolder) {
                 "The node no longer accepts this device. It may have been revoked.",
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp)
             )
-            Button(onClick = { vm.unpair() }) { Text("Unpair and pair again") }
+            Button(onClick = { vm.unpair(holder.nodeId) }) { Text("Unpair and pair again") }
         }
         is WebState.Failed -> Column(
             Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally

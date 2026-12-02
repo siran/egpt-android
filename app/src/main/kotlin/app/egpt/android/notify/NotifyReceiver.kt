@@ -19,12 +19,14 @@ class NotifyReceiver : BroadcastReceiver() {
             intent.getStringExtra(EXTRA_CHAT) ?: return,
             intent.getStringExtra("title").orEmpty(),
             intent.getStringExtra("being").orEmpty(),
-            intent.getStringExtra("emoji").orEmpty()
+            intent.getStringExtra("emoji").orEmpty(),
+            intent.getStringExtra(EXTRA_NODE).orEmpty(),
+            intent.getStringExtra("nodeName").orEmpty()
         )
         when (intent.action) {
             ACTION_MUTE -> {
-                NotifyPrefs(context).setMuted(chat.id, true)
-                Notifier.cancelChat(context, chat.id)
+                NotifyPrefs(context).setMuted(chat.key, true)
+                Notifier.cancelChat(context, chat.key)
             }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()
@@ -34,7 +36,7 @@ class NotifyReceiver : BroadcastReceiver() {
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
                     val body = try {
-                        val p = PairingStore(context).load() ?: throw IllegalStateException("Not paired")
+                        val p = PairingStore(context).get(chat.nodeId) ?: throw IllegalStateException("Node no longer paired")
                         NodeApi(p.url, p.token).send(chat.id, text, UUID.randomUUID().toString())
                         "You: $text"
                     } catch (e: Exception) {

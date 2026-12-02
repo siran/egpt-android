@@ -8,53 +8,60 @@ import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Log
+import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
-import app.egpt.android.net.FileInfo
-import app.egpt.android.net.UpdateInfo
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.withContext
-import java.io.IOException
-import android.util.Log
-import app.egpt.android.net.describeError
-import app.egpt.android.net.normalizeUrl
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.egpt.android.data.ApkVerify
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.net.Conversation
+import app.egpt.android.net.FileInfo
+import app.egpt.android.net.Message
+import app.egpt.android.net.NodeApi
+import app.egpt.android.net.NodeStatus
+import app.egpt.android.net.UpdateInfo
+import app.egpt.android.net.describeError
+import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
 import app.egpt.android.notify.NotifyState
+import app.egpt.android.target.EgptNodeTarget
+import app.egpt.android.target.Recipient
+import app.egpt.android.target.Target
 import app.egpt.android.ui.WebHolder
 import app.egpt.android.ui.isWindowUrl
 import app.egpt.android.ui.originOf
 import app.egpt.android.ui.webStartUrl
-import app.egpt.android.net.Conversation
-import app.egpt.android.net.Message
-import app.egpt.android.net.NodeApi
-import app.egpt.android.net.NodeStatus
-import app.egpt.android.target.EgptNodeTarget
-import app.egpt.android.target.Recipient
-import app.egpt.android.target.Target
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val notes = NotesStore(File(app.filesDir, "notes.json"))
     private val pairingStore = PairingStore(app)
 
-    private val _pairing = MutableStateFlow(pairingStore.load())
+    private val _nodes = MutableStateFlow(pairingStore.all())
+    /** Every paired node; one is home. */
+    val nodes: StateFlow<List<Pairing>> = _nodes
+
+    private val _pairing = MutableStateFlow(pairingStore.home())
+    /** The node currently selected in the Chats tab (home by default). */
     val pairing: StateFlow<Pairing?> = _pairing
 
     val busy = MutableStateFlow(false)
@@ -70,10 +77,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private var chatJob: Job? = null
 
-    private fun api(): NodeApi? = _pairing.value?.let { NodeApi(it.url, it.token) }
+    private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
+    private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
+    private fun api(): NodeApi? = apiFor(null)
+    private fun homeNode(): Pairing? = _nodes.value.firstOrNull { it.home } ?: _nodes.value.firstOrNull()
 
-    /** The only target in v0.1; others (web SI, local SI, peer node) would be added here. */
-    fun target(): Target? = api()?.let { EgptNodeTarget(it, _pairing.value?.nodeName.orEmpty()) }
+    fun node(id: String?): Pairing? = if (id == null) null else _nodes.value.firstOrNull { it.id == id }
+
+    fun targetFor(nodeId: String?): Target? =
+        nodeById(nodeId)?.let { EgptNodeTarget(NodeApi(it.url, it.token), it.nodeName, it.id) }
+
+    /** Reload the node list from storage and keep the selected node valid. */
+    private fun reload(select: String? = null) {
+        val list = pairingStore.all()
+        _nodes.value = list
+        val wanted = select ?: _pairing.value?.id
+        _pairing.value = list.firstOrNull { it.id == wanted } ?: list.firstOrNull { it.home } ?: list.firstOrNull()
+    }
+
+    fun selectNode(id: String) {
+        if (_pairing.value?.id == id) return
+        closeChat()
+        status.value = null
+        chats.value = emptyList()
+        _pairing.value = _nodes.value.firstOrNull { it.id == id } ?: return
+    }
 
     private fun run(block: suspend () -> Unit) {
         viewModelScope.launch {
@@ -97,82 +125,110 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Log.i("egpt", "pairing with $clean")
         val device = Build.MODEL ?: "android"
         val r = NodeApi(clean, null).pair(code.trim(), device)
-        val p = Pairing(clean, r.token, r.nodeName, r.nodeVersion, device)
+        val existing = pairingStore.all().firstOrNull { originOf(it.url) == originOf(clean) }
+        val p = Pairing(
+            clean, r.token, r.nodeName, r.nodeVersion, device, r.role,
+            home = existing?.home ?: false, notify = existing?.notify ?: true,
+            id = existing?.id ?: UUID.randomUUID().toString()
+        )
         pairingStore.save(p)
-        NotifyPrefs(ctx).reset()
-        _pairing.value = p
+        reload(select = p.id)
     }
 
-    private var web: WebHolder? = null
+    fun setHome(id: String) {
+        pairingStore.setHome(id)
+        reload()
+    }
 
-    /** One WebView per paired node, kept across tab switches. */
-    fun webHolder(nodeUrl: String): WebHolder {
-        val url = webStartUrl(nodeUrl)
-        web?.takeIf { it.startUrl == url }?.let { return it }
-        web?.destroy()
-        return WebHolder(getApplication(), this, viewModelScope, url).also { web = it }
+    fun setNodeNotify(id: String, on: Boolean) {
+        pairingStore.setNotify(id, on)
+        reload()
+        if (NotifyPrefs(ctx).enabled) Notifications.start(ctx)
+    }
+
+    private val holders = HashMap<String, WebHolder>()
+
+    /** One WebView per paired node, kept across tab switches; each is bound to its node's origin and token. */
+    fun webHolder(node: Pairing): WebHolder {
+        val url = webStartUrl(node.url)
+        holders[node.id]?.takeIf { it.startUrl == url }?.let { return it }
+        holders.remove(node.id)?.destroy()
+        return WebHolder(getApplication(), this, viewModelScope, url, node.id).also { holders[node.id] = it }
     }
 
     private var window: WebHolder? = null
 
     /** The holder for a document window; kept here so rotation or resizing never reloads the page. */
-    fun windowHolder(url: String): WebHolder {
+    fun windowHolder(nodeId: String, url: String): WebHolder {
         window?.takeIf { it.startUrl == url }?.let { return it }
         window?.destroy()
-        return WebHolder(getApplication(), this, viewModelScope, url, exchangeFirst = false, allowOpenWindow = false)
+        return WebHolder(getApplication(), this, viewModelScope, url, nodeId, exchangeFirst = false, allowOpenWindow = false)
             .also { window = it }
     }
 
-    val pendingChat = MutableStateFlow<String?>(null)
+    /** (node id, chat id) to show in the Chats tab, set by a notification tap or a share. */
+    val pendingChat = MutableStateFlow<Pair<String, String>?>(null)
 
     /** Set by the hosting activity, which registers its result launcher before it is STARTED. */
     @Volatile var chooserLauncher: ((Intent) -> Unit)? = null
+    @Volatile var chooserOwner: WebHolder? = null
 
     fun chooserResult(resultCode: Int, data: Intent?) {
-        (web ?: window)?.deliverChooserResult(resultCode, data)
+        (chooserOwner ?: window)?.deliverChooserResult(resultCode, data)
     }
 
-    fun openChatFromNotification(id: String) {
-        pendingChat.value = id
-        Notifier.cancelChat(ctx, id)
+    fun openChatFromNotification(nodeId: String, chatId: String) {
+        pendingChat.value = nodeId to chatId
+        Notifier.cancelChat(ctx, "$nodeId|$chatId")
     }
 
-    fun setViewing(chatId: String?) {
+    fun setViewing(nodeId: String, chatId: String?) {
         val id = chatId?.takeIf { it.isNotBlank() && it != "null" }
-        NotifyState.viewing = id
-        if (id != null) Notifier.cancelChat(ctx, id)
+        NotifyState.viewing = id?.let { "$nodeId|$it" }
+        if (id != null) Notifier.cancelChat(ctx, "$nodeId|$id")
     }
 
-    fun openWindow(url: String) {
-        val p = _pairing.value ?: return
+    fun openWindow(nodeId: String, url: String) {
+        val p = node(nodeId) ?: return
         if (!isWindowUrl(url, originOf(p.url))) { error.value = "Blocked window URL"; return }
         intents.tryEmit(
             Intent(ctx, WindowActivity::class.java).setData(Uri.parse(url)).putExtra(EXTRA_WINDOW, true)
+                .putExtra(EXTRA_WINDOW_NODE, nodeId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         )
     }
 
     override fun onCleared() {
         window?.destroy()
-        web?.destroy()
-        web = null
+        holders.values.forEach { it.destroy() }
+        holders.clear()
     }
 
-    fun unpair() {
+    fun unpair(id: String) {
+        val p = node(id) ?: return
         closeChat()
-        Notifications.setEnabled(ctx, false)
-        NotifyPrefs(ctx).reset()
-        Diag.resetCounters(ctx)
-        web?.destroy()
-        web = null
-        android.webkit.CookieManager.getInstance().removeAllCookies(null)
-        pairingStore.clear()
-        File(ctx.cacheDir, "downloads").deleteRecursively()
-        File(ctx.cacheDir, "thumbs").deleteRecursively()
-        _pairing.value = null
+        holders.remove(id)?.destroy()
+        try {
+            val cm = CookieManager.getInstance()
+            cm.setCookie(webStartUrl(p.url), "egpt_app=; Max-Age=0; Path=/app")
+            cm.flush()
+        } catch (_: Exception) {
+        }
+        NotifyPrefs(ctx).clearNode(id)
+        Diag.resetNode(ctx, id)
+        pairingStore.remove(id)
+        reload()
         status.value = null
         chats.value = emptyList()
         recipients.value = emptyList()
+        if (_nodes.value.isEmpty()) {
+            Notifications.setEnabled(ctx, false)
+            NotifyPrefs(ctx).reset()
+            File(ctx.cacheDir, "downloads").deleteRecursively()
+            File(ctx.cacheDir, "thumbs").deleteRecursively()
+        } else if (NotifyPrefs(ctx).enabled) {
+            Notifications.start(ctx)
+        }
     }
 
     fun refreshStatus() = run {
@@ -192,9 +248,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val conversations = MutableStateFlow<List<Conversation>>(emptyList())
 
-    fun loadConversations(being: String) = run {
+    fun loadConversations(nodeId: String?, being: String) = run {
         conversations.value = emptyList()
-        val api = api() ?: return@run
+        val api = apiFor(nodeId) ?: return@run
         conversations.value = api.conversations(being)
     }
 
@@ -237,12 +293,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun loadRecipients() = run {
-        recipients.value = target()?.recipients() ?: emptyList()
+    fun loadRecipients(nodeId: String?) = run {
+        recipients.value = emptyList()
+        recipients.value = targetFor(nodeId)?.recipients() ?: emptyList()
     }
 
     fun sendNote(noteText: String, to: Recipient) = run {
-        val t = target() ?: return@run
+        val t = targetFor(to.nodeId) ?: return@run
         t.sendNote(to, noteText)
         info.value = "Sent to ${to.label}"
     }
@@ -321,13 +378,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try { api.download(fileId, dest, report) } finally { transfer.value = null }
     }
 
-    suspend fun uiSession(): List<String> = (api() ?: throw IOException("Not paired")).uiSession()
+    suspend fun uiSession(nodeId: String): List<String> =
+        (apiFor(nodeId) ?: throw IOException("Node is no longer paired")).uiSession()
 
-    fun openFileById(id: String, name: String, mime: String) = openFile(FileInfo(id, name, 0, mime))
+    fun openFileById(nodeId: String, id: String, name: String, mime: String) = openFile(FileInfo(id, name, 0, mime), nodeId)
 
-    fun openFile(f: FileInfo) = run {
-        val api = api() ?: return@run
-        val dest = File(ctx.cacheDir, "downloads/${safe(f.id)}/${safe(f.name)}")
+    fun openFile(f: FileInfo, nodeId: String? = null) = run {
+        val api = apiFor(nodeId) ?: return@run
+        val owner = nodeById(nodeId)?.id.orEmpty()
+        val dest = File(ctx.cacheDir, "downloads/${safe(owner)}/${safe(f.id)}/${safe(f.name)}")
         if (!(f.size > 0 && dest.exists() && dest.length() == f.size)) fetch(api, f.id, dest, "Downloading ${f.name}")
         view(dest, f.mime)
     }
@@ -356,7 +415,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val api = api() ?: return@withContext null
             if (f.size > 20L * 1048576) return@withContext null
-            val file = File(ctx.cacheDir, "thumbs/${safe(f.id)}")
+            val file = File(ctx.cacheDir, "thumbs/${safe(_pairing.value?.id.orEmpty())}-${safe(f.id)}")
             if (!file.exists()) api.download(f.id, file) { _, _ -> }
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(file.path, bounds)
@@ -368,21 +427,28 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Updates come from the home node only. */
     fun checkUpdate() = run {
-        val api = api() ?: return@run
-        val u = api.update()
+        val home = homeNode() ?: return@run
+        val u = NodeApi(home.url, home.token).update()
         when {
-            u == null -> info.value = "The node offers no update"
+            u == null -> info.value = "${home.nodeName.ifBlank { "The home node" }} offers no update"
             u.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
             else -> update.value = u
         }
     }
 
     fun installUpdate(u: UpdateInfo) = run {
-        val api = api() ?: return@run
+        val home = homeNode() ?: return@run
         update.value = null
         val dest = File(ctx.cacheDir, "updates/egpt-android-${u.versionCode}.apk")
-        fetch(api, u.fileId, dest, "Downloading ${u.versionName}")
+        fetch(NodeApi(home.url, home.token), u.fileId, dest, "Downloading ${u.versionName}")
+        val problem = withContext(Dispatchers.IO) { ApkVerify.check(ctx, dest) }
+        if (problem != null) {
+            dest.delete()
+            error.value = "Update refused: $problem"
+            return@run
+        }
         view(dest, APK_MIME)
     }
 
@@ -390,17 +456,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun share(s: Shared?) { shared.value = s }
 
+    /** Send shared text or files to a being on the chosen node, then show that chat in the Chats tab. */
     fun sendShared(to: Recipient, s: Shared) = run {
         shared.value = null
-        val api = api() ?: return@run
-        enter(api, api.openChat(to.id, to.conversation))
-        val chatId = openChat.value?.id ?: return@run
+        val api = apiFor(to.nodeId) ?: return@run
+        val chat = api.openChat(to.id, to.conversation)
         val text = s.text.orEmpty()
         if (s.uris.isEmpty()) {
-            if (text.isNotBlank()) merge(listOf(api.send(chatId, text, UUID.randomUUID().toString())))
+            if (text.isNotBlank()) api.send(chat.id, text, UUID.randomUUID().toString())
         } else {
-            s.uris.forEachIndexed { i, u -> uploadUri(api, chatId, u, if (i == 0) text else "") }
+            s.uris.forEachIndexed { i, u -> uploadUri(api, chat.id, u, if (i == 0) text else "") }
         }
+        to.nodeId?.let { selectNode(it); pendingChat.value = it to chat.id }
     }
 
     fun newNoteFromShare(text: String): String {
@@ -418,3 +485,4 @@ data class Transfer(val label: String, val fraction: Float)
 data class Shared(val text: String?, val uris: List<Uri>)
 
 const val EXTRA_WINDOW = "egpt_window"
+const val EXTRA_WINDOW_NODE = "egpt_window_node"

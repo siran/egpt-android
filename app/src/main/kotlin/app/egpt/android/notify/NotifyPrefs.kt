@@ -28,9 +28,11 @@ class NotifyPrefs(context: Context) {
     /** When notifications were last switched on; older messages are never announced. */
     val enabledAt: Long get() = prefs.getLong("enabledAt", 0L)
 
-    var cursor: String
-        get() = prefs.getString("cursor", "") ?: ""
-        set(v) = prefs.edit().putString("cursor", v).apply()
+    fun cursor(node: String): String = prefs.getString("cursor.$node", "") ?: ""
+
+    fun setCursor(node: String, v: String) = prefs.edit().putString("cursor.$node", v).apply()
+
+    fun clearNode(node: String) = prefs.edit().remove("cursor.$node").apply()
 
     /** Notify when background work finishes (default on). */
     var workDone: Boolean

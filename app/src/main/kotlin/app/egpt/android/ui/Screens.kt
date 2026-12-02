@@ -54,6 +54,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +112,6 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
 
     fun persist() { if (text.isNotBlank()) noteId = vm.notes.save(noteId, text) }
 
-    LaunchedEffect(pairing) { if (pairing != null) vm.loadRecipients() }
 
     Header("Note", onBack = { persist(); close() }) {
         TextButton(onClick = { persist() }) { Text("Save") }
@@ -143,61 +144,82 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
 
 @Composable
 fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
-    val pairing by vm.pairing.collectAsState()
+    val nodes by vm.nodes.collectAsState()
+    val current by vm.pairing.collectAsState()
     val busy by vm.busy.collectAsState()
-    val lastError by vm.lastError.collectAsState()
-    Header("Node")
-    val p = pairing
-    if (p == null) {
-        var url by remember { mutableStateOf("") }
-        var code by remember { mutableStateOf("") }
-        val clipboard = LocalClipboardManager.current
-        fun fillFrom(text: String): Boolean {
-            if (!looksLikePairReply(text)) return false
-            val r = parsePairReply(text)
-            r.code?.let { code = it }
-            r.url?.let { url = it }
-            return true
-        }
-        LaunchedEffect(Unit) {
-            delay(300)
-            if (url.isBlank() && code.isBlank()) clipboard.getText()?.text?.let { fillFrom(it) }
-        }
-        Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Pair with an eGPT node. Send /pair in an operator chat, then paste its reply here or type the host and code.")
-            OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text("Node URL or host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
-                OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text("Paste reply") }
-            }
-            if (url.isNotBlank()) Text("Will use: ${normalizeUrl(url)}", style = MaterialTheme.typography.bodySmall)
-            lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-        }
-    } else {
-        var confirm by remember { mutableStateOf(false) }
-        Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var adding by remember { mutableStateOf(false) }
+    var unpairId by remember { mutableStateOf<String?>(null) }
+    Header("Nodes")
+    Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        nodes.forEach { n ->
             Card(Modifier.fillMaxWidth()) {
-                Column(pad) {
-                    Text(p.nodeName.ifBlank { "eGPT node" }, style = MaterialTheme.typography.titleMedium)
-                    Text("Version ${p.nodeVersion}")
-                    Text(p.url)
-                    Text("This device: ${p.device}", style = MaterialTheme.typography.bodySmall)
+                Column(pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(n.nodeName.ifBlank { "eGPT node" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                        if (n.home) Text("home", style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (n.role.isNotBlank()) Text("Role: ${n.role}")
+                    Text(n.url, style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Notifications", modifier = Modifier.weight(1f).padding(end = 12.dp))
+                        Switch(checked = n.notify, onCheckedChange = { vm.setNodeNotify(n.id, it) })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!n.home) OutlinedButton(onClick = { vm.setHome(n.id) }) { Text("Set as home") }
+                        OutlinedButton(onClick = { unpairId = n.id }) { Text("Unpair") }
+                    }
                 }
             }
-            Button(onClick = openStatus) { Text("Node status") }
-            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update") }
+        }
+        if (nodes.isEmpty() || adding) {
+            PairForm(vm, busy)
+        } else {
+            OutlinedButton(onClick = { adding = true }) { Text("Add another node") }
+        }
+        if (nodes.isNotEmpty()) {
+            Button(onClick = openStatus) { Text("Status: ${current?.nodeName.orEmpty().ifBlank { "node" }}") }
+            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update (home node)") }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
             NotificationSettings(vm)
-            OutlinedButton(onClick = { confirm = true }) { Text("Unpair") }
         }
-        if (confirm) AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Unpair this node?") },
-            text = { Text("The token is removed from this device. Revoke it on the node with /devices revoke.") },
-            confirmButton = { TextButton(onClick = { confirm = false; vm.unpair() }) { Text("Unpair") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
-        )
+    }
+    val target = nodes.firstOrNull { it.id == unpairId }
+    if (target != null) AlertDialog(
+        onDismissRequest = { unpairId = null },
+        title = { Text("Unpair ${target.nodeName.ifBlank { "this node" }}?") },
+        text = { Text("The token is removed from this device. Revoke it on the node with /devices revoke.") },
+        confirmButton = { TextButton(onClick = { unpairId = null; vm.unpair(target.id) }) { Text("Unpair") } },
+        dismissButton = { TextButton(onClick = { unpairId = null }) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun PairForm(vm: AppViewModel, busy: Boolean) {
+    val lastError by vm.lastError.collectAsState()
+    var url by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    val clipboard = LocalClipboardManager.current
+    fun fillFrom(text: String): Boolean {
+        if (!looksLikePairReply(text)) return false
+        val r = parsePairReply(text)
+        r.code?.let { code = it }
+        r.url?.let { url = it }
+        return true
+    }
+    LaunchedEffect(Unit) {
+        delay(300)
+        if (url.isBlank() && code.isBlank()) clipboard.getText()?.text?.let { fillFrom(it) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Pair with an eGPT node. Send /pair in an operator chat, then paste its reply here or type the host and code.")
+        OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text("Node URL or host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
+            OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text("Paste reply") }
+        }
+        if (url.isNotBlank()) Text("Will use: ${normalizeUrl(url)}", style = MaterialTheme.typography.bodySmall)
+        lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
     }
 }
 

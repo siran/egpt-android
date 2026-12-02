@@ -24,11 +24,18 @@ const val CH_MESSAGES = "messages"
 const val CH_WORK_RUNNING = "work_running"
 const val CH_WORK_DONE = "work_done"
 const val EXTRA_CHAT = "egpt_chat_id"
+const val EXTRA_NODE = "egpt_node_id"
 const val KEY_REPLY = "reply_text"
 const val ACTION_REPLY = "app.egpt.android.REPLY"
 const val ACTION_MUTE = "app.egpt.android.MUTE"
 
-data class ChatRef(val id: String, val title: String, val being: String, val emoji: String)
+data class ChatRef(
+    val id: String, val title: String, val being: String, val emoji: String,
+    val nodeId: String = "", val nodeName: String = ""
+) {
+    /** Unique across nodes; used for mute, viewing and notification ids. */
+    val key: String get() = "$nodeId|$id"
+}
 
 object Notifier {
     private val lines = HashMap<String, ArrayDeque<String>>()
@@ -67,21 +74,22 @@ object Notifier {
         return ("📎 ${f.name}" + if (body.isNotBlank()) " - $body" else "")
     }
 
-    private fun title(chat: ChatRef) = "${chat.emoji} ${chat.being}".trim()
-    private fun summaryId(chat: ChatRef) = chat.id.hashCode()
-    private fun group(chat: ChatRef) = "egpt:" + chat.id
+    private fun title(chat: ChatRef) =
+        "${chat.emoji} ${chat.being}".trim() + if (chat.nodeName.isNotBlank()) " · ${chat.nodeName}" else ""
+    private fun summaryId(chat: ChatRef) = chat.key.hashCode()
+    private fun group(chat: ChatRef) = "egpt:" + chat.key
 
     private fun tapIntent(ctx: Context, chat: ChatRef, id: Int): PendingIntent =
         PendingIntent.getActivity(
             ctx, id,
-            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_CHAT, chat.id)
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_CHAT, chat.id).putExtra(EXTRA_NODE, chat.nodeId)
                 .setData(Uri.parse("egpt://chat/$id")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
     private fun extras(i: Intent, chat: ChatRef, id: Int, summary: Boolean): Intent = i
-        .putExtra(EXTRA_CHAT, chat.id).putExtra("title", chat.title).putExtra("being", chat.being)
-        .putExtra("emoji", chat.emoji).putExtra("nid", id).putExtra("summary", summary)
+        .putExtra(EXTRA_CHAT, chat.id).putExtra(EXTRA_NODE, chat.nodeId).putExtra("title", chat.title).putExtra("being", chat.being)
+        .putExtra("emoji", chat.emoji).putExtra("nodeName", chat.nodeName).putExtra("nid", id).putExtra("summary", summary)
         .setData(Uri.parse("egpt://${i.action}/$id"))
 
     private fun builder(ctx: Context, chat: ChatRef, id: Int, summary: Boolean): NotificationCompat.Builder {
@@ -115,7 +123,7 @@ object Notifier {
     }
 
     private fun postSummary(ctx: Context, chat: ChatRef) {
-        val l = lines[chat.id] ?: return
+        val l = lines[chat.key] ?: return
         val id = summaryId(chat)
         val style = NotificationCompat.InboxStyle().setSummaryText(chat.title)
         l.forEach { style.addLine(it) }
@@ -127,12 +135,12 @@ object Notifier {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setOnlyAlertOnce(true)
             .build()
-        ids.getOrPut(chat.id) { mutableSetOf() }.add(id)
+        ids.getOrPut(chat.key) { mutableSetOf() }.add(id)
         post(ctx, id, n)
     }
 
     private fun remember(chat: ChatRef, line: String) {
-        val l = lines.getOrPut(chat.id) { ArrayDeque() }
+        val l = lines.getOrPut(chat.key) { ArrayDeque() }
         l.addLast(line)
         while (l.size > 6) l.removeFirst()
     }
@@ -140,14 +148,14 @@ object Notifier {
     @Synchronized
     fun show(ctx: Context, chat: ChatRef, m: Message) {
         val text = preview(chat, m)
-        val id = chat.id.hashCode() * 31 + (m.seq.toInt() + 1)
+        val id = chat.key.hashCode() * 31 + (m.seq.toInt() + 1)
         val n = builder(ctx, chat, id, false)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(if (m.ts > 0) m.ts else System.currentTimeMillis())
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .build()
-        ids.getOrPut(chat.id) { mutableSetOf() }.add(id)
+        ids.getOrPut(chat.key) { mutableSetOf() }.add(id)
         remember(chat, text)
         post(ctx, id, n)
         postSummary(ctx, chat)
@@ -156,7 +164,7 @@ object Notifier {
     /** Background-work status: quiet while running, with sound when done. Tapping opens the chat. */
     @Synchronized
     fun showWork(ctx: Context, chat: ChatRef, done: Boolean, text: String, seq: Long) {
-        val id = if (done) ("work-done:" + chat.id + seq).hashCode() else ("work-run:" + chat.id).hashCode()
+        val id = if (done) ("work-done:" + chat.key + seq).hashCode() else ("work-run:" + chat.key).hashCode()
         val b = NotificationCompat.Builder(ctx, if (done) CH_WORK_DONE else CH_WORK_RUNNING)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(if (done) "\u2713 ${chat.emoji} work done".replace("  ", " ") else "\u2699\uFE0F ${chat.emoji} working".replace("  ", " "))
@@ -169,7 +177,7 @@ object Notifier {
             .setOnlyAlertOnce(true)
             .setPriority(if (done) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_LOW)
         if (done) {
-            NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.id).hashCode())
+            NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.key).hashCode())
         }
         post(ctx, id, b.build())
     }
@@ -216,7 +224,7 @@ object Notifier {
     }
 
     fun cancelRunningWork(ctx: Context, chat: ChatRef) {
-        NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.id).hashCode())
+        NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.key).hashCode())
     }
 
     /** After a reply, show it on the notification that carried the reply box. */
@@ -233,10 +241,10 @@ object Notifier {
     }
 
     @Synchronized
-    fun cancelChat(ctx: Context, chatId: String) {
+    fun cancelChat(ctx: Context, key: String) {
         val nm = NotificationManagerCompat.from(ctx)
-        ids.remove(chatId)?.forEach { nm.cancel(it) }
-        nm.cancel(chatId.hashCode())
-        lines.remove(chatId)
+        ids.remove(key)?.forEach { nm.cancel(it) }
+        nm.cancel(key.hashCode())
+        lines.remove(key)
     }
 }

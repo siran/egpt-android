@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.egpt.android.data.Pairing
 import app.egpt.android.target.Recipient
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -22,25 +23,45 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.egpt.android.AppViewModel
 
-/** Pick a being, then its own chat or one of its groups. */
+/** Pick a node (when there are several), then a being, then its own chat or one of its groups. */
 @Composable
 fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipient) -> Unit) {
+    val nodes by vm.nodes.collectAsState()
     val recipients by vm.recipients.collectAsState()
     val conversations by vm.conversations.collectAsState()
     val busy by vm.busy.collectAsState()
+    var node by remember { mutableStateOf<Pairing?>(null) }
     var being by remember { mutableStateOf<Recipient?>(null) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { vm.loadRecipients() }
+    LaunchedEffect(nodes) {
+        if (nodes.size == 1 && node == null) { node = nodes[0]; vm.loadRecipients(nodes[0].id) }
+    }
+    val n = node
     val b = being
+    val nodeLabel = n?.nodeName.orEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (b == null) "Choose a being" else "${b.label}: where?") },
+        title = {
+            Text(
+                when {
+                    n == null -> "Choose a node"
+                    b == null -> "Choose a being" + if (nodes.size > 1) " on $nodeLabel" else ""
+                    else -> "${b.label}: where?"
+                }
+            )
+        },
         text = {
             Column {
-                if (b == null) {
+                if (n == null) {
+                    nodes.forEach { x ->
+                        TextButton(onClick = { node = x; vm.loadRecipients(x.id) }) {
+                            Text(x.nodeName.ifBlank { x.url } + if (x.home) " (home)" else "")
+                        }
+                    }
+                } else if (b == null) {
                     if (recipients.isEmpty()) Text(if (busy) "Loading..." else "No beings available.")
                     recipients.forEach { r ->
-                        TextButton(onClick = { being = r; query = ""; vm.loadConversations(r.id) }) { Text(r.label) }
+                        TextButton(onClick = { being = r; query = ""; vm.loadConversations(n.id, r.id) }) { Text(r.label) }
                     }
                 } else {
                     OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search groups") }, modifier = Modifier.fillMaxWidth())
@@ -63,7 +84,10 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        dismissButton = { if (b != null) TextButton(onClick = { being = null }) { Text("Back") } }
+        dismissButton = {
+            if (b != null) TextButton(onClick = { being = null }) { Text("Back") }
+            else if (n != null && nodes.size > 1) TextButton(onClick = { node = null }) { Text("Back") }
+        }
     )
 }
 
@@ -71,7 +95,7 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
 @Composable
 fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val shared by vm.shared.collectAsState()
-    val pairing by vm.pairing.collectAsState()
+    val pairing by vm.nodes.collectAsState()
     var picking by remember { mutableStateOf(false) }
     val s = shared ?: return
     val text = s.text.orEmpty()
@@ -87,7 +111,7 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                 if (s.uris.isEmpty() && text.isNotBlank()) {
                     TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text("New note") }
                 }
-                if (pairing == null) Text("Pair a node on the Node tab to send this to a being.")
+                if (pairing.isEmpty()) Text("Pair a node on the Node tab to send this to a being.")
                 else TextButton(onClick = { picking = true }) { Text("Send to being") }
             }
         },

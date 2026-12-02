@@ -3,6 +3,7 @@ package app.egpt.android
 import android.os.Bundle
 import android.app.Activity
 import app.egpt.android.notify.EXTRA_CHAT
+import app.egpt.android.notify.EXTRA_NODE
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.NotifyState
 import android.content.Intent
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
         vm.chooserLauncher = { chooser.launch(it) }
         if (savedInstanceState == null) {
             handleShare(intent)
-            intent.getStringExtra(EXTRA_CHAT)?.let { vm.openChatFromNotification(it) }
+            intent.getStringExtra(EXTRA_CHAT)?.let { c -> intent.getStringExtra(EXTRA_NODE)?.let { n -> vm.openChatFromNotification(n, c) } }
         }
         Notifications.ensureRunning(this)
         setContent {
@@ -84,7 +85,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
-        intent.getStringExtra(EXTRA_CHAT)?.let { vm.openChatFromNotification(it) }
+        intent.getStringExtra(EXTRA_CHAT)?.let { c -> intent.getStringExtra(EXTRA_NODE)?.let { n -> vm.openChatFromNotification(n, c) } }
     }
 
     private fun handleShare(intent: Intent) {
@@ -113,12 +114,12 @@ private fun Root(vm: AppViewModel) {
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
     val context = LocalContext.current
     val pendingChat by vm.pendingChat.collectAsState()
-    val paired by vm.pairing.collectAsState()
-    LaunchedEffect(pendingChat, paired) {
-        val id = pendingChat
-        val p = paired
-        if (id != null && p != null) {
-            vm.webHolder(p.url).navigateChat(id)
+    LaunchedEffect(pendingChat) {
+        val pc = pendingChat
+        val node = pc?.let { vm.node(it.first) }
+        if (pc != null && node != null) {
+            vm.selectNode(node.id)
+            vm.webHolder(node).navigateChat(pc.second)
             tab = Tab.Chats
             detail = null
             vm.pendingChat.value = null

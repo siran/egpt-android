@@ -24,7 +24,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -41,11 +42,11 @@ class EventsService : Service() {
             Diag.setState(this, "stopped: crashed (${t.javaClass.simpleName})")
         }
     )
-    private val kick = Channel<Unit>(Channel.CONFLATED)
-    private var job: Job? = null
-    @Volatile private var current: EventSource? = null
+    private val kicks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    private val jobs = HashMap<String, Pair<String, Job>>()
+    private val currents = java.util.concurrent.ConcurrentHashMap<String, EventSource>()
     private var netCallback: ConnectivityManager.NetworkCallback? = null
-    private var nodeName = ""
+    private var title = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,7 +66,7 @@ class EventsService : Service() {
         )
         return NotificationCompat.Builder(this, CH_CONNECTION)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setContentTitle("Connected to " + nodeName.ifBlank { "your node" })
+            .setContentTitle("Connected to " + title.ifBlank { "your node" })
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -99,8 +100,8 @@ class EventsService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val p = try { PairingStore(this).load() } catch (t: Throwable) { Diag.error(this, "load pairing", t); null }
-        nodeName = p?.nodeName.orEmpty()
+        val nodes = try { PairingStore(this).all().filter { it.notify } } catch (t: Throwable) { Diag.error(this, "load nodes", t); emptyList() }
+        title = nodes.joinToString(", ") { it.nodeName.ifBlank { "node" } }
         try {
             foreground("Connecting")
         } catch (t: Throwable) {
@@ -110,19 +111,44 @@ class EventsService : Service() {
             return START_NOT_STICKY
         }
         running = true
-        if (p == null) {
-            Diag.setState(this, "stopped: not paired")
+        if (nodes.isEmpty()) {
+            Diag.setState(this, "stopped: no node has notifications on")
             running = false
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        if (job == null) {
-            Diag.setState(this, "starting")
-            watchNetwork()
-            job = scope.launch { stream(p) }
-        }
+        reconcile(nodes)
+        if (netCallback == null) watchNetwork()
         return START_STICKY
+    }
+
+    /** One stream per enabled node: start new ones, restart changed ones, drop the rest. */
+    private fun reconcile(nodes: List<Pairing>) = synchronized(jobs) {
+        jobs.entries.toList().forEach { (id, v) ->
+            val n = nodes.firstOrNull { it.id == id }
+            if (n == null || v.first != n.url + n.token) {
+                v.second.cancel()
+                currents.remove(id)?.cancel()
+                jobs.remove(id)
+                if (n == null) Diag.setState(this, "stopped: notifications off for this node", node = id)
+            }
+        }
+        nodes.forEach { n ->
+            if (n.id !in jobs) {
+                Diag.setState(this, "starting", node = n.id)
+                jobs[n.id] = (n.url + n.token) to scope.launch { stream(n) }
+            }
+        }
+    }
+
+    private fun nodeEnded(id: String) {
+        val empty = synchronized(jobs) { jobs.remove(id); jobs.isEmpty() }
+        if (empty) {
+            running = false
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     private fun watchNetwork() {
@@ -131,8 +157,8 @@ class EventsService : Service() {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     Diag.log(this@EventsService, "network available, reconnecting")
-                    current?.cancel()
-                    kick.trySend(Unit)
+                    currents.values.forEach { it.cancel() }
+                    kicks.tryEmit(Unit)
                 }
             }
             netCallback = cb
@@ -142,35 +168,36 @@ class EventsService : Service() {
         }
     }
 
-    private suspend fun stream(p: Pairing) {
+    private suspend fun stream(node: Pairing) {
         val prefs = NotifyPrefs(this)
-        val api = NodeApi(p.url, p.token)
+        val id = node.id
+        val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
-                Diag.log(this, "connecting, since=${prefs.cursor.ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor, object : EventSourceListener() {
+                Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
+                val es = api.openEvents(prefs.cursor(id), object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
-                        if (prefs.cursor.isBlank()) {
-                            response.header("X-Egpt-Cursor")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.cursor = it }
+                        if (prefs.cursor(id).isBlank()) {
+                            response.header("X-Egpt-Cursor")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.setCursor(id, it) }
                         }
-                        Diag.setState(this@EventsService, "connected")
-                        Diag.log(this@EventsService, "stream open, HTTP ${response.code}")
+                        Diag.setState(this@EventsService, "connected", node = id)
+                        Diag.log(this@EventsService, "[${node.nodeName}] stream open, HTTP ${response.code}")
                         updateStatus("Listening for messages")
                     }
 
-                    override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
+                    override fun onEvent(eventSource: EventSource, sseId: String?, type: String?, data: String) {
                         try {
-                            handle(prefs, id, data)
+                            handle(node, prefs, sseId, data)
                         } catch (t: Throwable) {
-                            Diag.error(this@EventsService, "handle event", t)
+                            Diag.error(this@EventsService, "handle event", t, node = id)
                         }
                     }
 
                     override fun onClosed(eventSource: EventSource) {
-                        Diag.log(this@EventsService, "stream closed by node")
+                        Diag.log(this@EventsService, "[${node.nodeName}] stream closed by node")
                         closed.complete(0)
                     }
 
@@ -179,46 +206,43 @@ class EventsService : Service() {
                         val canceled = t is java.io.IOException && t.message == "Canceled"
                         val normalClose = response != null && response.isSuccessful
                         if (normalClose) {
-                            Diag.log(this@EventsService, "stream closed (reconnecting)")
+                            Diag.log(this@EventsService, "[${node.nodeName}] stream closed (reconnecting)")
                         } else if (!canceled) {
                             val body = try { response?.body?.string()?.take(200).orEmpty() } catch (_: Exception) { "" }
-                            if (code > 0) Diag.error(this@EventsService, "stream", null, "HTTP $code $body")
-                            else Diag.error(this@EventsService, "stream", t)
+                            if (code > 0) Diag.error(this@EventsService, "stream", null, "HTTP $code $body", id)
+                            else Diag.error(this@EventsService, "stream", t, node = id)
                         } else {
-                            Diag.log(this@EventsService, "stream canceled (network change or stop)")
+                            Diag.log(this@EventsService, "[${node.nodeName}] stream canceled (network change or stop)")
                         }
                         closed.complete(code)
                     }
                 })
-                current = es
+                currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
                 if (code == 401) {
-                    Diag.setState(this, "stopped: 401 unauthorized, the node rejected this device (pair again)")
-                    running = false
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    Diag.setState(this, "stopped: 401 unauthorized, the node rejected this device (pair again)", node = id)
+                    nodeEnded(id)
                     return
                 }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                Diag.error(this, "stream loop", t)
+                Diag.error(this, "stream loop", t, node = id)
             }
-            Diag.setState(this, "reconnecting", System.currentTimeMillis() + backoff)
-            updateStatus("Reconnecting")
-            withTimeoutOrNull(backoff) { kick.receive() }
+            Diag.setState(this, "reconnecting", System.currentTimeMillis() + backoff, id)
+            withTimeoutOrNull(backoff) { kicks.first() }
             backoff = (backoff * 2).coerceAtMost(60000L)
         }
     }
 
-    private fun handle(prefs: NotifyPrefs, sseId: String?, data: String) {
+    private fun handle(node: Pairing, prefs: NotifyPrefs, sseId: String?, data: String) {
         val o = JSONObject(data)
         val cursor = sseId ?: o.optString("cursor")
-        Diag.event(this, cursor)
+        Diag.event(this, cursor, node.id)
         val c = o.optJSONObject("chat")
         val m = o.optJSONObject("message")
         if (c != null && m != null) {
-            val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"))
-            val hidden = prefs.isMuted(chat.id) || (NotifyState.foreground && NotifyState.viewing == chat.id)
+            val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"), node.id, node.nodeName)
+            val hidden = prefs.isMuted(chat.key) || (NotifyState.foreground && NotifyState.viewing == chat.key)
             val msg = parseMessage(m)
             val stale = msg.ts in 1 until prefs.enabledAt
             if (chat.id.isNotBlank() && !hidden && !stale) {
@@ -228,7 +252,7 @@ class EventsService : Service() {
                 Diag.log(this, "event skipped (muted/viewing/stale/blank): chat=${chat.id}")
             }
         }
-        if (cursor.isNotBlank() && cursor != "null") prefs.cursor = cursor
+        if (cursor.isNotBlank() && cursor != "null") prefs.setCursor(node.id, cursor)
     }
 
     private fun handleWork(prefs: NotifyPrefs, chat: ChatRef, m: JSONObject, seq: Long, workDone: Boolean) {
@@ -254,7 +278,7 @@ class EventsService : Service() {
         Diag.log(this, "service onDestroy")
         running = false
         netCallback?.let { try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) } catch (_: Exception) {} }
-        current?.cancel()
+        currents.values.forEach { it.cancel() }
         scope.cancel()
         super.onDestroy()
     }

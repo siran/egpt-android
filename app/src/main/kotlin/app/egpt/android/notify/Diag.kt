@@ -2,6 +2,7 @@ package app.egpt.android.notify
 
 import android.content.Context
 import android.os.Build
+import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ApiException
 import java.io.File
 import java.text.SimpleDateFormat
@@ -30,36 +31,44 @@ object Diag {
     fun lines(c: Context): List<String> = try { logFile(c).readLines() } catch (_: Exception) { emptyList() }
 
     /** state: starting | connected | reconnecting | stopped: <reason> */
-    fun setState(c: Context, state: String, retryAt: Long = 0) {
-        prefs(c).edit().putString("state", state).putLong("since", System.currentTimeMillis())
-            .putLong("retryAt", retryAt).commit()
-        log(c, "state -> $state" + if (retryAt > 0) " (retry in ${(retryAt - System.currentTimeMillis()) / 1000}s)" else "")
+    fun setState(c: Context, state: String, retryAt: Long = 0, node: String = "service") {
+        prefs(c).edit().putString("$node.state", state).putLong("$node.since", System.currentTimeMillis())
+            .putLong("$node.retryAt", retryAt).commit()
+        log(c, "[${tag(c, node)}] state -> $state" + if (retryAt > 0) " (retry in ${(retryAt - System.currentTimeMillis()) / 1000}s)" else "")
     }
 
-    fun error(c: Context, where: String, t: Throwable? = null, msg: String? = null) {
+    fun error(c: Context, where: String, t: Throwable? = null, msg: String? = null, node: String = "service") {
         val what = when {
             t is ApiException -> "${t.javaClass.simpleName}: ${t.message}"
             t != null -> "${t.javaClass.name}: ${t.message}"
             else -> msg.orEmpty()
         }
         val line = "${hms(System.currentTimeMillis())} $where: $what"
-        prefs(c).edit().putString("error", line).commit()
-        log(c, "ERROR $where: $what")
+        prefs(c).edit().putString("$node.error", line).commit()
+        log(c, "[${tag(c, node)}] ERROR $where: $what")
     }
 
-    fun event(c: Context, cursor: String) {
+    fun event(c: Context, cursor: String, node: String = "service") {
         val p = prefs(c)
-        p.edit().putLong("lastEventAt", System.currentTimeMillis()).putString("lastCursor", cursor)
-            .putInt("count", p.getInt("count", 0) + 1).apply()
+        p.edit().putLong("$node.lastEventAt", System.currentTimeMillis()).putString("$node.lastCursor", cursor)
+            .putInt("$node.count", p.getInt("$node.count", 0) + 1).apply()
     }
 
-    fun resetCounters(c: Context) = prefs(c).edit().clear().apply()
+    fun resetNode(c: Context, node: String) {
+        val p = prefs(c)
+        val e = p.edit()
+        p.all.keys.filter { it.startsWith("$node.") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    private fun tag(c: Context, node: String): String =
+        if (node == "service") "service" else (PairingStore(c).get(node)?.nodeName?.ifBlank { null } ?: node.take(6))
 
     /** Multi-line status for the Node tab. `running` is whether the service object is alive in this process. */
-    fun summary(c: Context, running: Boolean): String {
+    fun summary(c: Context, running: Boolean, node: String = "service"): String {
         val p = prefs(c)
-        val state = p.getString("state", null)
-        val since = p.getLong("since", 0)
+        val state = p.getString("$node.state", null)
+        val since = p.getLong("$node.since", 0)
         val now = System.currentTimeMillis()
         val st = when {
             state == null -> "not running"
@@ -67,17 +76,17 @@ object Diag {
             !running -> "not running (last: $state at ${hm(since)})"
             state == "connected" -> "connected since ${hm(since)}"
             state == "reconnecting" ->
-                "reconnecting in ${((p.getLong("retryAt", 0) - now) / 1000).coerceAtLeast(0)}s"
+                "reconnecting in ${((p.getLong("$node.retryAt", 0) - now) / 1000).coerceAtLeast(0)}s"
             else -> state
         }
-        val ev = p.getLong("lastEventAt", 0)
+        val ev = p.getLong("$node.lastEventAt", 0)
         return buildString {
             appendLine("Service: $st")
-            appendLine("Last error: " + (p.getString("error", null) ?: "none"))
+            appendLine("Last error: " + (p.getString("$node.error", null) ?: "none"))
             appendLine(
-                "Last event: " + if (ev > 0) "${hms(ev)}, cursor ${p.getString("lastCursor", "")}" else "none yet"
+                "Last event: " + if (ev > 0) "${hms(ev)}, cursor ${p.getString("$node.lastCursor", "")}" else "none yet"
             )
-            append("Events received: ${p.getInt("count", 0)}")
+            append("Events received: ${p.getInt("$node.count", 0)}")
         }
     }
 
@@ -85,8 +94,13 @@ object Diag {
         appendLine("egpt-android $appName ($appCode)")
         appendLine("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine(Notifier.health(c))
-        appendLine("Enabled: ${NotifyPrefs(c).enabled}, stored cursor: ${NotifyPrefs(c).cursor.ifBlank { "(none)" }}")
+        appendLine("Enabled: ${NotifyPrefs(c).enabled}")
+        appendLine("[service]")
         appendLine(summary(c, running))
+        PairingStore(c).all().forEach {
+            appendLine("[node ${it.nodeName.ifBlank { it.id.take(6) }}${if (it.home) " (home)" else ""}, notify=${it.notify}, cursor=${NotifyPrefs(c).cursor(it.id).ifBlank { "(none)" }}]")
+            appendLine(summary(c, running, it.id))
+        }
         appendLine("--- service log (last ${MAX_LINES}) ---")
         lines(c).forEach { appendLine(it) }
     }

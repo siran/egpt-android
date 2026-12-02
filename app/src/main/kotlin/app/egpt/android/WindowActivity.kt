@@ -76,21 +76,22 @@ class WindowActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         vm.chooserLauncher = { chooser.launch(it) }
         val url = intent.dataString
-        val pairing = vm.pairing.value
-        if (url == null || pairing == null || !isWindowUrl(url, originOf(pairing.url))) {
+        val nodeId = intent.getStringExtra(EXTRA_WINDOW_NODE)
+        val node = vm.node(nodeId)
+        if (url == null || nodeId == null || node == null || !isWindowUrl(url, originOf(node.url))) {
             finishAndRemoveTask()
             return
         }
         fallbackTitle = titleFromUrl(url)
         applyLabel(fallbackTitle)
-        val holder = vm.windowHolder(url)
+        val holder = vm.windowHolder(nodeId, url)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 val title by holder.title.collectAsState()
-                val paired by vm.pairing.collectAsState()
+                val nodes by vm.nodes.collectAsState()
                 val error by vm.error.collectAsState()
                 val snack = remember { SnackbarHostState() }
-                LaunchedEffect(paired) { if (paired == null) finishAndRemoveTask() }
+                LaunchedEffect(nodes) { if (nodes.none { it.id == nodeId }) finishAndRemoveTask() }
                 LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
                 LaunchedEffect(Unit) {
                     vm.intents.collect {

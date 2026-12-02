@@ -53,7 +53,7 @@ data class Message(
 )
 data class UpdateInfo(val versionName: String, val versionCode: Long, val size: Long, val fileId: String)
 data class MessagePage(val seq: Long, val messages: List<Message>)
-data class PairResult(val token: String, val nodeName: String, val nodeVersion: String)
+data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "")
 
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -102,7 +102,8 @@ class NodeApi(baseUrl: String, private val token: String?) {
     suspend fun pair(code: String, device: String): PairResult {
         val o = JSONObject(call(post("/app/pair", JSONObject().put("code", code).put("device", device))))
         val n = o.optJSONObject("node")
-        return PairResult(o.getString("token"), n?.optString("name").orEmpty(), n?.optString("version").orEmpty())
+        val role = (n?.optString("role").orEmpty()).ifBlank { o.optString("role") }
+        return PairResult(o.getString("token"), n?.optString("name").orEmpty(), n?.optString("version").orEmpty(), role)
     }
 
     /** Exchanges the bearer for the web-UI session cookie(s); returns raw Set-Cookie values. */
