@@ -105,6 +105,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return WebHolder(getApplication(), this, viewModelScope, url).also { web = it }
     }
 
+    fun renewWebSession() { viewModelScope.launch { web?.renew() } }
+
     override fun onCleared() {
         web?.destroy()
         web = null

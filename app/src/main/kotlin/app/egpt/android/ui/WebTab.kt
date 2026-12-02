@@ -41,7 +41,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.egpt.android.AppViewModel
+import app.egpt.android.net.ApiException
 import app.egpt.android.net.describeError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -69,12 +71,17 @@ fun insideNode(url: String, origin: String): Boolean = try {
 }
 
 /** The only object exposed to page JS; every call re-checks the page's origin. */
-private class NativeBridge(private val vm: AppViewModel, private val origin: String) {
+class NativeBridge(private val vm: AppViewModel, private val origin: String) {
     @Volatile var pageUrl: String = ""
 
     @JavascriptInterface
     fun download(fileId: String, name: String, mime: String) {
         if (insideNode(pageUrl, origin)) vm.openFileById(fileId, name, mime)
+    }
+
+    @JavascriptInterface
+    fun renewSession() {
+        if (insideNode(pageUrl, origin)) vm.renewWebSession()
     }
 
     @JavascriptInterface
@@ -84,6 +91,7 @@ private class NativeBridge(private val vm: AppViewModel, private val origin: Str
 sealed interface WebState {
     data object Loading : WebState
     data object Ready : WebState
+    data object Revoked : WebState
     data class Failed(val message: String) : WebState
 }
 
@@ -100,6 +108,9 @@ class WebHolder(
     private var web: WebView? = null
     private var retried = false
     private var started = false
+    private var pageLoaded = false
+    private var renewal: Job? = null
+    private var retryLoadAfterRenew = false
     private var chooserCb: ValueCallback<Array<Uri>>? = null
 
     val state = MutableStateFlow<WebState>(WebState.Loading)
@@ -115,7 +126,34 @@ class WebHolder(
 
     fun retry() {
         retried = false
+        pageLoaded = false
         exchange()
+    }
+
+    private suspend fun fetchSession() {
+        val cookies = vm.uiSession()
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(true)
+        cookies.forEach { cm.setCookie(startUrl, it) }
+        cm.flush()
+    }
+
+    /** Renew the session cookie without touching the page; at most one renewal in flight. */
+    fun renew() {
+        if (renewal?.isActive == true) return
+        renewal = scope.launch {
+            try {
+                fetchSession()
+                if (retryLoadAfterRenew && !pageLoaded) web?.loadUrl(startUrl)
+                web?.evaluateJavascript("window.dispatchEvent(new Event('egpt-session'))", null)
+            } catch (e: Exception) {
+                if (e is ApiException && e.code == 401) state.value = WebState.Revoked
+                else if (retryLoadAfterRenew && !pageLoaded) state.value = WebState.Failed(describeError(e))
+                else vm.error.value = describeError(e)
+            } finally {
+                retryLoadAfterRenew = false
+            }
+        }
     }
 
     /** Re-run the cookie exchange, then (re)load the UI. */
@@ -123,15 +161,11 @@ class WebHolder(
         state.value = WebState.Loading
         scope.launch {
             try {
-                val cookies = vm.uiSession()
-                val cm = CookieManager.getInstance()
-                cm.setAcceptCookie(true)
-                cookies.forEach { cm.setCookie(startUrl, it) }
-                cm.flush()
+                fetchSession()
                 webView().loadUrl(startUrl)
                 state.value = WebState.Ready
             } catch (e: Exception) {
-                state.value = WebState.Failed(describeError(e))
+                state.value = if (e is ApiException && e.code == 401) WebState.Revoked else WebState.Failed(describeError(e))
             }
         }
     }
@@ -197,15 +231,18 @@ class WebHolder(
             override fun onPageFinished(view: WebView, url: String) {
                 bridge.pageUrl = url
                 _canBack.value = view.canGoBack()
-                if (!failed) retried = false
+                if (!failed) { retried = false; pageLoaded = true }
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
                 if (!request.isForMainFrame || resp.statusCode < 400) return
                 failed = true
                 if (resp.statusCode == 401) {
-                    if (!retried) { retried = true; exchange() }
+                    if (pageLoaded) renew()
+                    else if (!retried) { retried = true; retryLoadAfterRenew = true; renew() }
                     else state.value = WebState.Failed("The node rejected the session (401) twice. Try unpairing and pairing again.")
+                } else if (pageLoaded) {
+                    vm.error.value = "HTTP ${resp.statusCode} from ${request.url}"
                 } else {
                     state.value = WebState.Failed("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
                 }
@@ -263,6 +300,16 @@ fun WebTab(vm: AppViewModel) {
     when (val s = state) {
         WebState.Loading -> Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
             CircularProgressIndicator()
+        }
+        WebState.Revoked -> Column(
+            Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally
+        ) {
+            Text("Pair again", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "The node no longer accepts this device. It may have been revoked.",
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp)
+            )
+            Button(onClick = { vm.unpair() }) { Text("Unpair and pair again") }
         }
         is WebState.Failed -> Column(
             Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally
