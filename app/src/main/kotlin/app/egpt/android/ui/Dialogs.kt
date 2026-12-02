@@ -1,6 +1,18 @@
 package app.egpt.android.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.egpt.android.target.Recipient
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -10,15 +22,63 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.egpt.android.AppViewModel
 
+/** Pick a being, then its own chat or one of its groups. */
+@Composable
+fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipient) -> Unit) {
+    val recipients by vm.recipients.collectAsState()
+    val conversations by vm.conversations.collectAsState()
+    val busy by vm.busy.collectAsState()
+    var being by remember { mutableStateOf<Recipient?>(null) }
+    var query by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { vm.loadRecipients() }
+    val b = being
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (b == null) "Choose a being" else "${b.label}: where?") },
+        text = {
+            Column {
+                if (b == null) {
+                    if (recipients.isEmpty()) Text(if (busy) "Loading..." else "No beings available.")
+                    recipients.forEach { r ->
+                        TextButton(onClick = { being = r; query = ""; vm.loadConversations(r.id) }) { Text(r.label) }
+                    }
+                } else {
+                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search groups") }, modifier = Modifier.fillMaxWidth())
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        item { TextButton(onClick = { onPick(b) }) { Text("Own chat") } }
+                        val shown = conversations.filter {
+                            query.isBlank() || it.title.contains(query, true) || it.surface.contains(query, true)
+                        }
+                        if (busy && conversations.isEmpty()) item { Text("Loading...") }
+                        items(shown, key = { it.conversation }) { c ->
+                            TextButton(onClick = { onPick(b.copy(conversation = c.conversation, label = "${b.label}.${c.title}")) }) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    Text(c.title)
+                                    if (c.surface.isNotBlank()) Text(c.surface, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { if (b != null) TextButton(onClick = { being = null }) { Text("Back") } }
+    )
+}
+
 /** Offered when another app shares text or files into eGPT. */
 @Composable
 fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val shared by vm.shared.collectAsState()
     val pairing by vm.pairing.collectAsState()
-    val recipients by vm.recipients.collectAsState()
+    var picking by remember { mutableStateOf(false) }
     val s = shared ?: return
-    LaunchedEffect(pairing) { if (pairing != null) vm.loadRecipients() }
     val text = s.text.orEmpty()
+    if (picking) {
+        BeingPickerDialog(vm, { picking = false; vm.share(null) }) { r -> picking = false; vm.sendShared(r, s) }
+        return
+    }
     AlertDialog(
         onDismissRequest = { vm.share(null) },
         title = { Text(if (s.uris.isEmpty()) "Shared text" else "Shared ${s.uris.size} file(s)") },
@@ -27,13 +87,8 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                 if (s.uris.isEmpty() && text.isNotBlank()) {
                     TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text("New note") }
                 }
-                if (pairing == null) {
-                    Text("Pair a node on the Node tab to send this to a being.")
-                } else {
-                    recipients.forEach { r ->
-                        TextButton(onClick = { vm.sendShared(r.id, s) }) { Text("Send to ${r.label}") }
-                    }
-                }
+                if (pairing == null) Text("Pair a node on the Node tab to send this to a being.")
+                else TextButton(onClick = { picking = true }) { Text("Send to being") }
             }
         },
         confirmButton = { TextButton(onClick = { vm.share(null) }) { Text("Cancel") } }

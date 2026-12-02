@@ -26,6 +26,7 @@ import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.net.Conversation
 import app.egpt.android.net.Message
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
@@ -113,9 +114,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         chats.value = api.chats().sortedByDescending { it.lastTs }
     }
 
-    fun startChat(being: String) = run {
+    fun startChat(being: String, conversation: String? = null) = run {
         val api = api() ?: return@run
-        enter(api, api.openChat(being))
+        enter(api, api.openChat(being, conversation))
+    }
+
+    val conversations = MutableStateFlow<List<Conversation>>(emptyList())
+
+    fun loadConversations(being: String) = run {
+        conversations.value = emptyList()
+        val api = api() ?: return@run
+        conversations.value = api.conversations(being)
     }
 
     fun enterChat(chat: ChatInfo) = run {
@@ -306,10 +315,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun share(s: Shared?) { shared.value = s }
 
-    fun sendShared(being: String, s: Shared) = run {
+    fun sendShared(to: Recipient, s: Shared) = run {
         shared.value = null
         val api = api() ?: return@run
-        enter(api, api.openChat(being))
+        enter(api, api.openChat(to.id, to.conversation))
         val chatId = openChat.value?.id ?: return@run
         val text = s.text.orEmpty()
         if (s.uris.isEmpty()) {

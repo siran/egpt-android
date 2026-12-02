@@ -42,7 +42,10 @@ data class NodeStatus(
     val background: List<Background>,
     val health: Map<String, String>
 )
-data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "")
+data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
+    val conversation: String? = null
+)
+data class Conversation(val conversation: String, val title: String, val surface: String
 data class FileInfo(val id: String, val name: String, val size: Long, val mime: String)
 data class Message(
     val seq: Long, val id: String, val from: String, val text: String, val ts: Long,
@@ -124,16 +127,31 @@ class NodeApi(baseUrl: String, private val token: String?) {
         )
     }
 
-    private fun chat(o: JSONObject) =
-        ChatInfo(o.optString("id"), o.optString("title"), o.optString("being"), o.optLong("last_ts"), o.optString("emoji"))
+    private fun str(o: JSONObject, k: String) = if (o.isNull(k)) "" else o.optString(k)
+
+    private fun chat(o: JSONObject) = ChatInfo(
+        str(o, "id"), str(o, "title"), str(o, "being"), o.optLong("last_ts"), str(o, "emoji"),
+        if (o.isNull("conversation")) null else o.optString("conversation")
+    )
+
+    suspend fun conversations(being: String): List<Conversation> {
+        val a = JSONArray(call(req("/app/conversations?being=${enc(being)}")))
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Conversation(str(o, "conversation"), str(o, "title"), str(o, "surface"))
+        }
+    }
 
     suspend fun chats(): List<ChatInfo> {
         val a = JSONArray(call(req("/app/chats")))
         return (0 until a.length()).map { chat(a.getJSONObject(it)) }
     }
 
-    suspend fun openChat(being: String): ChatInfo =
-        chat(JSONObject(call(post("/app/chats", JSONObject().put("being", being)))))
+    suspend fun openChat(being: String, conversation: String? = null): ChatInfo {
+        val b = JSONObject().put("being", being)
+        if (conversation != null) b.put("conversation", conversation)
+        return chat(JSONObject(call(post("/app/chats", b))))
+    }
 
     suspend fun messages(chatId: String, since: Long): MessagePage {
         val o = JSONObject(call(req("/app/chats/${enc(chatId)}/messages?since=$since")))

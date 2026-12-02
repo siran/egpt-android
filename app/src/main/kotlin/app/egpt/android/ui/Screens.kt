@@ -119,15 +119,10 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
         if (pairing != null) {
             Row {
                 OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text("Send to being") }
-                DropdownMenu(menu, { menu = false }) {
-                    if (recipients.isEmpty()) DropdownMenuItem(text = { Text("No beings available") }, onClick = { menu = false })
-                    recipients.forEach { r ->
-                        DropdownMenuItem(text = { Text(r.label) }, onClick = {
-                            menu = false
-                            persist()
-                            vm.sendNote(text, r)
-                        })
-                    }
+                if (menu) BeingPickerDialog(vm, { menu = false }) { r ->
+                    menu = false
+                    persist()
+                    vm.sendNote(text, r)
                 }
             }
         } else {
@@ -252,20 +247,7 @@ fun ChatsScreen(vm: AppViewModel) {
             HorizontalDivider()
         }
     }
-    if (picker) AlertDialog(
-        onDismissRequest = { picker = false },
-        title = { Text("Chat with") },
-        text = {
-            Column {
-                val beings = status?.beings.orEmpty()
-                if (beings.isEmpty()) Text("No beings available.")
-                beings.forEach { b ->
-                    TextButton(onClick = { picker = false; vm.startChat(b.handle) }) { Text("${b.emoji} ${b.name.ifBlank { b.handle }}") }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { picker = false }) { Text("Cancel") } }
-    )
+    if (picker) BeingPickerDialog(vm, { picker = false }) { r -> picker = false; vm.startChat(r.id, r.conversation) }
 }
 
 private sealed interface ChatItem {
