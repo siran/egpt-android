@@ -38,7 +38,27 @@ import app.egpt.android.net.looksLikePairReply
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.net.parsePairReply
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import app.egpt.android.net.Message
 import java.text.DateFormat
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.Date
 
 private val pad = Modifier.padding(16.dp)
@@ -46,7 +66,7 @@ private val pad = Modifier.padding(16.dp)
 @Composable
 private fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) TextButton(onClick = onBack) { Text("Back") }
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1)
         actions()
     }
@@ -242,38 +262,112 @@ fun ChatsScreen(vm: AppViewModel) {
     )
 }
 
+private sealed interface ChatItem {
+    data class Day(val label: String, val key: String) : ChatItem
+    data class Msg(val m: Message) : ChatItem
+}
+
+private fun chatItems(messages: List<Message>): List<ChatItem> {
+    val dayFmt = DateFormat.getDateInstance(DateFormat.MEDIUM)
+    val today = dayFmt.format(Date())
+    var last = ""
+    val out = mutableListOf<ChatItem>()
+    messages.forEach { m ->
+        if (m.ts > 0) {
+            val d = dayFmt.format(Date(m.ts))
+            if (d != last) { out += ChatItem.Day(if (d == today) "Today" else d, d); last = d }
+        }
+        out += ChatItem.Msg(m)
+    }
+    return out
+}
+
+private fun itemKey(i: ChatItem): String = when (i) {
+    is ChatItem.Day -> "d${i.key}"
+    is ChatItem.Msg -> i.m.id.ifBlank { "s${i.m.seq}" }
+}
+
+private fun hhmm(ms: Long): String = if (ms <= 0) "" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+
 @Composable
 fun ChatScreen(vm: AppViewModel, back: () -> Unit) {
     val chat by vm.openChat.collectAsState()
     val messages by vm.messages.collectAsState()
+    val status by vm.status.collectAsState()
     val busy by vm.busy.collectAsState()
     var draft by remember { mutableStateOf("") }
     val list = rememberLazyListState()
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size - 1) }
+    val being = chat?.being.orEmpty()
+    val emoji = status?.beings?.firstOrNull { it.handle.equals(being, true) }?.emoji.orEmpty()
+    val items = remember(messages) { chatItems(messages) }
+    var stick by remember { mutableStateOf(true) }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+
+    LaunchedEffect(Unit) { if (status == null) vm.refreshStatus() }
+    LaunchedEffect(Unit) {
+        snapshotFlow { list.isScrollInProgress }.collect { if (!it) stick = !list.canScrollForward }
+    }
+    LaunchedEffect(items.size, imeBottom > 0) {
+        if (stick && items.isNotEmpty()) list.scrollToItem(items.size - 1)
+    }
+
     Column(Modifier.fillMaxSize()) {
-        val being = chat?.being.orEmpty()
-        Header(chat?.title?.ifBlank { being } ?: being, onBack = back)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(messages, key = { it.id.ifBlank { "s${it.seq}" } }) { m ->
-                val mine = !m.from.equals(being, ignoreCase = true)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
-                    Card(Modifier.fillMaxWidth(0.85f)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text(m.text)
-                            Text(
-                                listOfNotNull(m.from.ifBlank { null }, fmtTime(m.ts).ifBlank { null }, if (m.edited) "edited" else null).joinToString("  "),
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                        }
-                    }
+        Header("$emoji ${chat?.title?.ifBlank { being } ?: being}".trim(), onBack = back)
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(), state = list,
+            contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(items, key = { itemKey(it) }) { item ->
+                when (item) {
+                    is ChatItem.Day -> Text(
+                        item.label, style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
+                    )
+                    is ChatItem.Msg -> Bubble(item.m, being, emoji)
                 }
             }
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4)
-            TextButton(onClick = { vm.sendMessage(draft); draft = "" }, enabled = draft.isNotBlank() && !busy) { Text("Send") }
+            TextButton(
+                onClick = { vm.sendMessage(draft); draft = ""; stick = true },
+                enabled = draft.isNotBlank() && !busy
+            ) { Text("Send") }
         }
+    }
+}
 
+@Composable
+private fun Bubble(m: Message, being: String, emoji: String) {
+    val fromBeing = m.from.equals(being, ignoreCase = true)
+    val text = if (fromBeing) cleanBeingText(m.text, being) else m.text
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = if (fromBeing) Arrangement.Start else Arrangement.End,
+        verticalAlignment = Alignment.Bottom
+    ) {
+        if (fromBeing) {
+            Surface(shape = CircleShape, color = colors.surfaceVariant, modifier = Modifier.size(28.dp)) {
+                Box(contentAlignment = Alignment.Center) { Text(emoji.ifBlank { "•" }) }
+            }
+            Spacer(Modifier.width(6.dp))
+        }
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (fromBeing) colors.surfaceVariant else colors.primaryContainer,
+            contentColor = if (fromBeing) colors.onSurfaceVariant else colors.onPrimaryContainer,
+            modifier = Modifier.widthIn(max = 320.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Markdown(text)
+                Text(
+                    hhmm(m.ts) + if (m.edited) " (edited)" else "",
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.align(Alignment.End)
+                )
+            }
+        }
     }
 }
