@@ -153,7 +153,7 @@ private fun NodeWebView(
     BackHandler(enabled = canBack) { web?.goBack() }
     DisposableEffect(Unit) { onDispose { web?.destroy(); web = null } }
 
-    AndroidView(Modifier.fillMaxSize(), factory = { ctx ->
+    AndroidView(modifier = Modifier.fillMaxSize(), factory = { ctx ->
         val swipe = SwipeRefreshLayout(ctx)
         val wv = WebView(ctx).apply {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
