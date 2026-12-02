@@ -71,22 +71,40 @@ fun insideNode(url: String, origin: String): Boolean = try {
 }
 
 /** The only object exposed to page JS; every call re-checks the page's origin. */
-class NativeBridge(private val vm: AppViewModel, private val origin: String) {
+open class NativeBridge(
+    protected val vm: AppViewModel,
+    protected val origin: String,
+    private val renew: () -> Unit
+) {
     @Volatile var pageUrl: String = ""
+
+    protected fun onNode() = insideNode(pageUrl, origin)
 
     @JavascriptInterface
     fun download(fileId: String, name: String, mime: String) {
-        if (insideNode(pageUrl, origin)) vm.openFileById(fileId, name, mime)
+        if (onNode()) vm.openFileById(fileId, name, mime)
     }
 
     @JavascriptInterface
     fun renewSession() {
-        if (insideNode(pageUrl, origin)) vm.renewWebSession()
+        if (onNode()) renew()
     }
 
     @JavascriptInterface
-    fun version(): String = if (insideNode(pageUrl, origin)) vm.installedName else ""
+    fun version(): String = if (onNode()) vm.installedName else ""
 }
+
+/** Main window only: also lets the page open a document window. */
+class MainBridge(vm: AppViewModel, origin: String, renew: () -> Unit) : NativeBridge(vm, origin, renew) {
+    @JavascriptInterface
+    fun openWindow(url: String) {
+        if (onNode()) vm.openWindow(url)
+    }
+}
+
+/** A URL a document window may show: node origin, under /app/ui/. */
+fun isWindowUrl(url: String, origin: String): Boolean =
+    insideNode(url, origin) && try { URI(url).path.orEmpty().startsWith("/app/ui/") } catch (e: Exception) { false }
 
 sealed interface WebState {
     data object Loading : WebState
@@ -100,11 +118,15 @@ class WebHolder(
     private val appContext: Context,
     private val vm: AppViewModel,
     private val scope: CoroutineScope,
-    val startUrl: String
+    val startUrl: String,
+    private val exchangeFirst: Boolean = true,
+    allowOpenWindow: Boolean = true
 ) {
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
-    private val bridge = NativeBridge(vm, origin)
+    private val bridge: NativeBridge =
+        if (allowOpenWindow) MainBridge(vm, origin) { scope.launch { renew() } }
+        else NativeBridge(vm, origin) { scope.launch { renew() } }
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -114,6 +136,7 @@ class WebHolder(
     private var chooserCb: ValueCallback<Array<Uri>>? = null
 
     val state = MutableStateFlow<WebState>(WebState.Loading)
+    val title = MutableStateFlow("")
     private val _canBack = MutableStateFlow(false)
     val canBack: StateFlow<Boolean> = _canBack
     var launchChooser: ((Intent) -> Unit)? = null
@@ -121,7 +144,7 @@ class WebHolder(
     fun begin() {
         if (started) return
         started = true
-        exchange()
+        if (exchangeFirst) exchange() else { webView().loadUrl(startUrl); state.value = WebState.Ready }
     }
 
     fun retry() {
@@ -261,6 +284,10 @@ class WebHolder(
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, t: String?) {
+                title.value = t.orEmpty()
+            }
+
             override fun onShowFileChooser(
                 webView: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams
             ): Boolean {
@@ -292,7 +319,11 @@ fun WebTab(vm: AppViewModel) {
         Text("Pair a node on the Node tab to chat with its beings.", modifier = Modifier.padding(16.dp))
         return
     }
-    val holder = vm.webHolder(p.url)
+    WebContent(vm, vm.webHolder(p.url))
+}
+
+@Composable
+fun WebContent(vm: AppViewModel, holder: WebHolder) {
     val state by holder.state.collectAsState()
     val canBack by holder.canBack.collectAsState()
     LaunchedEffect(holder) { holder.begin() }

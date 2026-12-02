@@ -27,6 +27,8 @@ import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
 import app.egpt.android.ui.WebHolder
+import app.egpt.android.ui.isWindowUrl
+import app.egpt.android.ui.originOf
 import app.egpt.android.ui.webStartUrl
 import app.egpt.android.net.Conversation
 import app.egpt.android.net.Message
@@ -105,9 +107,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return WebHolder(getApplication(), this, viewModelScope, url).also { web = it }
     }
 
-    fun renewWebSession() { viewModelScope.launch { web?.renew() } }
+    private var window: WebHolder? = null
+
+    /** The holder for a document window; kept here so rotation or resizing never reloads the page. */
+    fun windowHolder(url: String): WebHolder {
+        window?.takeIf { it.startUrl == url }?.let { return it }
+        window?.destroy()
+        return WebHolder(getApplication(), this, viewModelScope, url, exchangeFirst = false, allowOpenWindow = false)
+            .also { window = it }
+    }
+
+    fun openWindow(url: String) {
+        val p = _pairing.value ?: return
+        if (!isWindowUrl(url, originOf(p.url))) { error.value = "Blocked window URL"; return }
+        intents.tryEmit(
+            Intent(ctx, WindowActivity::class.java).setData(Uri.parse(url)).putExtra(EXTRA_WINDOW, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        )
+    }
 
     override fun onCleared() {
+        window?.destroy()
         web?.destroy()
         web = null
     }
@@ -367,3 +387,5 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 data class Transfer(val label: String, val fraction: Float)
 data class Shared(val text: String?, val uris: List<Uri>)
+
+const val EXTRA_WINDOW = "egpt_window"

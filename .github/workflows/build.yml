@@ -28,7 +28,7 @@ jobs:
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=0.4.2; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=0.4.3; fi
           echo "APP_VERSION=$V" >> "$GITHUB_ENV"
       - name: Build release APK
         env:

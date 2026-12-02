@@ -5,6 +5,7 @@
     <application
         android:allowBackup="false"
         android:label="eGPT"
+        android:resizeableActivity="true"
         android:theme="@style/Theme.Egpt">
         <activity
             android:name=".MainActivity"
@@ -29,6 +30,15 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".WindowActivity"
+            android:exported="false"
+            android:label="egpt"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboardHidden|uiMode"
+            android:theme="@style/Theme.Egpt" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

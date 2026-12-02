@@ -1,6 +1,7 @@
 package app.egpt.android
 
 import android.os.Bundle
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.ComponentActivity
@@ -90,7 +91,12 @@ private fun Root(vm: AppViewModel) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         vm.intents.collect {
-            try { context.startActivity(it) } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
+            try {
+                if (it.getBooleanExtra(EXTRA_WINDOW, false) && (context as? Activity)?.isInMultiWindowMode == true) {
+                    it.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                }
+                context.startActivity(it)
+            } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
         }
     }
     LaunchedEffect(chat) { if (chat != null) detail = "chat" else if (detail == "chat") detail = null }
