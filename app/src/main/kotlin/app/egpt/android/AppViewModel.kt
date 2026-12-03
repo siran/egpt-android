@@ -68,8 +68,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The node currently selected in the Chats tab (home by default). */
     val pairing: StateFlow<Pairing?> = _pairing
 
-    init { seed() }
-
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
     val info = MutableStateFlow<String?>(null)
@@ -89,6 +87,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** up is null until the first probe; lastSeen is persisted. */
     val reach = MutableStateFlow(emptyMap<String, Reach>())
+
+    init { seed() }
 
     private fun seed() {
         reach.value = _nodes.value.associate { it.id to Reach(reach.value[it.id]?.up, reachPrefs.getLong("seen.${it.id}", 0)) }

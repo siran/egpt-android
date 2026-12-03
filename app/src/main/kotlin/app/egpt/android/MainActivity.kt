@@ -1,6 +1,12 @@
 package app.egpt.android
 
 import android.os.Bundle
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import app.egpt.android.data.CrashLog
+import app.egpt.android.ui.CrashScreen
+import app.egpt.android.ui.SafeApp
+import kotlinx.coroutines.delay
 import android.app.Activity
 import app.egpt.android.notify.EXTRA_CHAT
 import app.egpt.android.notify.EXTRA_NODE
@@ -54,29 +60,43 @@ private enum class Tab(val label: String) { Notes("Notes"), Chats("Chats"), Node
 
 /** Detail screens on top of the tabs: "note:<id or empty>", "status", "chat". */
 class MainActivity : ComponentActivity() {
-    private val vm: AppViewModel by viewModels()
+    private var vmRef: AppViewModel? = null
+    private val queued = mutableListOf<(AppViewModel) -> Unit>()
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        vm.chooserResult(r.resultCode, r.data)
+        vmRef?.chooserResult(r.resultCode, r.data)
     }
 
+    /** Runs now if the ViewModel is up, otherwise as soon as the gate lets the app start. */
+    private fun withVm(block: (AppViewModel) -> Unit) {
+        val v = vmRef
+        if (v != null) block(v) else queued.add(block)
+    }
+
+    fun attach(vm: AppViewModel) {
+        vmRef = vm
+        vm.chooserLauncher = { chooser.launch(it) }
+        queued.toList().forEach { it(vm) }
+        queued.clear()
+    }
+
+    fun detach(vm: AppViewModel) {
+        vm.chooserLauncher = null
+        vmRef = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        vm.chooserLauncher = { chooser.launch(it) }
-        if (savedInstanceState == null) {
-            handleShare(intent)
-            intent.getStringExtra(EXTRA_CHAT)?.let { c -> intent.getStringExtra(EXTRA_NODE)?.let { n -> vm.openChatFromNotification(n, c) } }
+        val safe = CrashLog.safeMode(this)
+        if (!safe) {
+            if (savedInstanceState == null) handleIntent(intent)
+            Notifications.ensureRunning(this)
         }
-        Notifications.ensureRunning(this)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { Root(vm) }
+            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+                Gate(this, safe)
+            }
         }
-    }
-
-    override fun onDestroy() {
-        vm.chooserLauncher = null
-        super.onDestroy()
     }
 
     override fun onStart() { super.onStart(); NotifyState.onStart() }
@@ -85,20 +105,46 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShare(intent)
-        intent.getStringExtra(EXTRA_CHAT)?.let { c -> intent.getStringExtra(EXTRA_NODE)?.let { n -> vm.openChatFromNotification(n, c) } }
+        if (!CrashLog.safeMode(this)) handleIntent(intent)
     }
 
-    private fun handleShare(intent: Intent) {
+    private fun handleIntent(intent: Intent) {
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE ->
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-            else -> return
+            else -> emptyList()
         }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-        if (uris.isNotEmpty() || !text.isNullOrBlank()) vm.share(Shared(text, uris))
+        if (uris.isNotEmpty() || !text.isNullOrBlank()) withVm { it.share(Shared(text, uris)) }
+        val chat = intent.getStringExtra(EXTRA_CHAT)
+        val node = intent.getStringExtra(EXTRA_NODE)
+        if (chat != null && node != null) withVm { it.openChatFromNotification(node, chat) }
     }
+}
+
+/** Crash report first, safe mode after repeated startup crashes, otherwise the app. */
+@Composable
+private fun Gate(activity: MainActivity, safe: Boolean) {
+    val ctx = LocalContext.current
+    var crash by remember { mutableStateOf(CrashLog.pending(ctx)) }
+    val trace = crash
+    if (safe) {
+        SafeApp(trace) { CrashLog.dismiss(ctx); crash = null }
+        return
+    }
+    if (trace != null) {
+        CrashScreen(trace) { CrashLog.dismiss(ctx); crash = null }
+        return
+    }
+    val vm: AppViewModel = viewModel()
+    LaunchedEffect(vm) {
+        activity.attach(vm)
+        delay(5000)
+        CrashLog.markStarted(ctx)
+    }
+    DisposableEffect(vm) { onDispose { activity.detach(vm) } }
+    Root(vm)
 }
 
 @Composable
