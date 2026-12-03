@@ -175,7 +175,7 @@ class EventsService : Service() {
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         var quiet = false
-        var useNotes = node.home
+        var useNotes = node.home || node.role.equals("operator", ignoreCase = true)
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
@@ -256,7 +256,7 @@ class EventsService : Service() {
             val c = o.optJSONObject("chat")
             val m = o.optJSONObject("message")
             if (o.has("notes_changed")) {
-                if (node.home) scope.launch { try { NotesSync.sync(this@EventsService, node) } catch (_: Exception) {} }
+                if (node.home || node.role.equals("operator", ignoreCase = true)) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
             } else if (c == null || m == null) {
                 Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")
             } else {

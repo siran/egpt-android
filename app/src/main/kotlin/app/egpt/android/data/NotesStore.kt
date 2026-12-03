@@ -20,25 +20,20 @@ data class Outbox(
     val sentAt: Long = 0
 )
 
-/**
- * `rev` is the node's revision this copy is based on (0 = never synced with the current home node);
- * `dirty` means local changes still have to be pushed.
- */
+/** A deleted note stays as a tombstone until every syncing node has been told. */
 data class Note(
     val id: String,
     val text: String,
     val updatedAt: Long,
     val outbox: Outbox? = null,
-    val rev: Int = 0,
     val created: Long = updatedAt,
-    val deleted: Boolean = false,
-    val dirty: Boolean = true
+    val deleted: Boolean = false
 ) {
     val title: String get() = text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.trimStart('#', ' ') ?: "(empty)"
     val isConflict: Boolean get() = "-conflict-" in id
 }
 
-/** A note as the node reports it. */
+/** A note as a node reports it. */
 data class RemoteNote(
     val id: String,
     val created: Long,
@@ -50,8 +45,8 @@ data class RemoteNote(
 )
 
 /**
- * Local copy of the notes: the offline cache of what lives on the home node. One instance per process.
- * Deleted notes stay as tombstones until the delete has been pushed.
+ * Local copy of the notes: the offline cache of what lives on the nodes. One instance per process.
+ * What each node already has is tracked by [NotesSync], not here.
  */
 class NotesStore private constructor(private val file: File) {
     private var raw: List<Note> = load()
@@ -76,7 +71,7 @@ class NotesStore private constructor(private val file: File) {
                         b.optString("clientId"), b.optBoolean("sent"), b.optLong("sentAt")
                     )
                 },
-                o.optInt("rev", 0), o.optLong("created", updated), o.optBoolean("deleted", false), o.optBoolean("dirty", true)
+                o.optLong("created", updated), o.optBoolean("deleted", false)
             )
         }
     } catch (e: Exception) {
@@ -87,7 +82,7 @@ class NotesStore private constructor(private val file: File) {
         val arr = JSONArray()
         list.forEach { n ->
             val o = JSONObject().put("id", n.id).put("text", n.text).put("updatedAt", n.updatedAt)
-                .put("rev", n.rev).put("created", n.created).put("deleted", n.deleted).put("dirty", n.dirty)
+                .put("created", n.created).put("deleted", n.deleted)
             n.outbox?.let {
                 o.put(
                     "outbox", JSONObject().put("nodeId", it.nodeId).put("nodeName", it.nodeName).put("chatId", it.chatId)
@@ -116,16 +111,16 @@ class NotesStore private constructor(private val file: File) {
         val nid = id ?: UUID.randomUUID().toString()
         val old = getRaw(nid)
         val now = System.currentTimeMillis()
-        val note = Note(nid, text, now, old?.outbox, old?.rev ?: 0, old?.created ?: now, deleted = false, dirty = true)
-        persist(raw.filter { it.id != nid } + note, true)
+        persist(raw.filter { it.id != nid } + Note(nid, text, now, old?.outbox, old?.created ?: now, false), true)
         return nid
     }
 
+    /** The client id is derived from the note id, so every device that replays the note dedupes alike. */
     @Synchronized
     fun saveOutbox(text: String, outbox: Outbox): String {
         val nid = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        persist(raw + Note(nid, text, now, outbox, 0, now, false, true), true)
+        persist(raw + Note(nid, text, now, outbox.copy(clientId = "ob-$nid"), now, false), true)
         return nid
     }
 
@@ -133,15 +128,13 @@ class NotesStore private constructor(private val file: File) {
     fun markSent(id: String) {
         val n = getRaw(id) ?: return
         val o = n.outbox ?: return
-        persist(raw.map { if (it.id == id) n.copy(outbox = o.copy(sent = true, sentAt = System.currentTimeMillis()), dirty = true) else it }, true)
+        persist(raw.map { if (it.id == id) n.copy(outbox = o.copy(sent = true, sentAt = System.currentTimeMillis())) else it }, true)
     }
 
-    /** A note never synced is dropped at once; a synced one stays as a tombstone until the delete is pushed. */
     @Synchronized
     fun delete(id: String) {
         val n = getRaw(id) ?: return
-        if (n.rev == 0) persist(raw.filter { it.id != id }, true)
-        else persist(raw.map { if (it.id == id) n.copy(deleted = true, dirty = true, updatedAt = System.currentTimeMillis()) else it }, true)
+        persist(raw.map { if (it.id == id) n.copy(deleted = true, updatedAt = System.currentTimeMillis()) else it }, true)
     }
 
     // ---- sync side: these do not count as local edits ----
@@ -149,31 +142,18 @@ class NotesStore private constructor(private val file: File) {
     @Synchronized
     fun removeHard(id: String) = persist(raw.filter { it.id != id }, false)
 
-    /** Take the node's version of a note (clean). */
+    /** A node reported the note deleted. */
+    @Synchronized
+    fun tombstone(id: String) {
+        val n = getRaw(id) ?: return
+        persist(raw.map { if (it.id == id) n.copy(deleted = true) else it }, false)
+    }
+
+    /** Take a node's version of a note. */
     @Synchronized
     fun applyRemote(r: RemoteNote, outbox: Outbox?) {
         val old = getRaw(r.id)
-        val note = Note(r.id, r.body, r.updated, outbox ?: old?.outbox, r.rev, r.created, false, false)
-        persist(raw.filter { it.id != r.id } + note, false)
-    }
-
-    /** After a push: clean if nothing changed meanwhile, otherwise still dirty on top of the new revision. */
-    @Synchronized
-    fun markPushed(id: String, sentText: String, rev: Int) {
-        val n = getRaw(id) ?: return
-        persist(raw.map { if (it.id == id) n.copy(rev = rev, dirty = n.text != sentText) else it }, false)
-    }
-
-    @Synchronized
-    fun markClean(id: String, rev: Int) {
-        val n = getRaw(id) ?: return
-        persist(raw.map { if (it.id == id) n.copy(rev = rev, dirty = false) else it }, false)
-    }
-
-    /** The home node changed: everything must be merged into the new home, so it all counts as unsynced. */
-    @Synchronized
-    fun resetSyncState() {
-        persist(raw.filter { !it.deleted }.map { it.copy(rev = 0, dirty = true) }, false)
+        persist(raw.filter { it.id != r.id } + Note(r.id, r.body, r.updated, outbox ?: old?.outbox, r.created, false), false)
     }
 
     companion object {

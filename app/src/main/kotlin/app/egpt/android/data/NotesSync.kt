@@ -9,100 +9,203 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.IOException
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 
 /**
- * Keeps the local notes in step with the home node's /app/notes: pull what changed, push local edits.
- * Revision conflicts are settled by the node, which keeps both versions; the conflict copy arrives as a note.
+ * The phone is the replicator between the operator nodes: it pulls from each, merges into the local copy,
+ * and pushes what a node lacks with that node's own revision. Per node it remembers the `now` cursor and,
+ * for each note, the revision and content it last saw there.
+ *
+ * When a node reports a revision conflict it keeps both versions itself. The note is then not pushed to the
+ * other nodes until the original has been re-read, so one conflict yields one copy, not one per node.
  */
 object NotesSync {
     private val lock = Mutex()
     val status = MutableStateFlow("Not synced yet")
     @Volatile var lastOkAt = 0L
 
-    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("notesync", Context.MODE_PRIVATE)
+    private const val DEL = "DEL"
+    private const val THIRTY_DAYS = 30L * 24 * 3600 * 1000
+
+    private data class Entry(val rev: Int, val hash: String)
+
+    private class State(val node: Pairing, var since: Long, val entries: MutableMap<String, Entry>)
+
+    private class Result(val ok: Boolean, val conflicts: Set<String> = emptySet(), val error: String? = null)
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("notesync2", Context.MODE_PRIVATE)
     private fun hm(ms: Long) = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
 
-    suspend fun sync(ctx: Context, home: Pairing): Boolean = lock.withLock {
-        val store = NotesStore.get(ctx)
+    private fun load(ctx: Context, node: Pairing): State {
         val p = prefs(ctx)
-        val name = home.nodeName.ifBlank { "home node" }
-        status.value = "Syncing with $name..."
+        val map = mutableMapOf<String, Entry>()
         try {
-            val synced = p.getString("home", null)
-            if (synced != home.id) {
-                if (synced != null) store.resetSyncState()
-                p.edit().putString("home", home.id).putLong("since", 0).apply()
+            val o = JSONObject(p.getString("e.${node.id}", "{}"))
+            o.keys().forEach { k ->
+                val parts = o.getString(k).split('|', limit = 2)
+                map[k] = Entry(parts[0].toInt(), parts.getOrElse(1) { "" })
             }
-            val api = NodeApi(home.url, home.token)
-            var (remote, now) = api.notes(p.getLong("since", 0))
-            pull(ctx, store, remote)
+        } catch (_: Exception) {
+        }
+        return State(node, p.getLong("since.${node.id}", 0), map)
+    }
 
-            var conflict = false
-            for (n in store.all().filter { it.dirty }) {
-                if (n.deleted) {
-                    try { api.deleteNote(n.id, n.rev) } catch (e: ApiException) { if (e.code != 404 && e.code != 409) throw e }
-                    store.removeHard(n.id)
-                    continue
-                }
-                val res = api.putNote(n.id, n.text, n.rev, outboxJson(n))
-                if (res.conflict) {
-                    store.markClean(n.id, res.note.rev)
-                    conflict = true
-                } else {
-                    store.markPushed(n.id, n.text, res.note.rev)
+    private fun save(ctx: Context, st: State) {
+        val o = JSONObject()
+        st.entries.forEach { (k, v) -> o.put(k, "${v.rev}|${v.hash}") }
+        prefs(ctx).edit().putString("e.${st.node.id}", o.toString()).putLong("since.${st.node.id}", st.since).apply()
+    }
+
+    private fun hashOf(text: String, sent: Boolean): String {
+        val d = MessageDigest.getInstance("SHA-1").digest((text.trimEnd() + "\u0000" + if (sent) "1" else "0").toByteArray())
+        return d.take(8).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun localHash(n: Note) = if (n.deleted) DEL else hashOf(n.text, n.outbox?.sent == true)
+
+    private fun remoteHash(r: RemoteNote) = if (r.deleted) DEL else hashOf(r.body, (r.outbox?.optLong("sent_ts") ?: 0L) > 0)
+
+    /** Nodes the notes are replicated across: the home node first, then every other operator node. */
+    private fun syncNodes(ctx: Context): List<Pairing> =
+        PairingStore(ctx).all().filter { it.home || it.role.equals("operator", ignoreCase = true) }.sortedByDescending { it.home }
+
+    suspend fun syncAll(ctx: Context): Boolean = lock.withLock {
+        val store = NotesStore.get(ctx)
+        val nodes = syncNodes(ctx)
+        if (nodes.isEmpty()) {
+            store.all().filter { it.deleted }.forEach { store.removeHard(it.id) }
+            status.value = "Notes are local only: no node is paired"
+            return@withLock false
+        }
+        status.value = "Syncing..."
+        val results = LinkedHashMap<String, Result>()
+        val unreachable = mutableSetOf<String>()
+        var loops = 0
+        var again: Boolean
+        do {
+            again = false
+            val skip = mutableSetOf<String>()
+            for (n in nodes) {
+                if (n.id in unreachable) continue
+                val r = syncNode(ctx, store, n, skip)
+                results[n.id] = r
+                if (!r.ok) unreachable += n.id
+                if (r.conflicts.isNotEmpty()) { skip += r.conflicts; again = true }
+            }
+            loops++
+        } while (again && loops < 3)
+
+        cleanTombstones(ctx, store, nodes)
+
+        val home = nodes.first()
+        val hr = results[home.id]
+        val name = home.nodeName.ifBlank { "home node" }
+        val others = nodes.drop(1).joinToString(", ") {
+            val ok = results[it.id]?.ok == true
+            (it.nodeName.ifBlank { "node" }) + if (ok) " ok" else " not reachable"
+        }
+        if (hr?.ok == true) lastOkAt = System.currentTimeMillis()
+        status.value = when {
+            hr?.ok == true -> "Synced with $name at ${hm(lastOkAt)}" + if (others.isNotEmpty()) " ($others)" else ""
+            hr?.error != null -> "Notes not synced with $name: ${hr.error}" + if (others.isNotEmpty()) " ($others)" else ""
+            else -> "Local only: $name is not reachable. Notes sync when it answers." + if (others.isNotEmpty()) " ($others)" else ""
+        }
+        hr?.ok == true
+    }
+
+    private suspend fun syncNode(ctx: Context, store: NotesStore, node: Pairing, skip: Set<String>): Result {
+        val st = load(ctx, node)
+        val api = NodeApi(node.url, node.token)
+        val name = node.nodeName.ifBlank { "node" }
+        return try {
+            val (remote, now) = api.notes(st.since)
+            pull(ctx, store, st, remote, emptySet())
+            val conflicts = mutableSetOf<String>()
+            for (n in store.all().toList()) {
+                if (n.id in skip) continue
+                val lh = localHash(n)
+                val e = st.entries[n.id]
+                if (e != null && e.hash == lh) continue
+                try {
+                    if (n.deleted) {
+                        if (e == null) { st.entries[n.id] = Entry(0, DEL); continue }
+                        val res = api.deleteNote(n.id, e.rev)
+                        if (res.conflict) conflicts += n.id else st.entries[n.id] = Entry(res.note.rev, DEL)
+                    } else {
+                        val res = api.putNote(n.id, n.text, e?.rev ?: 0, outboxJson(n))
+                        if (res.conflict) conflicts += n.id else st.entries[n.id] = Entry(res.note.rev, lh)
+                    }
+                } catch (ex: ApiException) {
+                    if (ex.code == 401 || ex.code == 403 || ex.code == 404) throw ex
+                    Diag.log(ctx, "notes sync: $name refused ${n.id.take(8)}: ${ex.message}")
                 }
             }
-            if (conflict) {
+            if (conflicts.isNotEmpty()) {
                 val full = api.notes(0)
-                pull(ctx, store, full.first)
-                now = full.second
+                pull(ctx, store, st, full.first, conflicts)
+                st.since = full.second
+            } else {
+                st.since = now
             }
-            p.edit().putLong("since", now).apply()
-            lastOkAt = System.currentTimeMillis()
-            status.value = "Synced with $name at ${hm(lastOkAt)}" + if (conflict) " (conflict copy kept)" else ""
-            true
+            save(ctx, st)
+            Result(true, conflicts)
         } catch (e: ApiException) {
-            Diag.log(ctx, "notes sync: ${e.message}")
-            status.value = when (e.code) {
-                401, 403 -> "Notes not synced: $name rejected this device (${e.code})"
-                404 -> "Notes are local only: $name does not support notes sync yet"
-                else -> "Notes not synced: ${e.message}"
-            }
-            false
+            Diag.log(ctx, "notes sync with $name: ${e.message}")
+            Result(false, error = when (e.code) {
+                401, 403 -> "rejected this device (${e.code})"
+                404 -> "does not support notes sync yet"
+                else -> e.message
+            })
         } catch (e: IOException) {
-            Diag.log(ctx, "notes sync: $name not reachable")
-            status.value = "Local only: $name is not reachable. Notes sync when it answers."
-            false
+            Diag.log(ctx, "notes sync with $name: not reachable")
+            Result(false)
         }
     }
 
-    private fun pull(ctx: Context, store: NotesStore, remote: List<RemoteNote>) {
+    /** Merge a node's notes into the local copy. Ids in `force` take the node's version unconditionally. */
+    private fun pull(ctx: Context, store: NotesStore, st: State, remote: List<RemoteNote>, force: Set<String>) {
         val nodes = PairingStore(ctx).all()
         for (r in remote) {
+            val e = st.entries[r.id]
+            val rh = remoteHash(r)
+            if (r.id !in force && e != null && e.rev == r.rev && e.hash == rh) continue
             val l = store.getRaw(r.id)
+            val fresh = Entry(r.rev, rh)
             when {
-                l == null -> if (!r.deleted) store.applyRemote(r, outboxFrom(r, nodes))
-                l.dirty -> if (!l.deleted && !r.deleted && l.text == r.body) store.markClean(l.id, r.rev)
-                r.deleted -> store.removeHard(l.id)
-                r.rev != l.rev || r.body != l.text -> store.applyRemote(r, mergeOutbox(l.outbox, outboxFrom(r, nodes)))
+                l == null -> {
+                    if (!r.deleted) store.applyRemote(r, outboxFrom(ctx, r, nodes))
+                    st.entries[r.id] = fresh
+                }
+                r.id in force || (e != null && localHash(l) == e.hash) -> {
+                    if (r.deleted) store.tombstone(l.id) else store.applyRemote(r, mergeOutbox(l.outbox, outboxFrom(ctx, r, nodes)))
+                    st.entries[r.id] = fresh
+                }
+                localHash(l) == rh -> st.entries[r.id] = fresh
+                // otherwise both sides changed: the push below makes the node keep both versions
             }
         }
     }
 
-    private fun outboxFrom(r: RemoteNote, nodes: List<Pairing>): Outbox? {
+    private fun cleanTombstones(ctx: Context, store: NotesStore, nodes: List<Pairing>) {
+        val states = nodes.map { load(ctx, it) }
+        val now = System.currentTimeMillis()
+        for (n in store.all().filter { it.deleted }) {
+            val told = states.all { it.entries[n.id]?.hash == DEL }
+            if (told || now - n.updatedAt > THIRTY_DAYS) store.removeHard(n.id)
+        }
+    }
+
+    private fun outboxFrom(ctx: Context, r: RemoteNote, nodes: List<Pairing>): Outbox? {
         val o = r.outbox ?: return null
         val nodeName = o.optString("node")
         val chat = o.optString("chat")
         val sentTs = o.optLong("sent_ts")
-        return Outbox(
-            nodes.firstOrNull { it.nodeName == nodeName }?.id.orEmpty(), nodeName, chat,
-            o.optString("label").ifBlank { chat }, o.optString("client_id").ifBlank { UUID.randomUUID().toString() },
-            sentTs > 0, sentTs
-        )
+        val node = nodes.firstOrNull { it.nodeName == nodeName }
+        val label = node?.let { n -> ChatCache.load(ctx, n.id).firstOrNull { it.id == chat }?.title?.ifBlank { null } } ?: chat
+        return Outbox(node?.id.orEmpty(), nodeName, chat, label, "ob-${r.id}", sentTs > 0, sentTs)
     }
 
     /** Keep the local outbox record, but take over "sent" if another device reported it. */
@@ -112,8 +215,8 @@ object NotesSync {
         else -> local
     }
 
+    /** The node takes exactly {node, chat, sent_ts}; the label and client id stay local. */
     private fun outboxJson(n: Note): JSONObject? = n.outbox?.let {
         JSONObject().put("node", it.nodeName).put("chat", it.chatId).put("sent_ts", if (it.sent) it.sentAt else 0)
-            .put("label", it.label).put("client_id", it.clientId)
     }
 }

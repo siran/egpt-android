@@ -104,7 +104,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val up = NodeApi(n.url, null).probe()
                     val now = System.currentTimeMillis()
                     if (up) {
-                        if (n.home && (System.currentTimeMillis() - NotesSync.lastOkAt > 60_000 || notes.all().any { it.dirty })) scheduleNotesSync(300)
+                        if ((n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
                         reachPrefs.edit().putLong("seen.${n.id}", now).apply()
                         launch {
                             try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
@@ -568,7 +568,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
             delay(afterMs)
-            homeNode()?.let { NotesSync.sync(ctx, it) }
+            NotesSync.syncAll(ctx)
         }
     }
 

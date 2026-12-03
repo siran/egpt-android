@@ -302,9 +302,10 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return PutResult(remoteNote(o.getJSONObject("note")), o.optBoolean("conflict", false))
     }
 
-    suspend fun deleteNote(id: String, baseRev: Int) {
+    suspend fun deleteNote(id: String, baseRev: Int): PutResult {
         val b = JSONObject().put("base_rev", baseRev)
-        call(req("/app/notes/${enc(id)}").delete(b.toString().toRequestBody(JSON)))
+        val o = JSONObject(call(req("/app/notes/${enc(id)}").delete(b.toString().toRequestBody(JSON))))
+        return PutResult(remoteNote(o.getJSONObject("note")), o.optBoolean("conflict", false))
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
