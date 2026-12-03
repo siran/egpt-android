@@ -10,7 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
@@ -113,7 +115,7 @@ class WindowActivity : ComponentActivity() {
                             )
                         }
                         HorizontalDivider()
-                        WebContent(vm, holder)
+                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { WebContent(vm, holder) }
                     }
                 }
             }

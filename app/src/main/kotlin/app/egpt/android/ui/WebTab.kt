@@ -25,6 +25,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -382,6 +383,7 @@ fun WebTab(vm: AppViewModel) {
         return
     }
     var menu by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize()) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             TextButton(onClick = { if (nodes.size > 1) menu = true }) {
@@ -397,7 +399,11 @@ fun WebTab(vm: AppViewModel) {
             }
         }
     }
-    androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
+    // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
+    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+        androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
+    }
+    }
 }
 
 @Composable
