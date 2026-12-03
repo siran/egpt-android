@@ -39,6 +39,11 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
     val n = node
     val b = being
     val nodeLabel = n?.nodeName.orEmpty()
+    // People and guest nodes have no doors: the pick is final. Beings on an operator node offer their groups.
+    fun pickBeing(r: Recipient, node: Pairing) {
+        if (r.kind == "person" || node.guest) onPick(r)
+        else { being = r; query = ""; vm.loadConversations(node.id, r.id) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -60,8 +65,18 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
                     }
                 } else if (b == null) {
                     if (recipients.isEmpty()) Text(if (busy) "Loading..." else "No beings available.")
-                    recipients.forEach { r ->
-                        TextButton(onClick = { being = r; query = ""; vm.loadConversations(n.id, r.id) }) { Text(r.label) }
+                    val groups = recipients.groupBy { it.kind == "person" }
+                    groups[false]?.let { beings ->
+                        if (groups[true] != null) Text("Beings", style = MaterialTheme.typography.labelMedium)
+                        beings.forEach { r ->
+                            TextButton(onClick = { pickBeing(r, n) }) { Text(r.label) }
+                        }
+                    }
+                    groups[true]?.let { people ->
+                        Text("People", style = MaterialTheme.typography.labelMedium)
+                        people.forEach { r ->
+                            TextButton(onClick = { pickBeing(r, n) }) { Text(r.label) }
+                        }
                     }
                 } else {
                     OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search groups") }, modifier = Modifier.fillMaxWidth())

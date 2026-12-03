@@ -181,6 +181,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
                         if (n.home) Text("home", style = MaterialTheme.typography.labelMedium)
                     }
                     if (n.role.isNotBlank()) Text("Role: ${n.role}")
+                    if (n.guest && n.you.isNotBlank()) Text("You are ${n.you}")
                     Text(n.url, style = MaterialTheme.typography.bodySmall)
                     val r = reach[n.id]
                     val seen = if ((r?.lastSeen ?: 0L) > 0) "last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(r!!.lastSeen)) else "never seen"
@@ -278,14 +279,15 @@ fun StatusScreen(vm: AppViewModel, back: () -> Unit) {
     if (s == null) { Text(if (busy) "Loading..." else "No status.", modifier = pad); return }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Text("${s.node}  v${s.version}", style = MaterialTheme.typography.titleMedium) }
-        item { Text("Head: ${s.head}") }
-        item { Text("Uptime: ${fmtUptime(s.uptimeS)}") }
-        item { Text("Health", style = MaterialTheme.typography.titleSmall) }
+        if (s.youName.isNotBlank()) item { Text("You: ${s.youName}" + if (s.youRole.isNotBlank()) " (${s.youRole})" else "") }
+        if (s.head.isNotBlank()) item { Text("Head: ${s.head}") }
+        if (s.head.isNotBlank()) item { Text("Uptime: ${fmtUptime(s.uptimeS)}") }
+        if (s.health.isNotEmpty()) item { Text("Health", style = MaterialTheme.typography.titleSmall) }
         items(s.health.entries.toList()) { Text("${it.key}: ${it.value}") }
         item { Text("Beings", style = MaterialTheme.typography.titleSmall) }
         items(s.beings) { Text("${it.emoji} ${it.name} (${it.handle})") }
-        item { Text("Background work", style = MaterialTheme.typography.titleSmall) }
-        if (s.background.isEmpty()) item { Text("None") }
+        if (s.head.isNotBlank()) item { Text("Background work", style = MaterialTheme.typography.titleSmall) }
+        if (s.head.isNotBlank() && s.background.isEmpty()) item { Text("None") }
         items(s.background) { Text("${it.being}: ${it.title} (${it.minutes.toInt()} min)") }
     }
 }

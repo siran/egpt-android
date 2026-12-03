@@ -30,6 +30,7 @@ import app.egpt.android.AppViewModel
 import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Pairing
 import app.egpt.android.net.ChatInfo
+import app.egpt.android.net.display
 
 /** Shown when no node answers: the last known chats and a composer that saves to the outbox. */
 @Composable
@@ -75,7 +76,7 @@ fun OfflineChats(vm: AppViewModel, nodeBack: Boolean, onOpenChats: () -> Unit) {
                         .clickable { selected = node to chat }
                         .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text("${chat.emoji} ${chat.title.ifBlank { chat.being }}".trim(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                    Text(chat.display(), style = MaterialTheme.typography.titleSmall, maxLines = 1)
                     Text(node.nodeName.ifBlank { node.url }, style = MaterialTheme.typography.bodySmall)
                 }
                 HorizontalDivider()

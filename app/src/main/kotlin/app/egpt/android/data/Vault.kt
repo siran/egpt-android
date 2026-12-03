@@ -57,8 +57,12 @@ data class Pairing(
     val role: String = "",
     val home: Boolean = false,
     val notify: Boolean = true,
-    val id: String = UUID.randomUUID().toString()
-)
+    val id: String = UUID.randomUUID().toString(),
+    val you: String = ""
+) {
+    /** A guest node never offers doors, notes sync, work views or updates. */
+    val guest: Boolean get() = role.equals("guest", ignoreCase = true)
+}
 
 /** The paired nodes (one is home). Tokens are stored only in encrypted form. */
 class PairingStore(context: Context) {
@@ -91,7 +95,7 @@ class PairingStore(context: Context) {
             val token = KeystoreCrypto.decrypt(o.optString("token")) ?: return@mapNotNull null
             Pairing(
                 o.optString("url"), token, o.optString("node"), o.optString("version"), o.optString("device"),
-                o.optString("role"), o.optBoolean("home"), o.optBoolean("notify", true), o.optString("id")
+                o.optString("role"), o.optBoolean("home"), o.optBoolean("notify", true), o.optString("id"), o.optString("you")
             )
         }
     }
@@ -109,7 +113,7 @@ class PairingStore(context: Context) {
             arr.put(
                 JSONObject().put("id", it.id).put("url", it.url).put("token", KeystoreCrypto.encrypt(it.token))
                     .put("node", it.nodeName).put("version", it.nodeVersion).put("device", it.device)
-                    .put("role", it.role).put("home", it.home).put("notify", it.notify)
+                    .put("role", it.role).put("home", it.home).put("notify", it.notify).put("you", it.you)
             )
         }
         prefs.edit().putString("nodes", arr.toString()).apply()

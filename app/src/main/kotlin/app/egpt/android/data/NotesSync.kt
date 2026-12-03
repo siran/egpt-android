@@ -70,7 +70,7 @@ object NotesSync {
 
     /** Nodes the notes are replicated across: the home node first, then every other operator node. */
     private fun syncNodes(ctx: Context): List<Pairing> =
-        PairingStore(ctx).all().filter { it.home || it.role.equals("operator", ignoreCase = true) }.sortedByDescending { it.home }
+        PairingStore(ctx).all().filter { !it.guest && (it.home || it.role.equals("operator", ignoreCase = true)) }.sortedByDescending { it.home }
 
     suspend fun syncAll(ctx: Context): Boolean = lock.withLock {
         val store = NotesStore.get(ctx)

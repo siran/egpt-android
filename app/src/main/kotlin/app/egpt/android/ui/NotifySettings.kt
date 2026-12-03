@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.egpt.android.AppViewModel
 import app.egpt.android.net.describeError
+import app.egpt.android.net.display
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.EventsService
 import app.egpt.android.notify.Notifications
@@ -170,7 +171,7 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
                             prefs.setMuted(key(c.id), it)
                             muted = prefs.muted
                         })
-                        Text("${c.emoji} ${c.title.ifBlank { c.being }}".trim())
+                        Text(c.display())
                     }
                 }
             }

@@ -104,7 +104,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val up = NodeApi(n.url, null).probe()
                     val now = System.currentTimeMillis()
                     if (up) {
-                        if ((n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
+                        if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
+                        if (!n.guest && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
+                        if (false && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
                         reachPrefs.edit().putLong("seen.${n.id}", now).apply()
                         launch {
                             try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
@@ -192,10 +194,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val p = Pairing(
             clean, r.token, r.nodeName, r.nodeVersion, device, r.role,
             home = existing?.home ?: false, notify = existing?.notify ?: true,
-            id = existing?.id ?: UUID.randomUUID().toString()
+            id = existing?.id ?: UUID.randomUUID().toString(), you = r.you
         )
         pairingStore.save(p)
         reload(select = p.id)
+        refreshIdentity(p)
+    }
+
+    /** Learn the role and name the node gave this device (a guest sees only its own status). */
+    private fun refreshIdentity(n: Pairing) {
+        viewModelScope.launch {
+            try {
+                val s = NodeApi(n.url, n.token).status()
+                val role = s.youRole.ifBlank { n.role.ifBlank { "operator" } }
+                val you = s.youName.ifBlank { n.you }
+                if (role != n.role || you != n.you) {
+                    pairingStore.save(n.copy(role = role, you = you))
+                    reload()
+                }
+            } catch (_: Exception) {
+            }
+        }
     }
 
     fun setHome(id: String) {
@@ -501,8 +520,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Asks the home node first; if it does not answer, the other operator nodes. Installs stable only. */
     fun checkUpdate() = run {
-        val home = homeNode() ?: return@run
-        val candidates = listOf(home) + _nodes.value.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
+        val eligible = _nodes.value.filter { !it.guest }
+        val home = eligible.firstOrNull { it.home } ?: eligible.firstOrNull()
+        if (home == null) { info.value = "Updates come from operator nodes only, and none is paired"; return@run }
+        val candidates = listOf(home) + eligible.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
         var lastError: Exception? = null
         for (n in candidates) {
             try {
@@ -546,7 +567,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendShared(to: Recipient, s: Shared) = run {
         shared.value = null
         val api = apiFor(to.nodeId) ?: return@run
-        val chat = api.openChat(to.id, to.conversation)
+        val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
         val text = s.text.orEmpty()
         if (s.uris.isEmpty()) {
             if (text.isNotBlank()) api.send(chat.id, text, UUID.randomUUID().toString())

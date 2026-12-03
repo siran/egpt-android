@@ -21,7 +21,7 @@ object ChatCache {
         chats.forEach {
             arr.put(
                 JSONObject().put("id", it.id).put("title", it.title).put("being", it.being)
-                    .put("emoji", it.emoji).put("last_ts", it.lastTs)
+                    .put("emoji", it.emoji).put("last_ts", it.lastTs).put("kind", it.kind).put("person", it.person)
             )
         }
         prefs(c).edit().putString(nodeId, arr.toString()).apply()
@@ -31,7 +31,7 @@ object ChatCache {
         val arr = JSONArray(prefs(c).getString(nodeId, "[]"))
         (0 until arr.length()).map {
             val o = arr.getJSONObject(it)
-            ChatInfo(o.optString("id"), o.optString("title"), o.optString("being"), o.optLong("last_ts"), o.optString("emoji"))
+            ChatInfo(o.optString("id"), o.optString("title"), o.optString("being"), o.optLong("last_ts"), o.optString("emoji"), null, o.optString("kind"), o.optString("person"))
         }
     } catch (e: Exception) {
         emptyList()

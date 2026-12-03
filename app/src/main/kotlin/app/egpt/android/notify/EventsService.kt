@@ -175,7 +175,7 @@ class EventsService : Service() {
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         var quiet = false
-        var useNotes = node.home || node.role.equals("operator", ignoreCase = true)
+        var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
@@ -256,7 +256,7 @@ class EventsService : Service() {
             val c = o.optJSONObject("chat")
             val m = o.optJSONObject("message")
             if (o.has("notes_changed")) {
-                if (node.home || node.role.equals("operator", ignoreCase = true)) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
+                if (!node.guest && (node.home || node.role.equals("operator", ignoreCase = true))) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
             } else if (c == null || m == null) {
                 Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")
             } else {
@@ -270,7 +270,9 @@ class EventsService : Service() {
     }
 
     private fun notify(node: Pairing, prefs: NotifyPrefs, o: JSONObject, c: JSONObject, m: JSONObject) {
-        val chat = ChatRef(c.optString("id"), c.optString("title"), c.optString("being"), c.optString("emoji"), node.id, node.nodeName)
+        val being = c.optString("being").ifBlank { c.optString("person") }.ifBlank { c.optString("title") }
+        val emoji = c.optString("emoji").ifBlank { if (c.optString("being").isBlank()) "\uD83D\uDC64" else "" }
+        val chat = ChatRef(c.optString("id"), c.optString("title"), being, emoji, node.id, node.nodeName)
         val hidden = prefs.isMuted(chat.key) || (NotifyState.foreground && NotifyState.viewing == chat.key)
         val msg = parseMessage(m)
         val stale = msg.ts in 1 until prefs.enabledAt

@@ -40,11 +40,20 @@ data class NodeStatus(
     val uptimeS: Long,
     val beings: List<Being>,
     val background: List<Background>,
-    val health: Map<String, String>
+    val health: Map<String, String>,
+    val youName: String = "",
+    val youRole: String = ""
 )
 data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
-    val conversation: String? = null
+    val conversation: String? = null, val kind: String = "", val person: String = ""
 )
+data class Contact(val kind: String, val id: String, val name: String, val emoji: String, val node: String)
+
+val ChatInfo.isDm: Boolean get() = kind.equals("dm", true) || person.isNotBlank()
+
+/** Emoji and name for a list row; a direct message with a person gets a person avatar. */
+fun ChatInfo.display(): String =
+    "${emoji.ifBlank { if (isDm) "\uD83D\uDC64" else "" }} ${title.ifBlank { person.ifBlank { being } }}".trim()
 data class Conversation(val conversation: String, val title: String, val surface: String)
 data class FileInfo(val id: String, val name: String, val size: Long, val mime: String)
 data class Message(
@@ -57,7 +66,7 @@ data class UpdateInfo(
 )
 data class PutResult(val note: app.egpt.android.data.RemoteNote, val conflict: Boolean)
 data class MessagePage(val seq: Long, val messages: List<Message>)
-data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "")
+data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "", val you: String = "")
 
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
@@ -107,7 +116,8 @@ class NodeApi(baseUrl: String, private val token: String?) {
         val o = JSONObject(call(post("/app/pair", JSONObject().put("code", code).put("device", device))))
         val n = o.optJSONObject("node")
         val role = (n?.optString("role").orEmpty()).ifBlank { o.optString("role") }
-        return PairResult(o.getString("token"), n?.optString("name").orEmpty(), n?.optString("version").orEmpty(), role)
+        val you = o.optJSONObject("you")?.optString("name").orEmpty()
+        return PairResult(o.getString("token"), n?.optString("name").orEmpty(), n?.optString("version").orEmpty(), role, you)
     }
 
     /** Exchanges the bearer for the web-UI session cookie(s); returns raw Set-Cookie values. */
@@ -146,7 +156,9 @@ class NodeApi(baseUrl: String, private val token: String?) {
                 val b = bg.getJSONObject(it)
                 Background(b.optString("being"), b.optString("title"), b.optDouble("minutes", 0.0))
             },
-            health = health?.keys()?.asSequence()?.associateWith { health.optString(it) } ?: emptyMap()
+            health = health?.keys()?.asSequence()?.associateWith { health.optString(it) } ?: emptyMap(),
+            youName = o.optJSONObject("you")?.optString("name").orEmpty(),
+            youRole = o.optJSONObject("you")?.optString("role").orEmpty()
         )
     }
 
@@ -154,7 +166,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
 
     private fun chat(o: JSONObject) = ChatInfo(
         str(o, "id"), str(o, "title"), str(o, "being"), o.optLong("last_ts"), str(o, "emoji"),
-        if (o.isNull("conversation")) null else o.optString("conversation")
+        if (o.isNull("conversation")) null else o.optString("conversation"), str(o, "kind"), str(o, "person")
     )
 
     suspend fun conversations(being: String): List<Conversation> {
@@ -169,6 +181,19 @@ class NodeApi(baseUrl: String, private val token: String?) {
         val a = JSONArray(call(req("/app/chats")))
         return (0 until a.length()).map { chat(a.getJSONObject(it)) }
     }
+
+    /** Beings and people this device may write to; the operator is a person contact for a guest. */
+    suspend fun contacts(): List<Contact> {
+        val a = JSONArray(call(req("/app/contacts")))
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Contact(str(o, "kind"), str(o, "id"), str(o, "name"), str(o, "emoji"), str(o, "node"))
+        }
+    }
+
+    /** Start (or get) the direct-message chat with a person. */
+    suspend fun openPerson(person: String): ChatInfo =
+        chat(JSONObject(call(post("/app/chats", JSONObject().put("person", person)))))
 
     suspend fun openChat(being: String, conversation: String? = null): ChatInfo {
         val b = JSONObject().put("being", being)
