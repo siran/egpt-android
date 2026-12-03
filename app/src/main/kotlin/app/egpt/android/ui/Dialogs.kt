@@ -123,14 +123,19 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
 fun UpdateDialog(vm: AppViewModel) {
     val u by vm.update.collectAsState()
     val info = u ?: return
+    val candidate = info.channel == "candidate"
     AlertDialog(
         onDismissRequest = { vm.dismissUpdate() },
-        title = { Text("Update available") },
+        title = { Text(if (candidate) "Try new version" else "Update available") },
         text = {
             val from by vm.updateFrom.collectAsState()
-            Text("Version ${info.versionName} (${humanSize(info.size)}) from $from. You have ${vm.installedName}.")
+            Text(
+                "Version ${info.versionName} (${humanSize(info.size)}) from $from. You have ${vm.installedName}." +
+                    if (candidate) "\n\nThis is a candidate build that has not been confirmed yet. It installs over this app and keeps " +
+                        "your notes and nodes. If it fails to open twice, the app starts in safe mode, and the stable build can be installed over it." else ""
+            )
         },
-        confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text("Download and install") } },
+        confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text(if (candidate) "Install candidate" else "Download and install") } },
         dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Later") } }
     )
 }

@@ -37,3 +37,27 @@ Local build with Android SDK and Gradle installed: `gradle :app:assembleRelease`
 ## License
 
 MIT
+
+## Releasing
+
+Every build gets a new, higher versionCode (the CI run number plus one), so any build installs over any earlier one
+and keeps the data. Updates are published to the nodes as `latest.json` with two channels,
+`{ "stable": {versionName, versionCode, file}, "candidate": {...} }` (the old flat shape means stable).
+
+1. Bump the version in `app/build.gradle.kts`, push to `main`, and wait for the green run.
+2. Tag the release `vX.Y.Z` (for example `git tag v0.7.0 && git push origin v0.7.0`).
+3. Publish the APK from the run as the **candidate** on the nodes. The app only installs a candidate when the
+   user taps "Try new version", with a warning.
+4. When the operator confirms the candidate opens and works, promote it to **stable**. "Check for update" installs stable only.
+5. If a release is broken: run the `build` workflow with `workflow_dispatch` and `ref` set to the last good tag
+   (for example `v0.6.5`). It rebuilds that code with a new, higher versionCode, so it installs over the broken
+   version and keeps notes and pairings. Publish it as stable.
+
+The app records crashes. A crash screen shows the trace on the next launch, and two identical startup crashes in a
+row start safe mode (notes and the node tab with diagnostics, no web view or network probes) until "Try full mode".
+
+## Notes
+
+Notes live on the nodes as markdown files and sync with the home node (`/app/notes`). The app keeps a local copy,
+works offline, and syncs on open, shortly after each edit, when the home node answers again, and when the node
+reports `notes_changed`. If both sides changed a note, the node keeps both and the app shows the conflict copy.

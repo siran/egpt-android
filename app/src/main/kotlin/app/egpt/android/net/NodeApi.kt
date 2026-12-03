@@ -51,7 +51,11 @@ data class Message(
     val seq: Long, val id: String, val from: String, val text: String, val ts: Long,
     val edited: Boolean, val file: FileInfo? = null
 )
-data class UpdateInfo(val versionName: String, val versionCode: Long, val size: Long, val fileId: String)
+data class UpdateInfo(
+    val versionName: String, val versionCode: Long, val size: Long, val fileId: String,
+    val channel: String = "stable"
+)
+data class PutResult(val note: app.egpt.android.data.RemoteNote, val conflict: Boolean)
 data class MessagePage(val seq: Long, val messages: List<Message>)
 data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "")
 
@@ -244,17 +248,72 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
-    /** Newest APK the node offers, or null when it has none (404). */
-    suspend fun update(): UpdateInfo? = try {
-        val o = JSONObject(call(req("/app/update")))
-        UpdateInfo(o.optString("versionName"), o.optLong("versionCode"), o.optLong("size"), o.optString("file_id"))
-    } catch (e: ApiException) {
-        if (e.code == 404) null else throw e
+    private fun updateOf(o: JSONObject, channel: String) =
+        UpdateInfo(o.optString("versionName"), o.optLong("versionCode"), o.optLong("size"), o.optString("file_id"), channel)
+
+    /**
+     * The stable and candidate builds the node offers. A flat answer is stable; a candidate missing
+     * from the answer is asked for with ?channel=candidate. Null means the node offers none.
+     */
+    suspend fun updates(): Pair<UpdateInfo?, UpdateInfo?> {
+        val o = try { JSONObject(call(req("/app/update"))) } catch (e: ApiException) {
+            if (e.code != 404) throw e
+            null
+        }
+        var stable: UpdateInfo? = null
+        var candidate: UpdateInfo? = null
+        if (o != null) {
+            val s = o.optJSONObject("stable")
+            val c = o.optJSONObject("candidate")
+            if (s != null || c != null) {
+                stable = s?.let { updateOf(it, "stable") }
+                candidate = c?.let { updateOf(it, "candidate") }
+            } else {
+                stable = updateOf(o, "stable")
+            }
+        }
+        if (candidate == null) {
+            candidate = try {
+                updateOf(JSONObject(call(req("/app/update?channel=candidate"))), "candidate")
+            } catch (e: ApiException) {
+                if (e.code in 400..499) null else throw e
+            }
+        }
+        return stable to candidate
+    }
+
+    // ---- notes ----
+
+    private fun remoteNote(o: JSONObject) = app.egpt.android.data.RemoteNote(
+        o.optString("id"), o.optLong("created"), o.optLong("updated"), o.optInt("rev"),
+        o.optBoolean("deleted"), o.optString("body"), o.optJSONObject("outbox")
+    )
+
+    suspend fun notes(since: Long): Pair<List<app.egpt.android.data.RemoteNote>, Long> {
+        val o = JSONObject(call(req("/app/notes?since=$since")))
+        val a = o.optJSONArray("notes") ?: JSONArray()
+        return (0 until a.length()).map { remoteNote(a.getJSONObject(it)) } to o.optLong("now")
+    }
+
+    suspend fun putNote(id: String, body: String, baseRev: Int, outbox: JSONObject?): PutResult {
+        val b = JSONObject().put("body", body).put("base_rev", baseRev)
+        if (outbox != null) b.put("outbox", outbox)
+        val o = JSONObject(call(req("/app/notes/${enc(id)}").put(b.toString().toRequestBody(JSON))))
+        return PutResult(remoteNote(o.getJSONObject("note")), o.optBoolean("conflict", false))
+    }
+
+    suspend fun deleteNote(id: String, baseRev: Int) {
+        val b = JSONObject().put("base_rev", baseRev)
+        call(req("/app/notes/${enc(id)}").delete(b.toString().toRequestBody(JSON)))
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
-    fun openEvents(since: String, listener: EventSourceListener): EventSource {
-        val rb = req("/app/events" + if (since.isNotBlank()) "?since=${enc(since)}" else "")
+    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false): EventSource {
+        val q = listOfNotNull(
+            if (since.isNotBlank()) "since=${enc(since)}" else null,
+            if (notes) "notes=1" else null
+        ).joinToString("&")
+        val rb = req("/app/events" + if (q.isNotEmpty()) "?$q" else "")
             .header("Accept", "text/event-stream")
         if (since.isNotBlank()) rb.header("Last-Event-ID", since)
         val client = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()

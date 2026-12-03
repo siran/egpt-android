@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import androidx.compose.ui.platform.LocalClipboardManager
 import app.egpt.android.net.looksLikePairReply
+import app.egpt.android.data.NotesSync
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.net.parsePairReply
@@ -89,15 +90,18 @@ private fun fmtTime(ms: Long): String =
 fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
     val notes by vm.notes.notes.collectAsState()
     Header("Notes") { Button(onClick = { open(null) }) { Text("New") } }
+    val sync by NotesSync.status.collectAsState()
+    Text(sync, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     if (notes.isEmpty()) Text("No notes yet.", modifier = pad)
     LazyColumn(Modifier.fillMaxSize()) {
         items(notes, key = { it.id }) { n ->
             val o = n.outbox
             Column(Modifier.fillMaxWidth().clickable { open(n.id) }.padding(16.dp)) {
                 Text(
-                    (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
+                    (if (n.isConflict) "\u26A0 " else "") + (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
                     style = MaterialTheme.typography.titleMedium, maxLines = 1
                 )
+                if (n.isConflict) Text("Conflict copy: both versions were kept", style = MaterialTheme.typography.bodySmall)
                 if (o != null) {
                     Text(
                         "outbox: to ${o.label} on ${o.nodeName}" + if (o.sent) " (sent ${fmtTime(o.sentAt)})" else "",
@@ -207,6 +211,10 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
         if (nodes.isNotEmpty()) {
             Button(onClick = openStatus) { Text("Status: ${current?.nodeName.orEmpty().ifBlank { "node" }}") }
             OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update (home node)") }
+            val cand by vm.candidate.collectAsState()
+            cand?.let { c ->
+                OutlinedButton(onClick = { vm.tryCandidate() }) { Text("Try new version ${c.versionName} (candidate)") }
+            }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
             NotificationSettings(vm)
         }

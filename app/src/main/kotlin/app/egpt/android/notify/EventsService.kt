@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import app.egpt.android.data.Pairing
+import app.egpt.android.data.NotesSync
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.describeError
@@ -174,11 +175,12 @@ class EventsService : Service() {
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         var quiet = false
+        var useNotes = node.home
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
                 if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor(id), object : EventSourceListener() {
+                val es = api.openEvents(prefs.cursor(id), notes = useNotes, listener = object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
                         quiet = false
@@ -223,6 +225,11 @@ class EventsService : Service() {
                 })
                 currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
+                if (useNotes && code in 400..499 && code != 401 && code != 404) {
+                    useNotes = false
+                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without it")
+                    continue
+                }
                 if (code == 401) {
                     Diag.setState(this, "stopped: 401 unauthorized, the node rejected this device (pair again)", node = id)
                     nodeEnded(id)
@@ -248,7 +255,9 @@ class EventsService : Service() {
             Diag.event(this, cursor, node.id)
             val c = o.optJSONObject("chat")
             val m = o.optJSONObject("message")
-            if (c == null || m == null) {
+            if (o.has("notes_changed")) {
+                if (node.home) scope.launch { try { NotesSync.sync(this@EventsService, node) } catch (_: Exception) {} }
+            } else if (c == null || m == null) {
                 Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")
             } else {
                 notify(node, prefs, o, c, m)

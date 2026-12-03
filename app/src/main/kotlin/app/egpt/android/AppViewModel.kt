@@ -18,7 +18,9 @@ import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.ApkVerify
 import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Outbox
+import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
+import kotlinx.coroutines.delay
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
@@ -102,6 +104,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val up = NodeApi(n.url, null).probe()
                     val now = System.currentTimeMillis()
                     if (up) {
+                        if (n.home && (System.currentTimeMillis() - NotesSync.lastOkAt > 60_000 || notes.all().any { it.dirty })) scheduleNotesSync(300)
                         reachPrefs.edit().putLong("seen.${n.id}", now).apply()
                         launch {
                             try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
@@ -491,18 +494,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var updateNodeId: String? = null
     val updateFrom = MutableStateFlow("")
 
-    /** Asks the home node first; if it does not answer, the other operator nodes. Install-time checks stay the same. */
+    /** A newer candidate build the node offers; installed only when the user asks for it. */
+    val candidate = MutableStateFlow<UpdateInfo?>(null)
+
+    fun tryCandidate() { candidate.value?.let { update.value = it } }
+
+    /** Asks the home node first; if it does not answer, the other operator nodes. Installs stable only. */
     fun checkUpdate() = run {
         val home = homeNode() ?: return@run
         val candidates = listOf(home) + _nodes.value.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
         var lastError: Exception? = null
         for (n in candidates) {
             try {
-                val u = NodeApi(n.url, n.token).update()
+                val (stable, cand) = NodeApi(n.url, n.token).updates()
+                updateNodeId = n.id
+                updateFrom.value = n.nodeName
+                candidate.value = cand?.takeIf { it.versionCode > installedCode }
                 when {
-                    u == null -> info.value = "${n.nodeName.ifBlank { "The node" }} offers no update"
-                    u.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
-                    else -> { updateNodeId = n.id; updateFrom.value = n.nodeName; update.value = u }
+                    stable == null -> info.value = "${n.nodeName.ifBlank { "The node" }} offers no stable update"
+                    stable.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
+                    else -> update.value = stable
                 }
                 return@run
             } catch (e: Exception) {
@@ -548,6 +559,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun newNoteFromShare(text: String): String {
         shared.value = null
         return notes.save(null, text)
+    }
+
+    private var syncJob: Job? = null
+
+    /** Debounced sync of the notes with the home node. */
+    fun scheduleNotesSync(afterMs: Long = 2000) {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            delay(afterMs)
+            homeNode()?.let { NotesSync.sync(ctx, it) }
+        }
+    }
+
+    init {
+        viewModelScope.launch { notes.changes.collect { scheduleNotesSync() } }
+        scheduleNotesSync(0)
     }
 
     private companion object {

@@ -4,6 +4,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Tag or commit to rebuild (a rollback gets a NEW, higher versionCode). Empty builds the branch head.'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -13,6 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -28,7 +36,9 @@ jobs:
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
       - name: Version
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"; else V=0.6.5; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V="${GITHUB_REF_NAME#v}"
+          else V=$(sed -n 's/.*APP_VERSION") ?: "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1); fi
+          echo "building ${{ inputs.ref || github.ref_name }} as $V, versionCode $((GITHUB_RUN_NUMBER + 1))"
           echo "APP_VERSION=$V" >> "$GITHUB_ENV"
       - name: Build release APK
         env:
