@@ -30,11 +30,32 @@ object Diag {
 
     fun lines(c: Context): List<String> = try { logFile(c).readLines() } catch (_: Exception) { emptyList() }
 
-    /** state: starting | connected | reconnecting | stopped: <reason> */
+    /** state: starting | connected | reconnecting | stopped: <reason>. A repeated state is not logged again. */
     fun setState(c: Context, state: String, retryAt: Long = 0, node: String = "service") {
-        prefs(c).edit().putString("$node.state", state).putLong("$node.since", System.currentTimeMillis())
-            .putLong("$node.retryAt", retryAt).commit()
-        log(c, "[${tag(c, node)}] state -> $state" + if (retryAt > 0) " (retry in ${(retryAt - System.currentTimeMillis()) / 1000}s)" else "")
+        val p = prefs(c)
+        val same = p.getString("$node.state", null) == state
+        val e = p.edit().putLong("$node.retryAt", retryAt)
+        if (!same) e.putString("$node.state", state).putLong("$node.since", System.currentTimeMillis())
+        e.commit()
+        if (!same) log(c, "[${tag(c, node)}] state -> $state")
+    }
+
+    /** A successful connection ends an error streak, so the next failure is logged afresh. */
+    fun clearErrorStreak(c: Context, node: String) {
+        prefs(c).edit().remove("$node.errSig").remove("$node.errCount").apply()
+    }
+
+    @Synchronized
+    private fun collapseLast(c: Context, text: String, n: Int) {
+        try {
+            val f = logFile(c)
+            val lines = (if (f.exists()) f.readLines() else emptyList()).toMutableList()
+            val idx = lines.indexOfLast { it.contains(text) }
+            val line = "${hms(System.currentTimeMillis())} $text (same error \u00d7$n)"
+            if (idx < 0) lines.add(line) else lines[idx] = line
+            f.writeText(lines.takeLast(MAX_LINES).joinToString("\n") + "\n")
+        } catch (_: Exception) {
+        }
     }
 
     fun error(c: Context, where: String, t: Throwable? = null, msg: String? = null, node: String = "service") {
@@ -43,9 +64,18 @@ object Diag {
             t != null -> "${t.javaClass.name}: ${t.message}"
             else -> msg.orEmpty()
         }
-        val line = "${hms(System.currentTimeMillis())} $where: $what"
-        prefs(c).edit().putString("$node.error", line).commit()
-        log(c, "[${tag(c, node)}] ERROR $where: $what")
+        val sig = "$where: $what"
+        val p = prefs(c)
+        val now = System.currentTimeMillis()
+        val text = "[${tag(c, node)}] ERROR $sig"
+        if (p.getString("$node.errSig", null) == sig) {
+            val n = p.getInt("$node.errCount", 1) + 1
+            p.edit().putInt("$node.errCount", n).putString("$node.error", "${hms(now)} $sig (same error \u00d7$n)").commit()
+            collapseLast(c, text, n)
+        } else {
+            p.edit().putString("$node.errSig", sig).putInt("$node.errCount", 1).putString("$node.error", "${hms(now)} $sig").commit()
+            log(c, text)
+        }
     }
 
     /** Main-frame load state of a node's WebView (session, load, size, errors). */

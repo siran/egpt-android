@@ -126,7 +126,10 @@ fun UpdateDialog(vm: AppViewModel) {
     AlertDialog(
         onDismissRequest = { vm.dismissUpdate() },
         title = { Text("Update available") },
-        text = { Text("Version ${info.versionName} (${humanSize(info.size)}). You have ${vm.installedName}.") },
+        text = {
+            val from by vm.updateFrom.collectAsState()
+            Text("Version ${info.versionName} (${humanSize(info.size)}) from $from. You have ${vm.installedName}.")
+        },
         confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text("Download and install") } },
         dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Later") } }
     )

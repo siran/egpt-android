@@ -21,6 +21,7 @@ import app.egpt.android.ui.cleanBeingText
 
 const val CH_CONNECTION = "connection"
 const val CH_MESSAGES = "messages"
+const val CH_OUTBOX = "outbox"
 const val CH_WORK_RUNNING = "work_running"
 const val CH_WORK_DONE = "work_done"
 const val EXTRA_CHAT = "egpt_chat_id"
@@ -46,6 +47,7 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, "Sent notes", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannelGroup(NotificationChannelGroup("work", "Background work"))
         nm.createNotificationChannel(
             NotificationChannel(CH_WORK_RUNNING, "Background work: running", NotificationManager.IMPORTANCE_LOW).apply {
@@ -221,6 +223,20 @@ object Notifier {
         } catch (t: Throwable) {
             "Failed: ${t.javaClass.simpleName}: ${t.message}"
         }
+    }
+
+    /** Quiet confirmation that an outbox note reached its chat. */
+    fun outboxSent(ctx: Context, noteId: String, label: String, title: String) {
+        val open = PendingIntent.getActivity(
+            ctx, noteId.hashCode(), Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, CH_OUTBOX)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Sent to $label")
+            .setContentText(title)
+            .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(15000)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true).build()
+        post(ctx, ("outbox:" + noteId).hashCode(), n)
     }
 
     fun cancelRunningWork(ctx: Context, chat: ChatRef) {

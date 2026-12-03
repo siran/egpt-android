@@ -115,7 +115,7 @@ class WindowActivity : ComponentActivity() {
                             )
                         }
                         HorizontalDivider()
-                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { WebContent(vm, holder) }
+                        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) { WebContent(vm, holder, allowSwitch = false) }
                     }
                 }
             }

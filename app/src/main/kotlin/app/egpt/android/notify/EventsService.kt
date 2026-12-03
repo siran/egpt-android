@@ -173,17 +173,21 @@ class EventsService : Service() {
         val id = node.id
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
+        var quiet = false
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
-                Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
+                if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
                 val es = api.openEvents(prefs.cursor(id), object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
+                        quiet = false
+                        Diag.clearErrorStreak(this@EventsService, id)
                         if (prefs.cursor(id).isBlank()) {
                             response.header("X-Egpt-Cursor")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.setCursor(id, it) }
                         }
                         Diag.setState(this@EventsService, "connected", node = id)
+                        scope.launch { try { app.egpt.android.data.OutboxSender.flush(this@EventsService, node) } catch (_: Exception) {} }
                         Diag.log(this@EventsService, "[${node.nodeName}] stream open, HTTP ${response.code}")
                         updateStatus("Listening for messages")
                     }
@@ -197,7 +201,7 @@ class EventsService : Service() {
                     }
 
                     override fun onClosed(eventSource: EventSource) {
-                        Diag.log(this@EventsService, "[${node.nodeName}] stream closed by node")
+                        if (!quiet) Diag.log(this@EventsService, "[${node.nodeName}] stream closed by node")
                         closed.complete(0)
                     }
 
@@ -206,13 +210,13 @@ class EventsService : Service() {
                         val canceled = t is java.io.IOException && t.message == "Canceled"
                         val normalClose = response != null && response.isSuccessful
                         if (normalClose) {
-                            Diag.log(this@EventsService, "[${node.nodeName}] stream closed (reconnecting)")
+                            if (!quiet) Diag.log(this@EventsService, "[${node.nodeName}] stream closed (reconnecting)")
                         } else if (!canceled) {
                             val body = try { response?.body?.string()?.take(200).orEmpty() } catch (_: Exception) { "" }
                             if (code > 0) Diag.error(this@EventsService, "stream", null, "HTTP $code $body", id)
                             else Diag.error(this@EventsService, "stream", t, node = id)
                         } else {
-                            Diag.log(this@EventsService, "[${node.nodeName}] stream canceled (network change or stop)")
+                            if (!quiet) Diag.log(this@EventsService, "[${node.nodeName}] stream canceled (network change or stop)")
                         }
                         closed.complete(code)
                     }
@@ -228,6 +232,7 @@ class EventsService : Service() {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 Diag.error(this, "stream loop", t, node = id)
             }
+            quiet = true
             Diag.setState(this, "reconnecting", System.currentTimeMillis() + backoff, id)
             withTimeoutOrNull(backoff) { kicks.first() }
             backoff = (backoff * 2).coerceAtMost(60000L)

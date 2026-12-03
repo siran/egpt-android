@@ -27,6 +27,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Column
@@ -134,7 +135,7 @@ sealed interface WebState {
     data object Loading : WebState
     data object Ready : WebState
     data object Revoked : WebState
-    data class Failed(val message: String) : WebState
+    data class Failed(val message: String, val network: Boolean = true) : WebState
 }
 
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
@@ -196,7 +197,7 @@ class WebHolder(
                 web?.evaluateJavascript("window.dispatchEvent(new Event('egpt-session'))", null)
             } catch (e: Exception) {
                 if (e is ApiException && e.code == 401) state.value = WebState.Revoked
-                else if (retryLoadAfterRenew && !pageLoaded) state.value = failState(describeError(e))
+                else if (retryLoadAfterRenew && !pageLoaded) state.value = failState(describeError(e), isNetwork(e))
                 else vm.error.value = describeError(e)
             } finally {
                 retryLoadAfterRenew = false
@@ -274,10 +275,12 @@ class WebHolder(
         return w
     }
 
-    private fun failState(message: String): WebState {
+    private fun failState(message: String, network: Boolean = true): WebState {
         note("failed: $message")
-        return WebState.Failed(message)
+        return WebState.Failed(message, network)
     }
+
+    private fun isNetwork(e: Throwable) = e is java.io.IOException && e !is ApiException
 
     fun noteSize(width: Int, height: Int) = note("view size ${width}x$height")
 
@@ -339,11 +342,11 @@ class WebHolder(
                 if (resp.statusCode == 401) {
                     if (pageLoaded) renew()
                     else if (!retried) { retried = true; retryLoadAfterRenew = true; renew() }
-                    else state.value = failState("The node rejected the session (401) twice. Try unpairing and pairing again.")
+                    else state.value = failState("The node rejected the session (401) twice. Try unpairing and pairing again.", false)
                 } else if (pageLoaded) {
                     vm.error.value = "HTTP ${resp.statusCode} from ${request.url}"
                 } else {
-                    state.value = failState("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
+                    state.value = failState("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}", false)
                 }
             }
 
@@ -356,7 +359,7 @@ class WebHolder(
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 failed = true
-                state.value = failState("TLS error: ${error.primaryError} for ${error.url}")
+                state.value = failState("TLS error: ${error.primaryError} for ${error.url}", false)
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
@@ -398,39 +401,60 @@ class WebHolder(
 fun WebTab(vm: AppViewModel) {
     val pairing by vm.pairing.collectAsState()
     val nodes by vm.nodes.collectAsState()
+    val reach by vm.reach.collectAsState()
+    val draft by vm.offlineDraft.collectAsState()
+    val offlineActive by vm.offlineActive.collectAsState()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.probeNodes()
+            kotlinx.coroutines.delay(20000)
+        }
+    }
+    val allDown = nodes.isEmpty() || nodes.all { reach[it.id]?.up == false }
+    LaunchedEffect(allDown, draft.isBlank()) {
+        if (allDown) vm.offlineActive.value = true else if (draft.isBlank()) vm.offlineActive.value = false
+    }
     val p = pairing
-    if (p == null) {
-        Header("Chats")
-        Text("Pair a node on the Node tab to chat with its beings.", modifier = Modifier.padding(16.dp))
+    val holder = p?.let { vm.webHolder(it) }
+    val holderState = holder?.state?.collectAsState()?.value
+    val up = p?.let { reach[it.id]?.up }
+    // A node that came back gets its page again by itself, but never while the user is typing offline.
+    LaunchedEffect(up, holderState) {
+        if (up == true && holderState is WebState.Failed && holderState.network && draft.isBlank()) holder?.retry()
+    }
+
+    if (p == null || allDown || (offlineActive && draft.isNotBlank())) {
+        OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
     var menu by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            TextButton(onClick = { if (nodes.size > 1) menu = true }) {
-                Text(p.nodeName.ifBlank { "node" })
-                if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
-            }
-            DropdownMenu(menu, { menu = false }) {
-                nodes.forEach { n ->
-                    DropdownMenuItem(
-                        text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
-                        onClick = { menu = false; vm.selectNode(n.id) }
-                    )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                TextButton(onClick = { if (nodes.size > 1) menu = true }) {
+                    Text(p.nodeName.ifBlank { "node" })
+                    if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    nodes.forEach { n ->
+                        DropdownMenuItem(
+                            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
+                            onClick = { menu = false; vm.selectNode(n.id) }
+                        )
+                    }
                 }
             }
         }
-    }
-    // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
-    Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-        androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
-    }
+        // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
+        Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+            androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
+        }
     }
 }
 
 @Composable
-fun WebContent(vm: AppViewModel, holder: WebHolder) {
+fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true) {
     val state by holder.state.collectAsState()
     val canBack by holder.canBack.collectAsState()
     LaunchedEffect(holder) { holder.begin() }
@@ -449,12 +473,24 @@ fun WebContent(vm: AppViewModel, holder: WebHolder) {
             )
             Button(onClick = { vm.unpair(holder.nodeId) }) { Text("Unpair and pair again") }
         }
-        is WebState.Failed -> Column(
-            Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally
-        ) {
-            Text("Node unreachable", style = MaterialTheme.typography.titleLarge)
-            Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
-            Button(onClick = { holder.retry() }) { Text("Retry") }
+        is WebState.Failed -> {
+            val nodes by vm.nodes.collectAsState()
+            val reach by vm.reach.collectAsState()
+            val name = vm.node(holder.nodeId)?.nodeName.orEmpty().ifBlank { "node" }
+            LaunchedEffect(s) { vm.probeNodes() }
+            val next = if (allowSwitch) nodes.firstOrNull { it.id != holder.nodeId && reach[it.id]?.up == true } else null
+            Column(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                val onColor = MaterialTheme.colorScheme.onErrorContainer
+                Text(if (s.network) "$name is not reachable" else "$name: ${s.message}", color = onColor, style = MaterialTheme.typography.titleSmall)
+                if (s.network) Text(s.message, color = onColor, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { vm.probeNodes(); holder.retry() }) { Text("Retry") }
+                    next?.let { n -> TextButton(onClick = { vm.selectNode(n.id) }) { Text("Open ${n.nodeName.ifBlank { "next node" }}") } }
+                }
+            }
         }
         WebState.Ready -> {
             BackHandler(enabled = canBack) { holder.goBack() }

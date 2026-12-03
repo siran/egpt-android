@@ -92,8 +92,18 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
     if (notes.isEmpty()) Text("No notes yet.", modifier = pad)
     LazyColumn(Modifier.fillMaxSize()) {
         items(notes, key = { it.id }) { n ->
+            val o = n.outbox
             Column(Modifier.fillMaxWidth().clickable { open(n.id) }.padding(16.dp)) {
-                Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(
+                    (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 1
+                )
+                if (o != null) {
+                    Text(
+                        "outbox: to ${o.label} on ${o.nodeName}" + if (o.sent) " (sent ${fmtTime(o.sentAt)})" else "",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Text(fmtTime(n.updatedAt), style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider()
@@ -148,6 +158,13 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
     val nodes by vm.nodes.collectAsState()
     val current by vm.pairing.collectAsState()
     val busy by vm.busy.collectAsState()
+    val reach by vm.reach.collectAsState()
+    LaunchedEffect(nodes) {
+        while (true) {
+            vm.probeNodes()
+            delay(30000)
+        }
+    }
     var adding by remember { mutableStateOf(false) }
     var unpairId by remember { mutableStateOf<String?>(null) }
     Header("Nodes")
@@ -161,6 +178,16 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
                     }
                     if (n.role.isNotBlank()) Text("Role: ${n.role}")
                     Text(n.url, style = MaterialTheme.typography.bodySmall)
+                    val r = reach[n.id]
+                    val seen = if ((r?.lastSeen ?: 0L) > 0) "last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(r!!.lastSeen)) else "never seen"
+                    Text(
+                        when (r?.up) {
+                            true -> "\u25CF reachable \u00b7 $seen"
+                            false -> "\u25CB not reachable \u00b7 $seen"
+                            null -> "\u25CB checking \u00b7 $seen"
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("Notifications", modifier = Modifier.weight(1f).padding(end = 12.dp))
                         Switch(checked = n.notify, onCheckedChange = { vm.setNodeNotify(n.id, it) })

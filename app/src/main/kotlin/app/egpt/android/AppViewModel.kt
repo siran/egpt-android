@@ -16,6 +16,9 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.ApkVerify
+import app.egpt.android.data.ChatCache
+import app.egpt.android.data.Outbox
+import app.egpt.android.data.OutboxSender
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.PairingStore
@@ -54,7 +57,7 @@ import java.io.IOException
 import java.util.UUID
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
-    val notes = NotesStore(File(app.filesDir, "notes.json"))
+    val notes = NotesStore.get(app)
     private val pairingStore = PairingStore(app)
 
     private val _nodes = MutableStateFlow(pairingStore.all())
@@ -64,6 +67,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _pairing = MutableStateFlow(pairingStore.home())
     /** The node currently selected in the Chats tab (home by default). */
     val pairing: StateFlow<Pairing?> = _pairing
+
+    init { seed() }
 
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -79,6 +84,35 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val recipients = MutableStateFlow<List<Recipient>>(emptyList())
 
     private var chatJob: Job? = null
+
+    private val reachPrefs by lazy { getApplication<Application>().getSharedPreferences("reach", android.content.Context.MODE_PRIVATE) }
+
+    /** up is null until the first probe; lastSeen is persisted. */
+    val reach = MutableStateFlow(emptyMap<String, Reach>())
+
+    private fun seed() {
+        reach.value = _nodes.value.associate { it.id to Reach(reach.value[it.id]?.up, reachPrefs.getLong("seen.${it.id}", 0)) }
+    }
+
+    /** Quick /app/status probe of every node in parallel; 401 counts as reachable. */
+    fun probeNodes() {
+        viewModelScope.launch {
+            _nodes.value.forEach { n ->
+                launch {
+                    val up = NodeApi(n.url, null).probe()
+                    val now = System.currentTimeMillis()
+                    if (up) {
+                        reachPrefs.edit().putLong("seen.${n.id}", now).apply()
+                        launch {
+                            try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
+                            try { OutboxSender.flush(ctx, n) } catch (_: Exception) {}
+                        }
+                    }
+                    reach.value = reach.value + (n.id to Reach(up, if (up) now else reachPrefs.getLong("seen.${n.id}", 0)))
+                }
+            }
+        }
+    }
 
     private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
     private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
@@ -96,6 +130,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _nodes.value = list
         val wanted = select ?: _pairing.value?.id
         _pairing.value = list.firstOrNull { it.id == wanted } ?: list.firstOrNull { it.home } ?: list.firstOrNull()
+        seed()
     }
 
     fun selectNode(id: String) {
@@ -120,6 +155,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    /** What is typed in the offline composer, kept here so a node coming back never discards it. */
+    val offlineDraft = MutableStateFlow("")
+    val offlineActive = MutableStateFlow(false)
+
+    fun queueOutbox(text: String, node: Pairing, chat: ChatInfo) {
+        val label = chat.title.ifBlank { chat.being }
+        notes.saveOutbox(text.trim(), Outbox(node.id, node.nodeName, chat.id, label, UUID.randomUUID().toString()))
+        offlineDraft.value = ""
+        info.value = "Saved to Notes. It is sent to $label when ${node.nodeName.ifBlank { "the node" }} answers."
+        probeNodes()
+    }
+
+    fun leaveOffline() { offlineActive.value = false }
 
     fun clearMessages() { error.value = null; info.value = null }
 
@@ -438,22 +487,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Updates come from the home node only. */
+    /** The node the offered update came from; the download uses the same one. */
+    private var updateNodeId: String? = null
+    val updateFrom = MutableStateFlow("")
+
+    /** Asks the home node first; if it does not answer, the other operator nodes. Install-time checks stay the same. */
     fun checkUpdate() = run {
         val home = homeNode() ?: return@run
-        val u = NodeApi(home.url, home.token).update()
-        when {
-            u == null -> info.value = "${home.nodeName.ifBlank { "The home node" }} offers no update"
-            u.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
-            else -> update.value = u
+        val candidates = listOf(home) + _nodes.value.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
+        var lastError: Exception? = null
+        for (n in candidates) {
+            try {
+                val u = NodeApi(n.url, n.token).update()
+                when {
+                    u == null -> info.value = "${n.nodeName.ifBlank { "The node" }} offers no update"
+                    u.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
+                    else -> { updateNodeId = n.id; updateFrom.value = n.nodeName; update.value = u }
+                }
+                return@run
+            } catch (e: Exception) {
+                lastError = e
+                Log.w("egpt", "update check failed on ${n.nodeName}", e)
+            }
         }
+        throw lastError ?: IOException("No node to ask")
     }
 
     fun installUpdate(u: UpdateInfo) = run {
-        val home = homeNode() ?: return@run
+        val source = node(updateNodeId) ?: homeNode() ?: return@run
         update.value = null
         val dest = File(ctx.cacheDir, "updates/egpt-android-${u.versionCode}.apk")
-        fetch(NodeApi(home.url, home.token), u.fileId, dest, "Downloading ${u.versionName}")
+        fetch(NodeApi(source.url, source.token), u.fileId, dest, "Downloading ${u.versionName}")
         val problem = withContext(Dispatchers.IO) { ApkVerify.check(ctx, dest) }
         if (problem != null) {
             dest.delete()
@@ -497,3 +561,5 @@ data class Shared(val text: String?, val uris: List<Uri>)
 
 const val EXTRA_WINDOW = "egpt_window"
 const val EXTRA_WINDOW_NODE = "egpt_window_node"
+
+data class Reach(val up: Boolean?, val lastSeen: Long)
