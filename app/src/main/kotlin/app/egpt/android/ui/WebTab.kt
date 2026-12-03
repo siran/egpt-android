@@ -9,6 +9,9 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
 import android.view.ViewGroup
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.widget.FrameLayout
+import androidx.compose.ui.layout.onSizeChanged
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.SslErrorHandler
@@ -29,6 +32,9 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
@@ -190,7 +196,7 @@ class WebHolder(
                 web?.evaluateJavascript("window.dispatchEvent(new Event('egpt-session'))", null)
             } catch (e: Exception) {
                 if (e is ApiException && e.code == 401) state.value = WebState.Revoked
-                else if (retryLoadAfterRenew && !pageLoaded) state.value = WebState.Failed(describeError(e))
+                else if (retryLoadAfterRenew && !pageLoaded) state.value = failState(describeError(e))
                 else vm.error.value = describeError(e)
             } finally {
                 retryLoadAfterRenew = false
@@ -203,7 +209,9 @@ class WebHolder(
         state.value = WebState.Loading
         scope.launch {
             try {
+                note("session exchange")
                 fetchSession()
+                note("loading $startUrl")
                 webView().loadUrl(startUrl + pendingHash.orEmpty())
                 pendingHash = null
                 state.value = WebState.Ready
@@ -255,14 +263,26 @@ class WebHolder(
     }
 
     /** Called when the view enters/leaves composition. */
+    private fun note(text: String) = Diag.setWeb(appContext, text, nodeId)
+
+    /** Gives the retained WebView to a new container, taking it from any old parent first. */
     fun attach(activity: Context): WebView {
         contextWrapper.baseContext = activity
-        return webView().also { (it.parent as? ViewGroup)?.removeView(it) }
+        val w = webView()
+        (w.parent as? ViewGroup)?.removeView(w)
+        note("attached to view")
+        return w
     }
+
+    private fun failState(message: String): WebState {
+        note("failed: $message")
+        return WebState.Failed(message)
+    }
+
+    fun noteSize(width: Int, height: Int) = note("view size ${width}x$height")
 
     fun detach() {
         contextWrapper.baseContext = appContext
-        web?.let { (it.parent as? ViewGroup)?.removeView(it) }
     }
 
     fun destroy() {
@@ -296,6 +316,7 @@ class WebHolder(
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                note("page started $url")
                 failed = false
                 bridge.pageUrl = url
             }
@@ -306,6 +327,7 @@ class WebHolder(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
+                note("page finished $url (view ${view.width}x${view.height})")
                 bridge.pageUrl = url
                 _canBack.value = view.canGoBack()
                 if (!failed) { retried = false; pageLoaded = true }
@@ -317,24 +339,24 @@ class WebHolder(
                 if (resp.statusCode == 401) {
                     if (pageLoaded) renew()
                     else if (!retried) { retried = true; retryLoadAfterRenew = true; renew() }
-                    else state.value = WebState.Failed("The node rejected the session (401) twice. Try unpairing and pairing again.")
+                    else state.value = failState("The node rejected the session (401) twice. Try unpairing and pairing again.")
                 } else if (pageLoaded) {
                     vm.error.value = "HTTP ${resp.statusCode} from ${request.url}"
                 } else {
-                    state.value = WebState.Failed("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
+                    state.value = failState("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}")
                 }
             }
 
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 failed = true
-                state.value = WebState.Failed("${error.description} (code ${error.errorCode}) for ${request.url}")
+                state.value = failState("${error.description} (code ${error.errorCode}) for ${request.url}")
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 failed = true
-                state.value = WebState.Failed("TLS error: ${error.primaryError} for ${error.url}")
+                state.value = failState("TLS error: ${error.primaryError} for ${error.url}")
             }
         }
         wv.webChromeClient = object : WebChromeClient() {
@@ -387,7 +409,8 @@ fun WebTab(vm: AppViewModel) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Box {
             TextButton(onClick = { if (nodes.size > 1) menu = true }) {
-                Text(p.nodeName.ifBlank { "node" } + if (nodes.size > 1) " \u25BE" else "")
+                Text(p.nodeName.ifBlank { "node" })
+                if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
             }
             DropdownMenu(menu, { menu = false }) {
                 nodes.forEach { n ->
@@ -437,9 +460,13 @@ fun WebContent(vm: AppViewModel, holder: WebHolder) {
             BackHandler(enabled = canBack) { holder.goBack() }
             val activity = LocalContext.current
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { holder.attach(activity) },
-                onRelease = { holder.detach() }
+                modifier = Modifier.fillMaxSize().onSizeChanged { holder.noteSize(it.width, it.height) },
+                factory = { ctx ->
+                    FrameLayout(ctx).also {
+                        it.addView(holder.attach(activity), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    }
+                },
+                onRelease = { (it as FrameLayout).removeAllViews(); holder.detach() }
             )
         }
     }

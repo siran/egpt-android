@@ -48,6 +48,12 @@ object Diag {
         log(c, "[${tag(c, node)}] ERROR $where: $what")
     }
 
+    /** Main-frame load state of a node's WebView (session, load, size, errors). */
+    fun setWeb(c: Context, text: String, node: String) {
+        prefs(c).edit().putString("$node.web", "${hms(System.currentTimeMillis())} $text").apply()
+        log(c, "[${tag(c, node)}] web: $text")
+    }
+
     fun event(c: Context, cursor: String, node: String = "service") {
         val p = prefs(c)
         p.edit().putLong("$node.lastEventAt", System.currentTimeMillis()).putString("$node.lastCursor", cursor)
@@ -83,6 +89,7 @@ object Diag {
         return buildString {
             appendLine("Service: $st")
             appendLine("Last error: " + (p.getString("$node.error", null) ?: "none"))
+            p.getString("$node.web", null)?.let { appendLine("Web: $it") }
             appendLine(
                 "Last event: " + if (ev > 0) "${hms(ev)}, cursor ${p.getString("$node.lastCursor", "")}" else "none yet"
             )

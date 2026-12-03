@@ -57,7 +57,7 @@ fun NotificationSettings(vm: AppViewModel) {
     val nodes by vm.nodes.collectAsState()
     fun statusText(): String = buildString {
         append(Diag.summary(ctx, EventsService.running))
-        nodes.filter { it.notify }.forEach {
+        nodes.forEach {
             append("\n\n[").append(it.nodeName.ifBlank { it.url }).append("]\n")
             append(Diag.summary(ctx, EventsService.running, it.id))
         }
