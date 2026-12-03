@@ -106,7 +106,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (up) {
                         if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
                         if (!n.guest && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
-                        if (false && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
                         reachPrefs.edit().putLong("seen.${n.id}", now).apply()
                         launch {
                             try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
