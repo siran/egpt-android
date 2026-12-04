@@ -307,6 +307,19 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return stable to candidate
     }
 
+    // ---- phone limb ----
+
+    suspend fun postPhoneNotifications(items: JSONArray) {
+        call(req("/app/phone/notifications").post(items.toString().toRequestBody(JSON)))
+    }
+
+    suspend fun postPhoneResult(id: String, ok: Boolean, data: JSONObject?, error: String?) {
+        val b = JSONObject().put("id", id).put("ok", ok)
+        if (ok && data != null) b.put("data", data)
+        if (!ok) b.put("error", error ?: "failed")
+        call(post("/app/phone/results", b))
+    }
+
     // ---- notes ----
 
     private fun remoteNote(o: JSONObject) = app.egpt.android.data.RemoteNote(
@@ -334,10 +347,11 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
-    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false): EventSource {
+    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false): EventSource {
         val q = listOfNotNull(
             if (since.isNotBlank()) "since=${enc(since)}" else null,
-            if (notes) "notes=1" else null
+            if (notes) "notes=1" else null,
+            if (phone) "phone=1" else null
         ).joinToString("&")
         val rb = req("/app/events" + if (q.isNotEmpty()) "?$q" else "")
             .header("Accept", "text/event-stream")

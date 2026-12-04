@@ -5,6 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.egpt.android.data.CrashLog
 import app.egpt.android.ui.CrashScreen
+import app.egpt.android.ui.PhoneScreen
 import app.egpt.android.ui.SafeApp
 import kotlinx.coroutines.delay
 import android.app.Activity
@@ -210,10 +211,11 @@ private fun Root(vm: AppViewModel) {
             when {
                 d == "chat" -> ChatScreen(vm) { vm.closeChat(); detail = null }
                 d == "status" -> StatusScreen(vm) { detail = null }
+                d == "phone" -> PhoneScreen(vm) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
                 tab == Tab.Chats -> WebTab(vm)
-                else -> NodeScreen(vm) { detail = "status" }
+                else -> NodeScreen(vm, { detail = "status" }, { detail = "phone" })
             }
         }
     }

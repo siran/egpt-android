@@ -20,6 +20,8 @@ import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Outbox
 import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
+import app.egpt.android.phone.PhoneNode
+import app.egpt.android.phone.PhoneUpload
 import kotlinx.coroutines.delay
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
@@ -110,6 +112,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         launch {
                             try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
                             try { OutboxSender.flush(ctx, n) } catch (_: Exception) {}
+                            if (PhoneNode.isTarget(ctx, n)) try { PhoneUpload.flush(ctx) } catch (_: Exception) {}
                         }
                     }
                     reach.value = reach.value + (n.id to Reach(up, if (up) now else reachPrefs.getLong("seen.${n.id}", 0)))

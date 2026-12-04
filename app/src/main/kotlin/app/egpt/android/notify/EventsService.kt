@@ -14,6 +14,9 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import app.egpt.android.data.Pairing
 import app.egpt.android.data.NotesSync
+import app.egpt.android.phone.PhoneNode
+import app.egpt.android.phone.PhoneRequests
+import app.egpt.android.phone.PhoneUpload
 import app.egpt.android.data.PairingStore
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.describeError
@@ -175,12 +178,13 @@ class EventsService : Service() {
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         var quiet = false
+        var usePhone = PhoneNode.isTarget(this, node)
         var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
                 if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor(id), notes = useNotes, listener = object : EventSourceListener() {
+                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, listener = object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
                         quiet = false
@@ -190,6 +194,7 @@ class EventsService : Service() {
                         }
                         Diag.setState(this@EventsService, "connected", node = id)
                         scope.launch { try { app.egpt.android.data.OutboxSender.flush(this@EventsService, node) } catch (_: Exception) {} }
+                        if (PhoneNode.isTarget(this@EventsService, node)) scope.launch { try { PhoneUpload.flush(this@EventsService) } catch (_: Exception) {} }
                         Diag.log(this@EventsService, "[${node.nodeName}] stream open, HTTP ${response.code}")
                         updateStatus("Listening for messages")
                     }
@@ -225,9 +230,10 @@ class EventsService : Service() {
                 })
                 currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
-                if (useNotes && code in 400..499 && code != 401 && code != 404) {
+                if ((useNotes || usePhone) && code in 400..499 && code != 401 && code != 404) {
                     useNotes = false
-                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without it")
+                    usePhone = false
+                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1 and ?phone=1")
                     continue
                 }
                 if (code == 401) {
@@ -255,7 +261,10 @@ class EventsService : Service() {
             Diag.event(this, cursor, node.id)
             val c = o.optJSONObject("chat")
             val m = o.optJSONObject("message")
-            if (o.has("notes_changed")) {
+            if (o.has("phone_request")) {
+                val pr = o.optJSONObject("phone_request")
+                if (pr != null && PhoneNode.isTarget(this, node)) scope.launch { PhoneRequests.handle(this@EventsService, node, pr) }
+            } else if (o.has("notes_changed")) {
                 if (!node.guest && (node.home || node.role.equals("operator", ignoreCase = true))) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
             } else if (c == null || m == null) {
                 Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")

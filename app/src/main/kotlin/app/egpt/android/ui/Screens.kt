@@ -158,7 +158,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
 }
 
 @Composable
-fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
+fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit = {}) {
     val nodes by vm.nodes.collectAsState()
     val current by vm.pairing.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -218,6 +218,10 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit) {
             }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
             NotificationSettings(vm)
+            if (nodes.any { !it.guest }) {
+                Text("Phone", style = MaterialTheme.typography.titleSmall)
+                OutlinedButton(onClick = openPhone) { Text("Phone: mirror, battery, location") }
+            }
         }
     }
     val target = nodes.firstOrNull { it.id == unpairId }
