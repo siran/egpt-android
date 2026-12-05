@@ -22,6 +22,7 @@ import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
 import app.egpt.android.phone.PhoneNode
 import app.egpt.android.phone.PhoneUpload
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
@@ -32,6 +33,7 @@ import app.egpt.android.net.FileInfo
 import app.egpt.android.net.Message
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
+import app.egpt.android.net.PeerRow
 import app.egpt.android.net.UpdateInfo
 import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
@@ -629,7 +631,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val ops = operatorNodes()
         if (ops.size < 2) { meshReport.value = listOf("Pair at least two operator nodes first."); return@run }
         val lists = kotlinx.coroutines.coroutineScope {
-            ops.map { n -> kotlinx.coroutines.async { n.id to runCatching { NodeApi(n.url, n.token).peers() } } }
+            ops.map { n -> async { n.id to runCatching { NodeApi(n.url, n.token).peers() } } }
                 .map { it.await() }.toMap()
         }
         val report = mutableListOf<String>()
