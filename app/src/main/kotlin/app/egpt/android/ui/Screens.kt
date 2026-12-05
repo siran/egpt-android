@@ -217,6 +217,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit =
                 OutlinedButton(onClick = { vm.tryCandidate() }) { Text("Try new version ${c.versionName} (candidate)") }
             }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
+            LinkedNodes(vm)
             NotificationSettings(vm)
             if (nodes.any { !it.guest }) {
                 Text("Phone", style = MaterialTheme.typography.titleSmall)

@@ -47,6 +47,8 @@ data class NodeStatus(
 data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
     val conversation: String? = null, val kind: String = "", val person: String = ""
 )
+data class PeerRow(val name: String, val url: String, val status: String, val lastSync: String, val lastError: String)
+data class Invite(val code: String, val url: String, val node: String)
 data class Contact(val kind: String, val id: String, val name: String, val emoji: String, val node: String)
 
 val ChatInfo.isDm: Boolean get() = kind.equals("dm", true) || person.isNotBlank()
@@ -305,6 +307,33 @@ class NodeApi(baseUrl: String, private val token: String?) {
             }
         }
         return stable to candidate
+    }
+
+    // ---- peer links between nodes (operator only) ----
+
+    suspend fun peers(): List<PeerRow> {
+        val text = call(req("/app/peers")).trim()
+        val a = if (text.startsWith("[")) JSONArray(text) else JSONObject(text).optJSONArray("peers") ?: JSONArray()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            PeerRow(str(o, "name"), str(o, "url"), str(o, "status"), str(o, "last_sync"), str(o, "last_error"))
+        }
+    }
+
+    suspend fun peersInvite(name: String? = null): Invite {
+        val b = JSONObject()
+        if (!name.isNullOrBlank()) b.put("name", name)
+        val o = JSONObject(call(post("/app/peers/invite", b)))
+        return Invite(str(o, "code"), str(o, "url"), str(o, "node"))
+    }
+
+    /** Ask this node to dial another node with the code that node issued. */
+    suspend fun peersLink(url: String, code: String) {
+        call(post("/app/peers", JSONObject().put("url", url).put("code", code)))
+    }
+
+    suspend fun peersDelete(name: String) {
+        call(req("/app/peers/${enc(name)}").delete())
     }
 
     // ---- phone limb ----

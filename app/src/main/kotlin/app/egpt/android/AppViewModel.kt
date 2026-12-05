@@ -584,6 +584,103 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return notes.save(null, text)
     }
 
+    // ---- linking the operator nodes to each other ----
+
+    data class PeersState(val peers: List<PeerRow>, val error: String? = null)
+
+    val peers = MutableStateFlow<Map<String, PeersState>>(emptyMap())
+    val meshReport = MutableStateFlow<List<String>>(emptyList())
+
+    private fun operatorNodes() = _nodes.value.filter { !it.guest }
+    private fun nodeLabel(n: Pairing) = n.nodeName.ifBlank { n.url }
+
+    private fun sameNode(url: String, name: String, n: Pairing): Boolean = try {
+        originOf(url) == originOf(n.url) || (n.nodeName.isNotBlank() && name.equals(n.nodeName, ignoreCase = true))
+    } catch (_: Exception) {
+        name.equals(n.nodeName, ignoreCase = true)
+    }
+
+    fun refreshPeers() {
+        viewModelScope.launch {
+            operatorNodes().forEach { n ->
+                launch {
+                    val st = try {
+                        PeersState(NodeApi(n.url, n.token).peers())
+                    } catch (e: Exception) {
+                        PeersState(emptyList(), if (e is app.egpt.android.net.ApiException && e.code == 404) "this node has no peer links yet" else describeError(e))
+                    }
+                    peers.value = peers.value + (n.id to st)
+                }
+            }
+        }
+    }
+
+    /** `inviter` issues a code; `linker` dials the inviter with it. Returns null on success, else the reason. */
+    private suspend fun tryLink(inviter: Pairing, linker: Pairing): String? = try {
+        val inv = NodeApi(inviter.url, inviter.token).peersInvite()
+        NodeApi(linker.url, linker.token).peersLink(inv.url.ifBlank { inviter.url }, inv.code)
+        null
+    } catch (e: Exception) {
+        describeError(e)
+    }
+
+    /** A full mesh over the paired operator nodes. A pair is tried in one direction, then the other. */
+    fun linkAll() = run {
+        val ops = operatorNodes()
+        if (ops.size < 2) { meshReport.value = listOf("Pair at least two operator nodes first."); return@run }
+        val lists = kotlinx.coroutines.coroutineScope {
+            ops.map { n -> kotlinx.coroutines.async { n.id to runCatching { NodeApi(n.url, n.token).peers() } } }
+                .map { it.await() }.toMap()
+        }
+        val report = mutableListOf<String>()
+        for (i in ops.indices) for (j in i + 1 until ops.size) {
+            val a = ops[i]
+            val b = ops[j]
+            val pair = "${nodeLabel(a)} \u2194 ${nodeLabel(b)}"
+            val la = lists[a.id]?.getOrNull()
+            val lb = lists[b.id]?.getOrNull()
+            when {
+                la == null -> { report += "$pair: failed, ${nodeLabel(a)} did not answer: ${describeError(lists[a.id]?.exceptionOrNull() ?: IOException("no answer"))}"; continue }
+                lb == null -> { report += "$pair: failed, ${nodeLabel(b)} did not answer: ${describeError(lists[b.id]?.exceptionOrNull() ?: IOException("no answer"))}"; continue }
+                la.any { sameNode(it.url, it.name, b) } || lb.any { sameNode(it.url, it.name, a) } -> { report += "$pair: already linked"; continue }
+            }
+            val first = tryLink(inviter = b, linker = a)
+            if (first == null) { report += "$pair: linked (${nodeLabel(a)} dialled ${nodeLabel(b)})"; continue }
+            val second = tryLink(inviter = a, linker = b)
+            report += if (second == null) "$pair: linked (${nodeLabel(b)} dialled ${nodeLabel(a)})"
+            else "$pair: failed. ${nodeLabel(a)} to ${nodeLabel(b)}: $first. ${nodeLabel(b)} to ${nodeLabel(a)}: $second"
+        }
+        meshReport.value = report
+        refreshPeers()
+    }
+
+    /** Remove the link on both sides; each side is reported on its own. */
+    fun unlinkPeer(nodeId: String, peer: PeerRow) = run {
+        val a = node(nodeId) ?: return@run
+        val b = operatorNodes().firstOrNull { it.id != a.id && sameNode(peer.url, peer.name, it) }
+        val report = mutableListOf<String>()
+        report += try {
+            NodeApi(a.url, a.token).peersDelete(peer.name)
+            "${nodeLabel(a)}: unlinked ${peer.name}"
+        } catch (e: Exception) {
+            "${nodeLabel(a)}: could not unlink: ${describeError(e)}"
+        }
+        if (b == null) {
+            report += "${peer.name} is not one of your paired nodes; its side was not touched"
+        } else {
+            report += try {
+                val api = NodeApi(b.url, b.token)
+                val mine = api.peers().firstOrNull { sameNode(it.url, it.name, a) }
+                if (mine == null) "${nodeLabel(b)}: no link to ${nodeLabel(a)} left"
+                else { api.peersDelete(mine.name); "${nodeLabel(b)}: unlinked ${mine.name}" }
+            } catch (e: Exception) {
+                "${nodeLabel(b)}: could not unlink: ${describeError(e)}"
+            }
+        }
+        meshReport.value = report
+        refreshPeers()
+    }
+
     private var syncJob: Job? = null
 
     /** Debounced sync of the notes with the home node. */
