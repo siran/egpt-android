@@ -178,7 +178,7 @@ class EventsService : Service() {
         val api = NodeApi(node.url, node.token)
         var backoff = 1000L
         var quiet = false
-        var usePhone = PhoneNode.isTarget(this, node)
+        var usePhone = PhoneNode.isOperator(node)
         var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
@@ -263,7 +263,7 @@ class EventsService : Service() {
             val m = o.optJSONObject("message")
             if (o.has("phone_request")) {
                 val pr = o.optJSONObject("phone_request")
-                if (pr != null && PhoneNode.isTarget(this, node)) scope.launch { PhoneRequests.handle(this@EventsService, node, pr) }
+                if (pr != null && PhoneNode.isOperator(node)) scope.launch { PhoneRequests.handle(this@EventsService, node, pr) }
             } else if (o.has("notes_changed")) {
                 if (!node.guest && (node.home || node.role.equals("operator", ignoreCase = true))) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
             } else if (c == null || m == null) {

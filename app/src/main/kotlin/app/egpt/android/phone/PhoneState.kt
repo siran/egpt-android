@@ -61,6 +61,9 @@ object PhoneNode {
             .sortedByDescending { it.home }.firstOrNull()
 
     fun isTarget(c: Context, node: Pairing) = target(c)?.id == node.id
+
+    /** Any of the operator's own nodes may ask the phone for a capability; guest nodes never. */
+    fun isOperator(node: Pairing) = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
 }
 
 data class PhoneEntry(val ts: Long, val cap: String, val ok: Boolean, val node: String, val detail: String, val count: Int = 1)
