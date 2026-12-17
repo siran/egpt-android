@@ -163,3 +163,9 @@ fun UpdateDialog(vm: AppViewModel) {
         dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Later") } }
     )
 }
+
+private fun humanSize(n: Long): String = when {
+    n >= 1048576 -> "%.1f MB".format(n / 1048576.0)
+    n >= 1024 -> "%.0f KB".format(n / 1024.0)
+    else -> "$n B"
+}
