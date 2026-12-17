@@ -8,12 +8,16 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import androidx.compose.ui.layout.onSizeChanged
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -74,6 +78,15 @@ private fun portOf(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("
 fun originOf(url: String): String {
     val u = URI(url.trim())
     return "${u.scheme}://${u.host}" + if (u.port != -1) ":${u.port}" else ""
+}
+
+/** Same scheme, host and port (default ports equal). */
+fun sameOrigin(a: String, b: String): Boolean = try {
+    val x = URI(a)
+    val y = URI(b)
+    x.scheme.equals(y.scheme, true) && x.host.equals(y.host, true) && portOf(x) == portOf(y)
+} catch (e: Exception) {
+    false
 }
 
 fun webStartUrl(nodeUrl: String) = nodeUrl.trim().trimEnd('/') + "/app/ui/"
@@ -161,6 +174,7 @@ class WebHolder(
     private var renewal: Job? = null
     private var retryLoadAfterRenew = false
     private var chooserCb: ValueCallback<Array<Uri>>? = null
+    private var micRequest: PermissionRequest? = null
 
     val state = MutableStateFlow<WebState>(WebState.Loading)
     val title = MutableStateFlow("")
@@ -240,6 +254,29 @@ class WebHolder(
             Diag.log(appContext, "file chooser: error ${t.javaClass.simpleName}: ${t.message}")
             try { cb.onReceiveValue(null) } catch (_: Throwable) {}
         }
+    }
+
+    /** Answer the pending microphone request once the Android prompt returns. */
+    fun deliverMicResult(granted: Boolean) {
+        val r = micRequest ?: return
+        micRequest = null
+        if (granted) r.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else r.deny()
+    }
+
+    /** Microphone only, only for this node's own origin; anything else is denied. */
+    private fun onMicRequest(r: PermissionRequest) {
+        val micOnly = r.resources.size == 1 && r.resources[0] == PermissionRequest.RESOURCE_AUDIO_CAPTURE
+        if (!micOnly || !sameOrigin(r.origin.toString(), origin)) { r.deny(); return }
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            r.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            return
+        }
+        val launch = vm.micLauncher
+        if (launch == null) { r.deny(); return }
+        micRequest?.deny()
+        micRequest = r
+        vm.micOwner = this
+        try { launch(Manifest.permission.RECORD_AUDIO) } catch (e: Exception) { micRequest = null; r.deny() }
     }
 
     private fun chooserIntent(params: WebChromeClient.FileChooserParams): Intent {
@@ -365,6 +402,12 @@ class WebHolder(
         wv.webChromeClient = object : WebChromeClient() {
             override fun onReceivedTitle(view: WebView, t: String?) {
                 title.value = t.orEmpty()
+            }
+
+            override fun onPermissionRequest(request: PermissionRequest) = onMicRequest(request)
+
+            override fun onPermissionRequestCanceled(request: PermissionRequest) {
+                if (micRequest === request) micRequest = null
             }
 
             override fun onShowFileChooser(

@@ -47,6 +47,8 @@ class WindowActivity : ComponentActivity() {
         vm.chooserResult(r.resultCode, r.data)
     }
 
+    private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vm.micResult(it) }
+
     private var fallbackTitle = ""
 
     /** Task label (recents / split-screen switcher) and activity title: "egpt . <page title>". */
@@ -66,6 +68,7 @@ class WindowActivity : ComponentActivity() {
 
     override fun onDestroy() {
         vm.chooserLauncher = null
+        vm.micLauncher = null
         super.onDestroy()
     }
 
@@ -77,6 +80,7 @@ class WindowActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         vm.chooserLauncher = { chooser.launch(it) }
+        vm.micLauncher = { mic.launch(it) }
         val url = intent.dataString
         val nodeId = intent.getStringExtra(EXTRA_WINDOW_NODE)
         val node = vm.node(nodeId)

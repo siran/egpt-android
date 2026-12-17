@@ -3,14 +3,17 @@
 Android app for managing [eGPT](https://github.com/siran/egpt) nodes, with a built-in notes app.
 With no node paired it is a plain offline notes app.
 
-## v0.1
+## What it is
 
-- Local notes: create, edit, delete, list. Stored in app-private storage, no network needed.
-- Pair one node: enter the node URL and the 8-digit code returned by `/pair` in an operator chat.
-  The token is stored encrypted with a non-exportable Android Keystore key.
-- Node status, chats with the node's beings (live updates over SSE), and "send note to being".
-- A small `Target` interface (`target/Target.kt`) is where other destinations (web SI, on-device SI,
-  peer node) will plug in. Only the eGPT node target exists today.
+A native shell around your node's web UI (`/app/ui/`), plus the parts that need Android:
+
+- Notes: local, offline-first, synced with the home node (see Notes below). With no node paired it is a plain notes app.
+- Pairing: enter the node URL and the 8-digit code returned by `/pair` in an operator chat. The token is stored
+  encrypted with a non-exportable Android Keystore key.
+- Share target: shared text, links and files can go to a being; text and links can also become a note. Links are cleaned of tracking
+  parameters and redirect wrappers, and every shared link is logged in the Links tab (a daily note, `links-YYYY-MM-DD`).
+- Microphone for the web UI, granted only to the paired node's own origin.
+- A small `Target` interface (`target/Target.kt`) is where other destinations can plug in. Only the eGPT node target exists today.
 
 Notifications are optional (Node tab). They use a persistent connection from the app to your own node
 (a foreground service holding the node's `/app/events` stream), so nothing goes through Google Play
