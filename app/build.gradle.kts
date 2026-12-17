@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 1
-        versionName = System.getenv("APP_VERSION") ?: "0.10.1"
+        versionName = System.getenv("APP_VERSION") ?: "0.11.0"
     }
 
     val ksPath = System.getenv("KEYSTORE_PATH")
@@ -55,4 +55,5 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-sse:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

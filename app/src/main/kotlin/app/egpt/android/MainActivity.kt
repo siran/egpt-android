@@ -32,6 +32,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -50,18 +52,19 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.egpt.android.ui.ChatScreen
+import app.egpt.android.ui.LinksScreen
 import app.egpt.android.ui.WebTab
 import app.egpt.android.ui.NodeScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
 import app.egpt.android.ui.StatusScreen
 
-private enum class Tab(val label: String) { Notes("Notes"), Chats("Chats"), Node("Node") }
+private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
 
-/** Detail screens on top of the tabs: "note:<id or empty>", "status", "chat". */
+/** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone". */
 class MainActivity : ComponentActivity() {
     private var vmRef: AppViewModel? = null
+    private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vmRef?.micResult(it) }
     private val queued = mutableListOf<(AppViewModel) -> Unit>()
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         vmRef?.chooserResult(r.resultCode, r.data)
@@ -76,12 +79,14 @@ class MainActivity : ComponentActivity() {
     fun attach(vm: AppViewModel) {
         vmRef = vm
         vm.chooserLauncher = { chooser.launch(it) }
+        vm.micLauncher = { mic.launch(it) }
         queued.toList().forEach { it(vm) }
         queued.clear()
     }
 
     fun detach(vm: AppViewModel) {
         vm.chooserLauncher = null
+        vm.micLauncher = null
         vmRef = null
     }
 
@@ -109,6 +114,13 @@ class MainActivity : ComponentActivity() {
         if (!CrashLog.safeMode(this)) handleIntent(intent)
     }
 
+    /** The app that sent the share, when Android says so. */
+    private fun sourceApp(intent: Intent): String? {
+        val ref = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_REFERRER, Uri::class.java) ?: referrer
+        val pkg = ref?.takeIf { it.scheme == "android-app" }?.host?.takeIf { it != packageName } ?: return null
+        return try { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString() } catch (_: Exception) { pkg }
+    }
+
     private fun handleIntent(intent: Intent) {
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
@@ -117,7 +129,10 @@ class MainActivity : ComponentActivity() {
             else -> emptyList()
         }
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-        if (uris.isNotEmpty() || !text.isNullOrBlank()) withVm { it.share(Shared(text, uris)) }
+        if (uris.isNotEmpty() || !text.isNullOrBlank()) {
+            val source = sourceApp(intent)
+            withVm { it.receiveShare(Shared(text, uris, source)) }
+        }
         val chat = intent.getStringExtra(EXTRA_CHAT)
         val node = intent.getStringExtra(EXTRA_NODE)
         if (chat != null && node != null) withVm { it.openChatFromNotification(node, chat) }
@@ -155,8 +170,8 @@ private fun Root(vm: AppViewModel) {
     val snack = remember { SnackbarHostState() }
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
-    val chat by vm.openChat.collectAsState()
     val lastError by vm.lastError.collectAsState()
+    val transfer by vm.transfer.collectAsState()
 
     LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
@@ -183,10 +198,7 @@ private fun Root(vm: AppViewModel) {
             } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
         }
     }
-    LaunchedEffect(chat) { if (chat != null) detail = "chat" else if (detail == "chat") detail = null }
-
     BackHandler(enabled = detail != null) {
-        if (detail == "chat") vm.closeChat()
         detail = null
     }
 
@@ -208,12 +220,17 @@ private fun Root(vm: AppViewModel) {
             if (tab != Tab.Node || d != null) lastError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
             }
+            transfer?.let { t ->
+                Text(t.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
+                if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
+                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
             when {
-                d == "chat" -> ChatScreen(vm) { vm.closeChat(); detail = null }
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
+                tab == Tab.Links -> LinksScreen(vm)
                 tab == Tab.Chats -> WebTab(vm)
                 else -> NodeScreen(vm, { detail = "status" }, { detail = "phone" })
             }

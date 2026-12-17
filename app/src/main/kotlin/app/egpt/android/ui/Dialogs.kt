@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.data.Pairing
+import app.egpt.android.links.LinkCleaner
 import app.egpt.android.target.Recipient
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
@@ -106,7 +107,7 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
     )
 }
 
-/** Offered when another app shares text or files into eGPT. */
+/** Offered when another app shares text, links or files into eGPT. Links are already clean here. */
 @Composable
 fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val shared by vm.shared.collectAsState()
@@ -114,23 +115,31 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     var picking by remember { mutableStateOf(false) }
     val s = shared ?: return
     val text = s.text.orEmpty()
+    val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
     if (picking) {
         BeingPickerDialog(vm, { picking = false; vm.share(null) }) { r -> picking = false; vm.sendShared(r, s) }
         return
     }
     AlertDialog(
         onDismissRequest = { vm.share(null) },
-        title = { Text(if (s.uris.isEmpty()) "Shared text" else "Shared ${s.uris.size} file(s)") },
+        title = { Text(if (s.uris.isNotEmpty()) "Shared ${s.uris.size} file(s)" else if (isLink) "Clean link" else "Shared text") },
         text = {
             Column {
-                if (s.uris.isEmpty() && text.isNotBlank()) {
-                    TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text("New note") }
+                if (isLink) {
+                    Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 8)
+                    s.source?.let { Text("from $it", style = MaterialTheme.typography.labelSmall) }
+                    Text("Logged in Links.", style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text("Copy") }
+                    TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text("Share again") }
                 }
                 if (pairing.isEmpty()) Text("Pair a node on the Node tab to send this to a being.")
                 else TextButton(onClick = { picking = true }) { Text("Send to being") }
+                if (s.uris.isEmpty() && text.isNotBlank()) {
+                    TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text(if (isLink) "Save" else "New note") }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.share(null) }) { Text("Cancel") } }
+        confirmButton = { TextButton(onClick = { vm.share(null) }) { Text("Close") } }
     )
 }
 

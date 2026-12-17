@@ -12,12 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -42,30 +39,12 @@ import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.net.parsePairReply
 import kotlinx.coroutines.delay
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.style.TextAlign
-import app.egpt.android.net.Message
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.LinearProgressIndicator
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -217,7 +196,6 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit =
                 OutlinedButton(onClick = { vm.tryCandidate() }) { Text("Try new version ${c.versionName} (candidate)") }
             }
             Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
-            LinkedNodes(vm)
             NotificationSettings(vm)
             if (nodes.any { !it.guest }) {
                 Text("Phone", style = MaterialTheme.typography.titleSmall)
@@ -301,144 +279,4 @@ private fun fmtUptime(s: Long): String = when {
     s >= 86400 -> "${s / 86400}d ${s % 86400 / 3600}h"
     s >= 3600 -> "${s / 3600}h ${s % 3600 / 60}m"
     else -> "${s / 60}m"
-}
-
-private sealed interface ChatItem {
-    data class Day(val label: String, val key: String) : ChatItem
-    data class Msg(val m: Message) : ChatItem
-}
-
-private fun chatItems(messages: List<Message>): List<ChatItem> {
-    val dayFmt = DateFormat.getDateInstance(DateFormat.MEDIUM)
-    val today = dayFmt.format(Date())
-    var last = ""
-    val out = mutableListOf<ChatItem>()
-    messages.forEach { m ->
-        if (m.ts > 0) {
-            val d = dayFmt.format(Date(m.ts))
-            if (d != last) { out += ChatItem.Day(if (d == today) "Today" else d, d); last = d }
-        }
-        out += ChatItem.Msg(m)
-    }
-    return out
-}
-
-private fun itemKey(i: ChatItem): String = when (i) {
-    is ChatItem.Day -> "d${i.key}"
-    is ChatItem.Msg -> i.m.id.ifBlank { "s${i.m.seq}" }
-}
-
-private fun hhmm(ms: Long): String = if (ms <= 0) "" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
-
-@Composable
-fun ChatScreen(vm: AppViewModel, back: () -> Unit) {
-    val chat by vm.openChat.collectAsState()
-    val messages by vm.messages.collectAsState()
-    val status by vm.status.collectAsState()
-    val busy by vm.busy.collectAsState()
-    var draft by remember { mutableStateOf("") }
-    val list = rememberLazyListState()
-    val being = chat?.being.orEmpty()
-    val emoji = chat?.emoji?.ifBlank { null }
-        ?: status?.beings?.firstOrNull { it.handle.equals(being, true) }?.emoji.orEmpty()
-    val transfer by vm.transfer.collectAsState()
-    var attachMenu by remember { mutableStateOf(false) }
-    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) { vm.attach(uri, draft.trim()); draft = "" }
-    }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { vm.attach(uri, draft.trim()); draft = "" }
-    }
-    val items = remember(messages) { chatItems(messages) }
-    var stick by remember { mutableStateOf(true) }
-    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
-
-    LaunchedEffect(Unit) { if (status == null) vm.refreshStatus() }
-    LaunchedEffect(Unit) {
-        snapshotFlow { list.isScrollInProgress }.collect { if (!it) stick = !list.canScrollForward }
-    }
-    LaunchedEffect(items.size, imeBottom > 0) {
-        if (stick && items.isNotEmpty()) list.scrollToItem(items.size - 1)
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        Header("$emoji ${chat?.title?.ifBlank { being } ?: being}".trim(), onBack = back)
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(), state = list,
-            contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(items, key = { itemKey(it) }) { item ->
-                when (item) {
-                    is ChatItem.Day -> Text(
-                        item.label, style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center
-                    )
-                    is ChatItem.Msg -> Bubble(vm, item.m, being, emoji)
-                }
-            }
-        }
-        transfer?.let { t ->
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text(t.label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-        }
-        HorizontalDivider()
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                TextButton(onClick = { attachMenu = true }, enabled = transfer == null) { Text("Attach") }
-                DropdownMenu(attachMenu, { attachMenu = false }) {
-                    DropdownMenuItem(text = { Text("Photo") }, onClick = {
-                        attachMenu = false
-                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                    })
-                    DropdownMenuItem(text = { Text("File") }, onClick = {
-                        attachMenu = false
-                        filePicker.launch(arrayOf("*/*"))
-                    })
-                }
-            }
-            OutlinedTextField(draft, { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Message") }, maxLines = 4)
-            TextButton(
-                onClick = { vm.sendMessage(draft); draft = ""; stick = true },
-                enabled = draft.isNotBlank() && !busy
-            ) { Text("Send") }
-        }
-    }
-}
-
-@Composable
-private fun Bubble(vm: AppViewModel, m: Message, being: String, emoji: String) {
-    val fromBeing = m.from.equals(being, ignoreCase = true)
-    val text = if (fromBeing) cleanBeingText(m.text, being) else m.text
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth(),
-        horizontalArrangement = if (fromBeing) Arrangement.Start else Arrangement.End,
-        verticalAlignment = Alignment.Bottom
-    ) {
-        if (fromBeing) {
-            Surface(shape = CircleShape, color = colors.surfaceVariant, modifier = Modifier.size(28.dp)) {
-                Box(contentAlignment = Alignment.Center) { Text(emoji.ifBlank { "•" }) }
-            }
-            Spacer(Modifier.width(6.dp))
-        }
-        Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = if (fromBeing) colors.surfaceVariant else colors.primaryContainer,
-            contentColor = if (fromBeing) colors.onSurfaceVariant else colors.onPrimaryContainer,
-            modifier = Modifier.widthIn(max = 320.dp)
-        ) {
-            Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                m.file?.let { Attachment(vm, it) }
-                if (text.isNotBlank()) Markdown(text, Modifier.padding(top = if (m.file != null) 6.dp else 0.dp))
-                Text(
-                    hhmm(m.ts) + if (m.edited) " (edited)" else "",
-                    style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.align(Alignment.End)
-                )
-            }
-        }
-    }
 }

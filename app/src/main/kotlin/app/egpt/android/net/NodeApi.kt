@@ -1,19 +1,11 @@
 package app.egpt.android.net
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import okhttp3.Response
 import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
@@ -27,7 +19,6 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
@@ -47,8 +38,6 @@ data class NodeStatus(
 data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
     val conversation: String? = null, val kind: String = "", val person: String = ""
 )
-data class PeerRow(val name: String, val url: String, val status: String, val lastSync: String, val lastError: String)
-data class Invite(val code: String, val url: String, val node: String)
 data class Contact(val kind: String, val id: String, val name: String, val emoji: String, val node: String)
 
 val ChatInfo.isDm: Boolean get() = kind.equals("dm", true) || person.isNotBlank()
@@ -67,7 +56,6 @@ data class UpdateInfo(
     val channel: String = "stable"
 )
 data class PutResult(val note: app.egpt.android.data.RemoteNote, val conflict: Boolean)
-data class MessagePage(val seq: Long, val messages: List<Message>)
 data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "", val you: String = "")
 
 private val JSON = "application/json; charset=utf-8".toMediaType()
@@ -91,7 +79,6 @@ class NodeApi(baseUrl: String, private val token: String?) {
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
-    private val sseHttp = http.newBuilder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
     private fun req(path: String) = Request.Builder().url(base + path).apply {
         token?.let { header("Authorization", "Bearer $it") }
@@ -203,12 +190,6 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return chat(JSONObject(call(post("/app/chats", b))))
     }
 
-    suspend fun messages(chatId: String, since: Long): MessagePage {
-        val o = JSONObject(call(req("/app/chats/${enc(chatId)}/messages?since=$since")))
-        val a = o.optJSONArray("messages") ?: JSONArray()
-        return MessagePage(o.optLong("seq"), (0 until a.length()).map { parseMessage(a.getJSONObject(it)) })
-    }
-
     suspend fun send(chatId: String, text: String, clientId: String, note: Boolean = false): Message {
         val b = JSONObject().put("text", text).put("id", clientId)
         if (note) b.put("note", true)
@@ -309,33 +290,6 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return stable to candidate
     }
 
-    // ---- peer links between nodes (operator only) ----
-
-    suspend fun peers(): List<PeerRow> {
-        val text = call(req("/app/peers")).trim()
-        val a = if (text.startsWith("[")) JSONArray(text) else JSONObject(text).optJSONArray("peers") ?: JSONArray()
-        return (0 until a.length()).map {
-            val o = a.getJSONObject(it)
-            PeerRow(str(o, "name"), str(o, "url"), str(o, "status"), str(o, "last_sync"), str(o, "last_error"))
-        }
-    }
-
-    suspend fun peersInvite(name: String? = null): Invite {
-        val b = JSONObject()
-        if (!name.isNullOrBlank()) b.put("name", name)
-        val o = JSONObject(call(post("/app/peers/invite", b)))
-        return Invite(str(o, "code"), str(o, "url"), str(o, "node"))
-    }
-
-    /** Ask this node to dial another node with the code that node issued. */
-    suspend fun peersLink(url: String, code: String) {
-        call(post("/app/peers", JSONObject().put("url", url).put("code", code)))
-    }
-
-    suspend fun peersDelete(name: String) {
-        call(req("/app/peers/${enc(name)}").delete())
-    }
-
     // ---- phone limb ----
 
     suspend fun postPhoneNotifications(items: JSONArray) {
@@ -387,36 +341,5 @@ class NodeApi(baseUrl: String, private val token: String?) {
         if (since.isNotBlank()) rb.header("Last-Event-ID", since)
         val client = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()
         return EventSources.createFactory(client).newEventSource(rb.build(), listener)
-    }
-
-    /** Live messages via SSE; reconnects from the last seen seq until collection stops. */
-    fun events(chatId: String, since: () -> Long): Flow<Message> = callbackFlow {
-        val factory = EventSources.createFactory(sseHttp)
-        val loop = launch(Dispatchers.IO) {
-            var backoff = 1000L
-            while (isActive) {
-                val request = req("/app/chats/${enc(chatId)}/events?since=${since()}")
-                    .header("Accept", "text/event-stream").build()
-                var source: EventSource? = null
-                suspendCancellableCoroutine { cont ->
-                    val listener = object : EventSourceListener() {
-                        override fun onOpen(eventSource: EventSource, response: Response) { backoff = 1000L }
-                        override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
-                            try { trySend(parseMessage(JSONObject(data))) } catch (_: Exception) {}
-                        }
-                        override fun onClosed(eventSource: EventSource) { if (cont.isActive) cont.resume(Unit) }
-                        override fun onFailure(eventSource: EventSource, t: Throwable?, response: Response?) {
-                            if (response?.code == 401) close(ApiException(401, "unauthorized"))
-                            if (cont.isActive) cont.resume(Unit)
-                        }
-                    }
-                    source = factory.newEventSource(request, listener)
-                    cont.invokeOnCancellation { source?.cancel() }
-                }
-                delay(backoff)
-                backoff = (backoff * 2).coerceAtMost(15000L)
-            }
-        }
-        awaitClose { loop.cancel() }
     }
 }

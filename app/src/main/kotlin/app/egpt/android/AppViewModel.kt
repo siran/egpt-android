@@ -2,8 +2,6 @@ package app.egpt.android
 
 import android.app.Application
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
@@ -16,13 +14,18 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.ApkVerify
+import app.egpt.android.links.LinkCleaner
+import app.egpt.android.links.LinksLog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import java.time.LocalDateTime
 import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Outbox
 import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
 import app.egpt.android.phone.PhoneNode
 import app.egpt.android.phone.PhoneUpload
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import app.egpt.android.data.NotesStore
 import app.egpt.android.data.Pairing
@@ -30,10 +33,8 @@ import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
 import app.egpt.android.net.Conversation
 import app.egpt.android.net.FileInfo
-import app.egpt.android.net.Message
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
-import app.egpt.android.net.PeerRow
 import app.egpt.android.net.UpdateInfo
 import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
@@ -83,11 +84,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     val status = MutableStateFlow<NodeStatus?>(null)
     val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
-    val openChat = MutableStateFlow<ChatInfo?>(null)
-    val messages = MutableStateFlow<List<Message>>(emptyList())
     val recipients = MutableStateFlow<List<Recipient>>(emptyList())
-
-    private var chatJob: Job? = null
 
     private val reachPrefs by lazy { getApplication<Application>().getSharedPreferences("reach", android.content.Context.MODE_PRIVATE) }
 
@@ -144,7 +141,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectNode(id: String) {
         if (_pairing.value?.id == id) return
-        closeChat()
         status.value = null
         chats.value = emptyList()
         _pairing.value = _nodes.value.firstOrNull { it.id == id } ?: return
@@ -259,6 +255,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     @Volatile var chooserLauncher: ((Intent) -> Unit)? = null
     @Volatile var chooserOwner: WebHolder? = null
 
+    /** Same for the microphone permission prompt the web UI triggers. */
+    @Volatile var micLauncher: ((String) -> Unit)? = null
+    @Volatile var micOwner: WebHolder? = null
+
+    fun micResult(granted: Boolean) { micOwner?.deliverMicResult(granted) }
+
     fun chooserResult(resultCode: Int, data: Intent?) {
         (chooserOwner ?: window)?.deliverChooserResult(resultCode, data)
     }
@@ -292,7 +294,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unpair(id: String) {
         val p = node(id) ?: return
-        closeChat()
         holders.remove(id)?.destroy()
         try {
             val cm = CookieManager.getInstance()
@@ -327,56 +328,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         chats.value = api.chats().sortedByDescending { it.lastTs }
     }
 
-    fun startChat(being: String, conversation: String? = null) = run {
-        val api = api() ?: return@run
-        enter(api, api.openChat(being, conversation))
-    }
-
     val conversations = MutableStateFlow<List<Conversation>>(emptyList())
 
     fun loadConversations(nodeId: String?, being: String) = run {
         conversations.value = emptyList()
         val api = apiFor(nodeId) ?: return@run
         conversations.value = api.conversations(being)
-    }
-
-    fun enterChat(chat: ChatInfo) = run {
-        val api = api() ?: return@run
-        enter(api, chat)
-    }
-
-    private suspend fun enter(api: NodeApi, chat: ChatInfo) {
-        chatJob?.cancel()
-        messages.value = emptyList()
-        openChat.value = chat
-        val page = api.messages(chat.id, 0)
-        merge(page.messages)
-        chatJob = viewModelScope.launch {
-            api.events(chat.id) { messages.value.maxOfOrNull { it.seq } ?: 0L }
-                .catch { describeError(it).let { m -> error.value = m; lastError.value = m } }
-                .collect { merge(listOf(it)) }
-        }
-    }
-
-    private fun merge(incoming: List<Message>) {
-        val byId = LinkedHashMap<String, Message>()
-        (messages.value + incoming).forEach { byId[it.id.ifBlank { "seq-${it.seq}" }] = it }
-        messages.value = byId.values.sortedBy { it.seq }
-    }
-
-    fun closeChat() {
-        chatJob?.cancel()
-        chatJob = null
-        openChat.value = null
-        messages.value = emptyList()
-    }
-
-    fun sendMessage(text: String) {
-        val chat = openChat.value ?: return
-        run {
-            val api = api() ?: return@run
-            merge(listOf(api.send(chat.id, text, UUID.randomUUID().toString())))
-        }
     }
 
     fun loadRecipients(nodeId: String?) = run {
@@ -442,20 +399,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val report = progress("Uploading $name")
         transfer.value = Transfer("Uploading $name", 0f)
         try {
-            val m = api.upload(
+            api.upload(
                 chatId, name, mime, size, caption, UUID.randomUUID().toString(),
                 { cr.openInputStream(uri) ?: throw IOException("Cannot read $name") }
             ) { report(it, size) }
-            if (openChat.value?.id == chatId) merge(listOf(m))
         } finally {
             transfer.value = null
         }
-    }
-
-    fun attach(uri: Uri, caption: String) = run {
-        val api = api() ?: return@run
-        val chat = openChat.value ?: return@run
-        uploadUri(api, chat.id, uri, caption)
     }
 
     private suspend fun fetch(api: NodeApi, fileId: String, dest: File, label: String) {
@@ -495,22 +445,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         intents.tryEmit(
             Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         )
-    }
-
-    suspend fun thumbnail(f: FileInfo): Bitmap? = withContext(Dispatchers.IO) {
-        try {
-            val api = api() ?: return@withContext null
-            if (f.size > 20L * 1048576) return@withContext null
-            val file = File(ctx.cacheDir, "thumbs/${safe(_pairing.value?.id.orEmpty())}-${safe(f.id)}")
-            if (!file.exists()) api.download(f.id, file) { _, _ -> }
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(file.path, bounds)
-            var sample = 1
-            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 800) sample *= 2
-            BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
-        } catch (e: Exception) {
-            null
-        }
     }
 
     /** The node the offered update came from; the download uses the same one. */
@@ -567,6 +501,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun share(s: Shared?) { shared.value = s }
 
+    /** A share from another app: links in it are cleaned and logged, and the sheet shows the clean text. */
+    fun receiveShare(s: Shared) {
+        val text = s.text
+        if (text == null || LinkCleaner.urls(text).isEmpty()) { shared.value = s; return }
+        val cleaned = LinkCleaner.cleanText(text)
+        recordLinks(LinkCleaner.urls(cleaned), s.source)
+        shared.value = s.copy(text = cleaned)
+    }
+
+    /** Appends to today's "Links YYYY-MM-DD" note; the notes sync carries it to the nodes. */
+    private fun recordLinks(urls: List<String>, source: String?) {
+        val now = LocalDateTime.now()
+        val id = LinksLog.noteId(now.toLocalDate())
+        var body = notes.get(id)?.text
+        urls.forEach { body = LinksLog.append(body, now.toLocalDate(), now.toLocalTime(), it, source) }
+        body?.let { notes.save(id, it) }
+    }
+
+    fun copyText(text: String) {
+        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", text))
+        info.value = "Copied"
+    }
+
+    /** Android's chooser with the text; eGPT itself is left out of it. */
+    fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        val chooser = Intent.createChooser(send, null)
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(ctx, MainActivity::class.java)))
+        intents.tryEmit(chooser)
+    }
+
+    fun openUrl(url: String) { intents.tryEmit(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+
     /** Send shared text or files to a being on the chosen node, then show that chat in the Chats tab. */
     fun sendShared(to: Recipient, s: Shared) = run {
         shared.value = null
@@ -584,103 +551,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun newNoteFromShare(text: String): String {
         shared.value = null
         return notes.save(null, text)
-    }
-
-    // ---- linking the operator nodes to each other ----
-
-    data class PeersState(val peers: List<PeerRow>, val error: String? = null)
-
-    val peers = MutableStateFlow<Map<String, PeersState>>(emptyMap())
-    val meshReport = MutableStateFlow<List<String>>(emptyList())
-
-    private fun operatorNodes() = _nodes.value.filter { !it.guest }
-    private fun nodeLabel(n: Pairing) = n.nodeName.ifBlank { n.url }
-
-    private fun sameNode(url: String, name: String, n: Pairing): Boolean = try {
-        originOf(url) == originOf(n.url) || (n.nodeName.isNotBlank() && name.equals(n.nodeName, ignoreCase = true))
-    } catch (_: Exception) {
-        name.equals(n.nodeName, ignoreCase = true)
-    }
-
-    fun refreshPeers() {
-        viewModelScope.launch {
-            operatorNodes().forEach { n ->
-                launch {
-                    val st = try {
-                        PeersState(NodeApi(n.url, n.token).peers())
-                    } catch (e: Exception) {
-                        PeersState(emptyList(), if (e is app.egpt.android.net.ApiException && e.code == 404) "this node has no peer links yet" else describeError(e))
-                    }
-                    peers.value = peers.value + (n.id to st)
-                }
-            }
-        }
-    }
-
-    /** `inviter` issues a code; `linker` dials the inviter with it. Returns null on success, else the reason. */
-    private suspend fun tryLink(inviter: Pairing, linker: Pairing): String? = try {
-        val inv = NodeApi(inviter.url, inviter.token).peersInvite()
-        NodeApi(linker.url, linker.token).peersLink(inv.url.ifBlank { inviter.url }, inv.code)
-        null
-    } catch (e: Exception) {
-        describeError(e)
-    }
-
-    /** A full mesh over the paired operator nodes. A pair is tried in one direction, then the other. */
-    fun linkAll() = run {
-        val ops = operatorNodes()
-        if (ops.size < 2) { meshReport.value = listOf("Pair at least two operator nodes first."); return@run }
-        val lists = kotlinx.coroutines.coroutineScope {
-            ops.map { n -> async { n.id to runCatching { NodeApi(n.url, n.token).peers() } } }
-                .map { it.await() }.toMap()
-        }
-        val report = mutableListOf<String>()
-        for (i in ops.indices) for (j in i + 1 until ops.size) {
-            val a = ops[i]
-            val b = ops[j]
-            val pair = "${nodeLabel(a)} \u2194 ${nodeLabel(b)}"
-            val la = lists[a.id]?.getOrNull()
-            val lb = lists[b.id]?.getOrNull()
-            when {
-                la == null -> { report += "$pair: failed, ${nodeLabel(a)} did not answer: ${describeError(lists[a.id]?.exceptionOrNull() ?: IOException("no answer"))}"; continue }
-                lb == null -> { report += "$pair: failed, ${nodeLabel(b)} did not answer: ${describeError(lists[b.id]?.exceptionOrNull() ?: IOException("no answer"))}"; continue }
-                la.any { sameNode(it.url, it.name, b) } || lb.any { sameNode(it.url, it.name, a) } -> { report += "$pair: already linked"; continue }
-            }
-            val first = tryLink(inviter = b, linker = a)
-            if (first == null) { report += "$pair: linked (${nodeLabel(a)} dialled ${nodeLabel(b)})"; continue }
-            val second = tryLink(inviter = a, linker = b)
-            report += if (second == null) "$pair: linked (${nodeLabel(b)} dialled ${nodeLabel(a)})"
-            else "$pair: failed. ${nodeLabel(a)} to ${nodeLabel(b)}: $first. ${nodeLabel(b)} to ${nodeLabel(a)}: $second"
-        }
-        meshReport.value = report
-        refreshPeers()
-    }
-
-    /** Remove the link on both sides; each side is reported on its own. */
-    fun unlinkPeer(nodeId: String, peer: PeerRow) = run {
-        val a = node(nodeId) ?: return@run
-        val b = operatorNodes().firstOrNull { it.id != a.id && sameNode(peer.url, peer.name, it) }
-        val report = mutableListOf<String>()
-        report += try {
-            NodeApi(a.url, a.token).peersDelete(peer.name)
-            "${nodeLabel(a)}: unlinked ${peer.name}"
-        } catch (e: Exception) {
-            "${nodeLabel(a)}: could not unlink: ${describeError(e)}"
-        }
-        if (b == null) {
-            report += "${peer.name} is not one of your paired nodes; its side was not touched"
-        } else {
-            report += try {
-                val api = NodeApi(b.url, b.token)
-                val mine = api.peers().firstOrNull { sameNode(it.url, it.name, a) }
-                if (mine == null) "${nodeLabel(b)}: no link to ${nodeLabel(a)} left"
-                else { api.peersDelete(mine.name); "${nodeLabel(b)}: unlinked ${mine.name}" }
-            } catch (e: Exception) {
-                "${nodeLabel(b)}: could not unlink: ${describeError(e)}"
-            }
-        }
-        meshReport.value = report
-        refreshPeers()
     }
 
     private var syncJob: Job? = null
@@ -706,7 +576,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 data class Transfer(val label: String, val fraction: Float)
-data class Shared(val text: String?, val uris: List<Uri>)
+data class Shared(val text: String?, val uris: List<Uri>, val source: String? = null)
 
 const val EXTRA_WINDOW = "egpt_window"
 const val EXTRA_WINDOW_NODE = "egpt_window_node"
