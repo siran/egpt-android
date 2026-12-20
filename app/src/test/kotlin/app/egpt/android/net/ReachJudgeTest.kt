@@ -30,6 +30,18 @@ class ReachJudgeTest {
         for (prev in listOf<Boolean?>(null, true, false)) assertEquals(prev, ReachJudge.verdict(prev, false, null))
     }
 
+    @Test fun failuresOutOfSightProveNothing() {
+        for (prev in listOf<Boolean?>(null, true, false)) assertEquals(prev, ReachJudge.verdict(prev, false, false, foreground = false))
+        assertEquals(true, ReachJudge.verdict(false, true, null, foreground = false))
+        assertEquals(true, ReachJudge.verdict(false, false, true, foreground = false))
+    }
+
+    @Test fun comingBackForgetsDownOnly() {
+        assertEquals(null, ReachJudge.onReturn(false))
+        assertEquals(true, ReachJudge.onReturn(true))
+        assertEquals(null, ReachJudge.onReturn(null))
+    }
+
     @Test fun retryIsSoonNotTwentySeconds() {
         assertTrue(ReachJudge.RETRY_DELAY_MS in 1000L..3000L)
     }
