@@ -21,7 +21,7 @@ object LinkDisplay {
     }
 
     /** The mark's fields: the last one is the network, the ones before it are names (a name may itself hold " · "). */
-    private fun split(rest: String): Pair<List<String>, String?> {
+    private fun fields(rest: String): Pair<List<String>, String?> {
         val parts = rest.split(SEP).map { it.trim() }.filter { it.isNotEmpty() }
         return if (parts.size >= 2) parts.dropLast(1) to parts.last() else parts to null
     }
@@ -39,7 +39,7 @@ object LinkDisplay {
         if (e.sent.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
         return e.sent.joinToString(SEP) { m ->
-            val (names, net) = split(m.rest)
+            val (names, net) = fields(m.rest)
             names.joinToString(SEP) + tail(net, when_(m.at, day, zone))
         }
     }
@@ -49,7 +49,7 @@ object LinkDisplay {
         if (e.got.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
         return e.got.joinToString(SEP) { m ->
-            val (names, net) = split(m.rest)
+            val (names, net) = fields(m.rest)
             val who = if (names.size >= 2) names[0] + " in " + names.drop(1).joinToString(SEP) else names.joinToString(SEP)
             who + tail(net, when_(m.at, day, zone))
         }
@@ -65,7 +65,7 @@ object LinkDisplay {
         if (words.isEmpty()) return true
         val hay = fold(buildString {
             append(e.title.orEmpty()).append('\n').append(e.url)
-            for (m in e.sent + e.got) { append('\n'); append(split(m.rest).first.joinToString(SEP)) }
+            for (m in e.sent + e.got) { append('\n'); append(fields(m.rest).first.joinToString(SEP)) }
         })
         return words.all { it in hay }
     }
