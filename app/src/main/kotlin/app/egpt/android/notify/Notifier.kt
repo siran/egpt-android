@@ -25,6 +25,7 @@ const val CH_OUTBOX = "outbox"
 const val CH_WORK_RUNNING = "work_running"
 const val CH_WORK_DONE = "work_done"
 const val CH_PLUGINS = "plugins"
+const val CH_VOICE = "voice"
 const val EXTRA_CHAT = "egpt_chat_id"
 const val EXTRA_NODE = "egpt_node_id"
 const val EXTRA_PLUGIN = "egpt_plugin"
@@ -51,6 +52,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, "Sent notes", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_PLUGINS, "Plugins", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_VOICE, "Voice notes", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
         nm.createNotificationChannelGroup(NotificationChannelGroup("work", "Background work"))
         nm.createNotificationChannel(
             NotificationChannel(CH_WORK_RUNNING, "Background work: running", NotificationManager.IMPORTANCE_LOW).apply {
@@ -268,6 +270,20 @@ object Notifier {
             .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(15000)
             .setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true).build()
         post(ctx, ("outbox:" + noteId).hashCode(), n)
+    }
+
+    /** A recorded voice note that could not go out yet; the outbox sends it when the node answers. */
+    fun voiceSaved(ctx: Context, id: String, nodeName: String) {
+        val open = PendingIntent.getActivity(
+            ctx, id.hashCode(), Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, CH_OUTBOX)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Voice note saved")
+            .setContentText("Saved, will send when ${nodeName.ifBlank { "the node" }} answers")
+            .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(15000)
+            .setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true).build()
+        post(ctx, ("voice-saved:" + id).hashCode(), n)
     }
 
     fun cancelRunningWork(ctx: Context, chat: ChatRef) {
