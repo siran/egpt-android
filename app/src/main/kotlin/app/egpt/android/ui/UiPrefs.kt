@@ -2,14 +2,19 @@ package app.egpt.android.ui
 
 import android.content.Context
 
-/** Settings of this phone that the UI reads: the page's counter switch and the read-aloud voices. */
+/** Settings of this phone that the UI reads: the page's counter switch, the language and the read-aloud voices. */
 object UiPrefs {
-    private fun p(c: Context) = c.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    private fun p(c: Context) = (c.applicationContext ?: c).getSharedPreferences("ui", Context.MODE_PRIVATE)
 
     /** The number on new chats: "on", "off", or "" while never set here (the page then keeps its own setting). */
     fun chatsCount(c: Context): String = p(c).getString("chatsCount", "") ?: ""
 
     fun setChatsCount(c: Context, on: Boolean) = p(c).edit().putString("chatsCount", if (on) "on" else "off").apply()
+
+    /** The app's language: "" while Automatic (the phone's), else "es" or "en". */
+    fun language(c: Context): String = p(c).getString("language", "")?.takeIf { it == "es" || it == "en" } ?: ""
+
+    fun setLanguage(c: Context, choice: String) = p(c).edit().putString("language", choice).apply()
 
     /** The read-aloud voice picked for a language ("es", "en"); null: the engine's own. */
     fun voice(c: Context, lang: String): String? = p(c).getString("voice.$lang", null)

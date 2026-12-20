@@ -19,8 +19,6 @@ object PluginLogic {
     /** True when the count went up from a known earlier value. */
     fun increased(prev: Int?, now: Int): Boolean = prev != null && now > prev
 
-    fun pendingText(title: String, n: Int): String = "$title: $n pending"
-
     /** The plugin view stays on the node's plugin pages (PLUGIN_PATH) and nowhere else of the node. */
     fun insidePlugin(url: String, base: String): Boolean = try {
         val u = java.net.URI(url); val b = java.net.URI(base)

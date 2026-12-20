@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,12 +49,12 @@ fun LinksScreen(vm: AppViewModel) {
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<String?>(null) }
     val shown = remember(links, query) { links.filter { LinkDisplay.matches(it, query) } }
-    if (links.isEmpty()) Text("No links yet. Share a link to eGPT from any app.", modifier = Modifier.padding(16.dp))
+    if (links.isEmpty()) Text(stringResource(R.string.no_links), modifier = Modifier.padding(16.dp))
     if (links.isNotEmpty()) OutlinedTextField(
         value = query, onValueChange = { query = it }, singleLine = true,
-        placeholder = { Text("Search links") },
+        placeholder = { Text(stringResource(R.string.search_links)) },
         trailingIcon = {
-            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
+            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search)) }
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
@@ -72,18 +74,19 @@ fun LinksScreen(vm: AppViewModel) {
                         )
                     }
                     IconButton(onClick = { vm.openUrl(g.url) }) {
-                        Text("\u2197", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = "Open" })
+                        val openLabel = stringResource(R.string.open)
+                        Text("\u2197", style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { contentDescription = openLabel })
                     }
                 }
                 if (unfolded) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
                     Text(g.url, style = MaterialTheme.typography.bodySmall)
-                    for (l in LinkDisplay.shareLines(g)) Text("Shared: $l", style = MaterialTheme.typography.bodySmall)
-                    for (l in LinkDisplay.sentLines(g)) Text("Sent to: $l", style = MaterialTheme.typography.bodySmall)
-                    for (l in LinkDisplay.gotLines(g)) Text("Got from: $l", style = MaterialTheme.typography.bodySmall)
+                    for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
+                    for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
+                    for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { vm.openUrl(g.url) }) { Text("Open") }
-                        TextButton(onClick = { vm.copyText(g.url) }) { Text("Copy") }
-                        TextButton(onClick = { vm.shareText(g.url) }) { Text("Share") }
+                        TextButton(onClick = { vm.openUrl(g.url) }) { Text(stringResource(R.string.open)) }
+                        TextButton(onClick = { vm.copyText(g.url) }) { Text(stringResource(R.string.copy)) }
+                        TextButton(onClick = { vm.shareText(g.url) }) { Text(stringResource(R.string.share)) }
                     }
                 }
             }

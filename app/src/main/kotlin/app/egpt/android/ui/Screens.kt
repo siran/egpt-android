@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,7 +62,7 @@ private val pad = Modifier.padding(16.dp)
 @Composable
 fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
+        if (onBack != null) IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.back)) }
         Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1)
         actions()
     }
@@ -73,10 +75,10 @@ private fun fmtTime(ms: Long): String =
 @Composable
 fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
     val notes by vm.notes.notes.collectAsState()
-    Header("Notes") { Button(onClick = { open(null) }) { Text("New") } }
+    Header(stringResource(R.string.tab_notes)) { Button(onClick = { open(null) }) { Text(stringResource(R.string.new_)) } }
     val sync by NotesSync.status.collectAsState()
-    Text(sync, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-    if (notes.isEmpty()) Text("No notes yet.", modifier = pad)
+    Text(sync.ifEmpty { stringResource(R.string.sync_never) }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+    if (notes.isEmpty()) Text(stringResource(R.string.no_notes), modifier = pad)
     LazyColumn(Modifier.fillMaxSize()) {
         items(notes, key = { it.id }) { n ->
             val o = n.outbox
@@ -85,10 +87,10 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
                     (if (n.isConflict) "\u26A0 " else "") + (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
                     style = MaterialTheme.typography.titleMedium, maxLines = 1
                 )
-                if (n.isConflict) Text("Conflict copy: both versions were kept", style = MaterialTheme.typography.bodySmall)
+                if (n.isConflict) Text(stringResource(R.string.conflict_copy), style = MaterialTheme.typography.bodySmall)
                 if (o != null) {
                     Text(
-                        "outbox: to ${o.label} on ${o.nodeName}" + if (o.sent) " (sent ${fmtTime(o.sentAt)})" else "",
+                        if (o.sent) stringResource(R.string.outbox_sent, o.label, o.nodeName, fmtTime(o.sentAt)) else stringResource(R.string.outbox_to, o.label, o.nodeName),
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -112,15 +114,15 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
     fun persist() { if (text.isNotBlank()) noteId = vm.notes.save(noteId, text) }
 
 
-    Header("Note", onBack = { persist(); close() }) {
-        TextButton(onClick = { persist() }) { Text("Save") }
-        TextButton(onClick = { confirmDelete = true }) { Text("Delete") }
+    Header(stringResource(R.string.note), onBack = { persist(); close() }) {
+        TextButton(onClick = { persist() }) { Text(stringResource(R.string.save)) }
+        TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text("Write a note") })
+        OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
         if (pairing != null) {
             Row {
-                OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text("Send to being") }
+                OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text(stringResource(R.string.send_to_being)) }
                 if (menu) BeingPickerDialog(vm, { menu = false }) { r ->
                     menu = false
                     persist()
@@ -128,16 +130,16 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
                 }
             }
         } else {
-            Text("Pair a node to send notes to its beings.", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.pair_to_send_notes), style = MaterialTheme.typography.bodySmall)
         }
     }
     if (confirmDelete) AlertDialog(
         onDismissRequest = { confirmDelete = false },
-        title = { Text("Delete this note?") },
+        title = { Text(stringResource(R.string.delete_note_q)) },
         confirmButton = {
-            TextButton(onClick = { noteId?.let { vm.notes.delete(it) }; confirmDelete = false; close() }) { Text("Delete") }
+            TextButton(onClick = { noteId?.let { vm.notes.delete(it) }; confirmDelete = false; close() }) { Text(stringResource(R.string.delete)) }
         },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
 }
 
@@ -147,14 +149,14 @@ internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?
     var menu by remember { mutableStateOf(false) }
     val seen = r?.lastSeen ?: 0L
     val marks = listOfNotNull(
-        "home".takeIf { n.home },
-        if (n.guest && n.you.isNotBlank()) "guest ${n.you}" else n.role.takeIf { it.isNotBlank() },
-        "muted".takeIf { !n.notify }
+        stringResource(R.string.mark_home).takeIf { n.home },
+        if (n.guest && n.you.isNotBlank()) stringResource(R.string.mark_guest, n.you) else n.role.takeIf { it.isNotBlank() },
+        stringResource(R.string.mark_muted).takeIf { !n.notify }
     )
     val state = when (r?.up) {
-        true -> "reachable"
-        false -> "not reachable" + if (seen > 0) ", last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(seen)) else ""
-        null -> "checking"
+        true -> stringResource(R.string.reachable)
+        false -> if (seen > 0) stringResource(R.string.not_reachable_seen, SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(seen))) else stringResource(R.string.not_reachable)
+        null -> stringResource(R.string.checking)
     }
     val colors = if (n.home) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
     Card(Modifier.fillMaxWidth(), colors = colors) {
@@ -162,7 +164,7 @@ internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        (if (r?.up == true) "\u25CF " else "\u25CB ") + n.nodeName.ifBlank { "eGPT node" },
+                        (if (r?.up == true) "\u25CF " else "\u25CB ") + n.nodeName.ifBlank { stringResource(R.string.egpt_node) },
                         style = MaterialTheme.typography.titleMedium, maxLines = 1
                     )
                     if (marks.isNotEmpty()) Text(
@@ -170,19 +172,19 @@ internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?
                     )
                 }
                 Text(
-                    NodeLine.detail(state, NodeLine.version(brief?.version ?: n.nodeVersion), brief?.let { NodeLine.health(it.health) }, n.url.substringAfter("://").trimEnd('/')),
+                    NodeLine.detail(state, NodeLine.version(brief?.version ?: n.nodeVersion), brief?.let { NodeLine.health(it.health, stringResource(R.string.health_ok), stringResource(R.string.health_not_ok)) }, n.url.substringAfter("://").trimEnd('/')),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
-            if (!n.home) TextButton(onClick = { vm.setHome(n.id) }) { Text("Make home") }
+            if (!n.home) TextButton(onClick = { vm.setHome(n.id) }) { Text(stringResource(R.string.make_home)) }
             Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Options") }
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.options)) }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(if (n.notify) "Mute notifications" else "Turn notifications on") },
+                        text = { Text(stringResource(if (n.notify) R.string.mute_notifications else R.string.notifications_on)) },
                         onClick = { menu = false; vm.setNodeNotify(n.id, !n.notify) }
                     )
-                    DropdownMenuItem(text = { Text("Unpair") }, onClick = { menu = false; onUnpair() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.unpair)) }, onClick = { menu = false; onUnpair() })
                 }
             }
         }
@@ -208,19 +210,19 @@ internal fun PairForm(vm: AppViewModel, busy: Boolean) {
         if (url.isBlank() && code.isBlank()) clipboard.getText()?.text?.let { fillFrom(it) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Pair with an eGPT node. Send /pair in an operator chat, then paste its reply here or type the host and code.")
-        OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text("Node URL or host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text("8-digit code") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        Text(stringResource(R.string.pair_intro))
+        OutlinedTextField(url, { if (!fillFrom(it)) url = it }, label = { Text(stringResource(R.string.node_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(code, { if (!fillFrom(it)) code = it.filter(Char::isDigit).take(8) }, label = { Text(stringResource(R.string.code_8)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text("Pair") }
-            OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text("Paste reply") }
+            Button(onClick = { vm.pair(url, code) }, enabled = !busy && url.isNotBlank() && code.length == 8) { Text(stringResource(R.string.pair)) }
+            OutlinedButton(onClick = { clipboard.getText()?.text?.let { fillFrom(it) } }) { Text(stringResource(R.string.paste_reply)) }
         }
         if (url.isNotBlank()) {
             val first = normalizeUrl(url)
             val second = fallbackUrl(url)
             val used = usedUrl?.takeIf { it == first || it == second }
             Text(
-                "Will use: " + (used ?: first) + if (used == null && second != null) " (or $second if it does not answer)" else "",
+                if (used == null && second != null) stringResource(R.string.will_use_or, first, second) else stringResource(R.string.will_use, used ?: first),
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -234,7 +236,7 @@ fun NodeMenuItems(vm: AppViewModel, done: () -> Unit) {
     val nodes by vm.nodes.collectAsState()
     nodes.forEach { n ->
         DropdownMenuItem(
-            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
+            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) stringResource(R.string.home_suffix) else "") },
             onClick = { done(); vm.selectNode(n.id) }
         )
     }
@@ -245,20 +247,20 @@ fun StatusScreen(vm: AppViewModel, back: () -> Unit) {
     val status by vm.status.collectAsState()
     val busy by vm.busy.collectAsState()
     LaunchedEffect(Unit) { vm.refreshStatus() }
-    Header("Node status", onBack = back) { TextButton(onClick = { vm.refreshStatus() }, enabled = !busy) { Text("Refresh") } }
+    Header(stringResource(R.string.node_status), onBack = back) { TextButton(onClick = { vm.refreshStatus() }, enabled = !busy) { Text(stringResource(R.string.refresh)) } }
     val s = status
-    if (s == null) { Text(if (busy) "Loading..." else "No status.", modifier = pad); return }
+    if (s == null) { Text(stringResource(if (busy) R.string.loading else R.string.no_status), modifier = pad); return }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Text("${s.node}  v${s.version}", style = MaterialTheme.typography.titleMedium) }
-        if (s.youName.isNotBlank()) item { Text("You: ${s.youName}" + if (s.youRole.isNotBlank()) " (${s.youRole})" else "") }
-        if (s.head.isNotBlank()) item { Text("Head: ${s.head}") }
-        if (s.head.isNotBlank()) item { Text("Uptime: ${fmtUptime(s.uptimeS)}") }
-        if (s.health.isNotEmpty()) item { Text("Health", style = MaterialTheme.typography.titleSmall) }
+        if (s.youName.isNotBlank()) item { Text(stringResource(R.string.status_you, s.youName) + if (s.youRole.isNotBlank()) " (${s.youRole})" else "") }
+        if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_head, s.head)) }
+        if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_uptime, fmtUptime(s.uptimeS))) }
+        if (s.health.isNotEmpty()) item { Text(stringResource(R.string.status_health), style = MaterialTheme.typography.titleSmall) }
         items(s.health.entries.toList()) { Text("${it.key}: ${it.value}") }
-        item { Text("Beings", style = MaterialTheme.typography.titleSmall) }
+        item { Text(stringResource(R.string.status_beings), style = MaterialTheme.typography.titleSmall) }
         items(s.beings) { Text("${it.emoji} ${it.name} (${it.handle})") }
-        if (s.head.isNotBlank()) item { Text("Background work", style = MaterialTheme.typography.titleSmall) }
-        if (s.head.isNotBlank() && s.background.isEmpty()) item { Text("None") }
+        if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_background), style = MaterialTheme.typography.titleSmall) }
+        if (s.head.isNotBlank() && s.background.isEmpty()) item { Text(stringResource(R.string.none)) }
         items(s.background) { Text("${it.being}: ${it.title} (${it.minutes.toInt()} min)") }
     }
 }

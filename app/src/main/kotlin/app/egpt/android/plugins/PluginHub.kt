@@ -1,5 +1,7 @@
 package app.egpt.android.plugins
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.content.Context
 import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
@@ -50,7 +52,7 @@ object PluginHub {
         }
         val looking = NotifyState.foreground && NotifyState.pluginViewing == name
         if (PluginLogic.increased(prev, pending) && NotifyPrefs(c).enabled && !looking) {
-            Notifier.showPlugin(c, nodeId, name, PluginLogic.pendingText(title, pending))
+            Notifier.showPlugin(c, nodeId, name, Lang.str(c, R.string.plugin_pending, title, pending))
         }
     }
 }

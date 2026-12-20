@@ -1,5 +1,7 @@
 package app.egpt.android.data
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.content.Context
 import app.egpt.android.net.ApiException
 import app.egpt.android.net.ChatInfo
@@ -71,7 +73,7 @@ object OutboxSender {
             },
             onSent = { v ->
                 VoiceStore.delete(ctx, v)
-                Notifier.outboxSent(ctx, v.clientId, v.label, "Voice note")
+                Notifier.outboxSent(ctx, v.clientId, v.label, Lang.str(ctx, R.string.voice_note))
                 Diag.log(ctx, "outbox: sent voice note to ${v.label} on ${v.nodeName}")
             },
             onRefused = { v, e -> Diag.log(ctx, "outbox: ${v.label} refused voice note: ${e.message}") },

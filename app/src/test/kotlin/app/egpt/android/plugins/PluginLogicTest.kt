@@ -25,11 +25,6 @@ class PluginLogicTest {
         assertFalse(PluginLogic.increased(null, 3))
     }
 
-    @Test fun notificationText() {
-        assertEquals("Hoy: 3 pending", PluginLogic.pendingText("Hoy", 3))
-        assertEquals("Hoy: 1 pending", PluginLogic.pendingText("Hoy", 1))
-    }
-
     @Test fun tabKeys() {
         assertEquals("plugin:crm", PluginLogic.tabKey("crm"))
         assertEquals("crm", PluginLogic.pluginOf("plugin:crm"))

@@ -1,5 +1,7 @@
 package app.egpt.android.notify
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
@@ -49,21 +51,21 @@ object Notifier {
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(CH_HEALTH, "Node health", NotificationManager.IMPORTANCE_DEFAULT))
-        nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, "Sent notes", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_PLUGINS, "Plugins", NotificationManager.IMPORTANCE_LOW))
-        nm.createNotificationChannel(NotificationChannel(CH_VOICE, "Voice notes", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
-        nm.createNotificationChannelGroup(NotificationChannelGroup("work", "Background work"))
+        nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, Lang.str(ctx, R.string.ch_connection), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, Lang.str(ctx, R.string.ch_messages), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_HEALTH, Lang.str(ctx, R.string.ch_health), NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, Lang.str(ctx, R.string.ch_outbox), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_PLUGINS, Lang.str(ctx, R.string.ch_plugins), NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_VOICE, Lang.str(ctx, R.string.voice_notes), NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+        nm.createNotificationChannelGroup(NotificationChannelGroup("work", Lang.str(ctx, R.string.status_background)))
         nm.createNotificationChannel(
-            NotificationChannel(CH_WORK_RUNNING, "Background work: running", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CH_WORK_RUNNING, Lang.str(ctx, R.string.ch_work_running), NotificationManager.IMPORTANCE_LOW).apply {
                 group = "work"
                 setSound(null, null)
             }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CH_WORK_DONE, "Background work: finished", NotificationManager.IMPORTANCE_DEFAULT).apply { group = "work" }
+            NotificationChannel(CH_WORK_DONE, Lang.str(ctx, R.string.ch_work_done), NotificationManager.IMPORTANCE_DEFAULT).apply { group = "work" }
         )
     }
 
@@ -141,11 +143,11 @@ object Notifier {
             .setGroup(group(chat))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .addAction(
-                NotificationCompat.Action.Builder(0, "Reply", reply)
-                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel("Reply").build())
+                NotificationCompat.Action.Builder(0, Lang.str(ctx, R.string.reply), reply)
+                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Lang.str(ctx, R.string.reply)).build())
                     .setAllowGeneratedReplies(false).build()
             )
-            .addAction(0, "Mute chat", mute)
+            .addAction(0, Lang.str(ctx, R.string.mute_chat), mute)
     }
 
     private fun post(ctx: Context, id: Int, n: android.app.Notification) {
@@ -198,7 +200,7 @@ object Notifier {
         val id = if (done) ("work-done:" + chat.key + seq).hashCode() else ("work-run:" + chat.key).hashCode()
         val b = NotificationCompat.Builder(ctx, if (done) CH_WORK_DONE else CH_WORK_RUNNING)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle(if (done) "\u2713 ${chat.emoji} work done".replace("  ", " ") else "\u2699\uFE0F ${chat.emoji} working".replace("  ", " "))
+            .setContentTitle(Lang.str(ctx, if (done) R.string.work_done_title else R.string.work_running_title, chat.emoji).replace("  ", " "))
             .setSubText(chat.title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -262,21 +264,21 @@ object Notifier {
     fun test(ctx: Context): String {
         ensureChannels(ctx)
         val problems = mutableListOf<String>()
-        if (!permissionGranted(ctx)) problems += "notification permission not granted"
-        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) problems += "notifications disabled for the app"
-        if (channelImportance(ctx, CH_MESSAGES) == "0") problems += "Messages channel is blocked"
-        if (problems.isNotEmpty()) return "Blocked: " + problems.joinToString(", ")
+        if (!permissionGranted(ctx)) problems += Lang.str(ctx, R.string.test_perm)
+        if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) problems += Lang.str(ctx, R.string.test_off)
+        if (channelImportance(ctx, CH_MESSAGES) == "0") problems += Lang.str(ctx, R.string.test_channel)
+        if (problems.isNotEmpty()) return Lang.str(ctx, R.string.test_blocked, problems.joinToString(", "))
         val open = PendingIntent.getActivity(
             ctx, 77, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val n = NotificationCompat.Builder(ctx, CH_MESSAGES)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Test notification")
-            .setContentText("Notifications can be shown on this device.")
+            .setContentTitle(Lang.str(ctx, R.string.test_title))
+            .setContentText(Lang.str(ctx, R.string.test_text))
             .setContentIntent(open).setAutoCancel(true).build()
         return try {
             NotificationManagerCompat.from(ctx).notify(999001, n)
-            "Test notification posted"
+            Lang.str(ctx, R.string.test_posted)
         } catch (t: Throwable) {
             "Failed: ${t.javaClass.simpleName}: ${t.message}"
         }
@@ -289,7 +291,7 @@ object Notifier {
         )
         val n = NotificationCompat.Builder(ctx, CH_OUTBOX)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Sent to $label")
+            .setContentTitle(Lang.str(ctx, R.string.sent_to, label))
             .setContentText(title)
             .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(15000)
             .setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true).build()
@@ -303,8 +305,8 @@ object Notifier {
         )
         val n = NotificationCompat.Builder(ctx, CH_OUTBOX)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Voice note saved")
-            .setContentText("Saved, will send when ${nodeName.ifBlank { "the node" }} answers")
+            .setContentTitle(Lang.str(ctx, R.string.voice_saved))
+            .setContentText(Lang.str(ctx, R.string.voice_saved_text, nodeName.ifBlank { Lang.str(ctx, R.string.node_the) }))
             .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(15000)
             .setPriority(NotificationCompat.PRIORITY_LOW).setSilent(true).build()
         post(ctx, ("voice-saved:" + id).hashCode(), n)
@@ -326,11 +328,11 @@ object Notifier {
         ensureChannels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_VOICE)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Voice note stopped at 10 min \u2014 $label")
-            .setContentText("Not sent yet")
+            .setContentTitle(Lang.str(ctx, R.string.voice_held, label))
+            .setContentText(Lang.str(ctx, R.string.not_sent_yet))
             .setOnlyAlertOnce(true).setAutoCancel(false)
-            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_SEND, clientId, "Send"))
-            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, "Delete"))
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_SEND, clientId, Lang.str(ctx, R.string.send)))
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, Lang.str(ctx, R.string.delete)))
             .build()
         post(ctx, voiceNotifId(clientId), n)
     }
@@ -340,10 +342,10 @@ object Notifier {
         ensureChannels(ctx)
         val n = NotificationCompat.Builder(ctx, CH_VOICE)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("Couldn't send voice note to $label: $reason")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("Couldn't send voice note to $label: $reason"))
+            .setContentTitle(Lang.str(ctx, R.string.voice_failed, label, reason))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(Lang.str(ctx, R.string.voice_failed, label, reason)))
             .setAutoCancel(false)
-            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, "Delete"))
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, Lang.str(ctx, R.string.delete)))
             .build()
         post(ctx, voiceNotifId(clientId), n)
     }

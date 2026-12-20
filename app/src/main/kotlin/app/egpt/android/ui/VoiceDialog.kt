@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.compose.foundation.clickable
@@ -23,6 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+
+/** The language's name in the app's language, for "Voz en español". */
+@Composable
+fun voiceLangName(lang: String): String = stringResource(if (lang == "es") R.string.lang_name_es else R.string.lang_name_en)
 
 /** One row of the list: null name is the engine's own voice. */
 private data class Pick(val name: String?, val label: String)
@@ -55,7 +61,7 @@ fun VoiceDialog(lang: String, langName: String, onPicked: (String?) -> Unit, clo
         lang
     )
     val chosen = VoiceChoice.current(offered, saved)?.name
-    val rows = listOf(Pick(null, "Automatic")) + offered.map { Pick(it.name, VoiceChoice.label(it)) }
+    val rows = listOf(Pick(null, stringResource(R.string.voice_auto))) + offered.map { Pick(it.name, VoiceChoice.label(it)) }
 
     fun tryVoice(name: String?) {
         val t = engine[0] ?: return
@@ -66,24 +72,24 @@ fun VoiceDialog(lang: String, langName: String, onPicked: (String?) -> Unit, clo
 
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("$langName voice") },
+        title = { Text(stringResource(R.string.voice_of, voiceLangName(lang))) },
         text = {
             when {
-                failed -> Text("This phone has no speech engine.")
-                voices == null -> Text("Loading voices\u2026")
+                failed -> Text(stringResource(R.string.no_speech_engine))
+                voices == null -> Text(stringResource(R.string.loading_voices))
                 else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(rows, key = { it.name ?: "" }) { r ->
                         val pick = { saved = r.name; UiPrefs.setVoice(ctx, lang, r.name); onPicked(r.name) }
                         Row(Modifier.fillMaxWidth().clickable { pick() }, verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected = r.name == chosen, onClick = { pick() })
                             Text(r.label, modifier = Modifier.weight(1f), maxLines = 2)
-                            TextButton(onClick = { tryVoice(r.name) }) { Text("Try") }
+                            TextButton(onClick = { tryVoice(r.name) }) { Text(stringResource(R.string.try_voice)) }
                         }
                     }
-                    if (offered.isEmpty()) item { Text("No installed $langName voice. Add one in the phone's text-to-speech settings.") }
+                    if (offered.isEmpty()) item { Text(stringResource(R.string.no_voice_installed, voiceLangName(lang))) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } }
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.done)) } }
     )
 }

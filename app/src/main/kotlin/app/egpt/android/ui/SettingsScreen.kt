@@ -1,6 +1,12 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.clickable
+import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,59 +70,107 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
     var voiceFor by remember { mutableStateOf<Pair<String, String>?>(null) }
     var voices by remember { mutableStateOf(VoiceChoice.languages.associate { (l, _) -> l to UiPrefs.voice(ctx, l) }) }
     var counter by remember { mutableStateOf(UiPrefs.chatsCount(ctx) != "off") }
-    val name = current?.nodeName.orEmpty().ifBlank { "node" }
+    var language by remember { mutableStateOf(UiPrefs.language(ctx)) }
+    var pickLanguage by remember { mutableStateOf(false) }
+    val name = current?.nodeName.orEmpty().ifBlank { stringResource(R.string.node_default) }
 
-    Header("Settings") { if (nodes.size > 1) NodeSwitch(vm, name) }
+    Header(stringResource(R.string.tab_settings)) { if (nodes.size > 1) NodeSwitch(vm, name) }
     Column(
         Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Section("This phone")
+        Section(stringResource(R.string.this_phone))
         NotificationSettings(vm)
-        LabelSwitch(if (counter) "New messages show a number" else "New messages show a dot", counter) {
+        LabelSwitch(stringResource(if (counter) R.string.counter_number else R.string.counter_dot), counter) {
             counter = it
             UiPrefs.setChatsCount(ctx, it)
             vm.chatsCountChanged()
         }
+        NavRow(stringResource(R.string.language), stringResource(languageLabel(language))) { pickLanguage = true }
         VoiceChoice.languages.forEach { (lang, langName) ->
-            NavRow("$langName voice", voices[lang] ?: "Automatic") { voiceFor = lang to langName }
+            NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
         }
         if (nodes.any { !it.guest }) {
             val on = listOf(PhonePrefs.mirror(ctx), PhonePrefs.battery(ctx), PhonePrefs.location(ctx)).count { it }
-            NavRow("Phone", "mirror, battery, location: $on on", openPhone)
+            NavRow(stringResource(R.string.phone_title), stringResource(R.string.phone_summary, on), openPhone)
         }
-        NavRow("App version", "${vm.installedName} (${vm.installedCode})")
+        NavRow(stringResource(R.string.app_version), "${vm.installedName} (${vm.installedCode})")
         if (nodes.isNotEmpty()) {
-            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update (home node)") }
+            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text(stringResource(R.string.check_update)) }
             val cand by vm.candidate.collectAsState()
-            cand?.let { c -> OutlinedButton(onClick = { vm.tryCandidate() }) { Text("Try new version ${c.versionName} (candidate)") } }
+            cand?.let { c -> OutlinedButton(onClick = { vm.tryCandidate() }) { Text(stringResource(R.string.try_candidate, c.versionName)) } }
         }
 
-        Section("Nodes")
+        Section(stringResource(R.string.nodes))
         nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id], briefs[n.id]) { unpairId = n.id } }
-        if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text("Add another node") }
-        if (nodes.isNotEmpty()) NavRow("Status", name, openStatus)
+        if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
+        if (nodes.isNotEmpty()) NavRow(stringResource(R.string.status), name, openStatus)
 
         if (current?.guest == false) {
-            Section("Automation \u00b7 $name")
-            NavRow("Heartbeats") { openPage("heartbeats") }
-            NavRow("Scripts") { openPage("scripts") }
-            Section("Devices \u00b7 $name")
-            NavRow("Paired phones") { openPage("devices") }
+            Section(stringResource(R.string.automation_for, name))
+            NavRow(stringResource(R.string.heartbeats)) { openPage("heartbeats") }
+            NavRow(stringResource(R.string.scripts)) { openPage("scripts") }
+            Section(stringResource(R.string.devices_for, name))
+            NavRow(stringResource(R.string.paired_phones)) { openPage("devices") }
         }
     }
 
     val target = nodes.firstOrNull { it.id == unpairId }
     if (target != null) AlertDialog(
         onDismissRequest = { unpairId = null },
-        title = { Text("Unpair ${target.nodeName.ifBlank { "this node" }}?") },
-        text = { Text("The token is removed from this device. Revoke it on the node with /devices revoke.") },
-        confirmButton = { TextButton(onClick = { unpairId = null; vm.unpair(target.id) }) { Text("Unpair") } },
-        dismissButton = { TextButton(onClick = { unpairId = null }) { Text("Cancel") } }
+        title = { Text(stringResource(R.string.unpair_title, target.nodeName.ifBlank { stringResource(R.string.this_node) })) },
+        text = { Text(stringResource(R.string.unpair_text)) },
+        confirmButton = { TextButton(onClick = { unpairId = null; vm.unpair(target.id) }) { Text(stringResource(R.string.unpair)) } },
+        dismissButton = { TextButton(onClick = { unpairId = null }) { Text(stringResource(R.string.cancel)) } }
+    )
+    if (pickLanguage) LanguageDialog(
+        language,
+        onPick = {
+            pickLanguage = false
+            if (it != language) {
+                language = it
+                Lang.set(ctx, it)
+                vm.languageChanged()
+                if (Lang.needsRecreate) ctx.findActivity()?.recreate()
+            }
+        },
+        close = { pickLanguage = false }
     )
     voiceFor?.let { (lang, langName) ->
         VoiceDialog(lang, langName, onPicked = { voices = voices + (lang to it) }, close = { voiceFor = null })
     }
+}
+
+private fun languageLabel(choice: String): Int = when (choice) {
+    "es" -> R.string.lang_es
+    "en" -> R.string.lang_en
+    else -> R.string.lang_auto
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** Automatic (the phone's language), Español or English. */
+@Composable
+private fun LanguageDialog(current: String, onPick: (String) -> Unit, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(stringResource(R.string.language)) },
+        text = {
+            Column {
+                listOf("", "es", "en").forEach { choice ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(choice) }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = choice == current, onClick = { onPick(choice) })
+                        Text(stringResource(languageLabel(choice)))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.cancel)) } }
+    )
 }
 
 /** The page the selected node serves, in its own web view; its Back (the page's or the phone's) returns to Settings. */
@@ -175,7 +229,7 @@ private fun NodeSwitch(vm: AppViewModel, name: String) {
     Box {
         TextButton(onClick = { open = true }, modifier = Modifier.widthIn(max = 160.dp)) {
             Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.switch_node))
         }
         DropdownMenu(open, { open = false }) { NodeMenuItems(vm) { open = false } }
     }

@@ -1,5 +1,7 @@
 package app.egpt.android.notify
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -75,13 +77,13 @@ class EventsService : Service() {
         )
         return NotificationCompat.Builder(this, CH_CONNECTION)
             .setSmallIcon(android.R.drawable.stat_notify_sync_noanim)
-            .setContentTitle("Connected to " + title.ifBlank { "your node" })
+            .setContentTitle(Lang.str(this, R.string.connected_to, title.ifBlank { Lang.str(this, R.string.your_node) }))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setContentIntent(open)
-            .addAction(0, "Stop", stop)
+            .addAction(0, Lang.str(this, R.string.stop), stop)
             .build()
     }
 
@@ -110,9 +112,9 @@ class EventsService : Service() {
             return START_NOT_STICKY
         }
         val nodes = try { PairingStore(this).all().filter { it.notify } } catch (t: Throwable) { Diag.error(this, "load nodes", t); emptyList() }
-        title = nodes.joinToString(", ") { it.nodeName.ifBlank { "node" } }
+        title = nodes.joinToString(", ") { it.nodeName.ifBlank { Lang.str(this, R.string.node_default) } }
         try {
-            foreground("Connecting")
+            foreground(Lang.str(this, R.string.connecting))
         } catch (t: Throwable) {
             Diag.error(this, "startForeground", t)
             Diag.setState(this, "stopped: startForeground failed (${t.javaClass.simpleName})")
@@ -206,7 +208,7 @@ class EventsService : Service() {
                         scope.launch { try { app.egpt.android.data.OutboxSender.flush(this@EventsService, node) } catch (_: Exception) {} }
                         if (PhoneNode.isTarget(this@EventsService, node)) scope.launch { try { PhoneUpload.flush(this@EventsService) } catch (_: Exception) {} }
                         Diag.log(this@EventsService, "[${node.nodeName}] stream open, HTTP ${response.code}")
-                        updateStatus("Listening for messages")
+                        updateStatus(Lang.str(this@EventsService, R.string.listening))
                     }
 
                     override fun onEvent(eventSource: EventSource, sseId: String?, type: String?, data: String) {
@@ -302,15 +304,15 @@ class EventsService : Service() {
         if (v == null) return
         val subject = limb ?: "node"
         if (!prefs.healthAlerts || prefs.isMuted(healthMuteKey(node.id))) { Notifier.cancelHealth(this, node.id, subject); return }
-        val name = node.nodeName.ifBlank { "node" }
+        val name = node.nodeName.ifBlank { Lang.str(this, R.string.node_default) }
         val what = if (limb == null) name else "$name: $limb"
         val text = when (v) {
             is HealthJudge.Verdict.Down -> {
                 val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(v.since))
-                if (limb == null) "$what is not answering since $at" else "$what is down since $at"
+                if (limb == null) Lang.str(this, R.string.health_not_answering, what, at) else Lang.str(this, R.string.health_down, what, at)
             }
             is HealthJudge.Verdict.Back ->
-                if (limb == null) "$what is back, was away ${HealthJudge.duration(v.awayMs)}" else "$what is back, was down ${HealthJudge.duration(v.awayMs)}"
+                if (limb == null) Lang.str(this, R.string.health_back_node, what, HealthJudge.duration(v.awayMs)) else Lang.str(this, R.string.health_back_limb, what, HealthJudge.duration(v.awayMs))
         }
         Notifier.showHealth(this, node.id, subject, text, v is HealthJudge.Verdict.Back)
     }

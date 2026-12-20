@@ -1,5 +1,6 @@
 package app.egpt.android.voice
 
+import app.egpt.android.ui.Lang
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -71,19 +72,20 @@ class VoiceWidgetProvider : AppWidgetProvider() {
             val mine = VoiceState.widgetId == id
             v.setViewVisibility(R.id.vw_timer, View.GONE)
             v.setViewVisibility(R.id.vw_cancel, View.GONE)
+            v.setTextViewText(R.id.vw_cancel, Lang.str(ctx, R.string.cancel))
             v.setInt(R.id.vw_root, "setBackgroundResource", R.drawable.voice_widget_bg)
             when {
                 t == null -> {
-                    v.setTextViewText(R.id.vw_title, "Choose a chat")
-                    v.setTextViewText(R.id.vw_sub, "Tap to set up")
+                    v.setTextViewText(R.id.vw_title, Lang.str(ctx, R.string.widget_choose))
+                    v.setTextViewText(R.id.vw_sub, Lang.str(ctx, R.string.widget_setup))
                     val i = Intent(ctx, VoiceWidgetConfigActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("egpt://voice-config/$id"))
                     v.setOnClickPendingIntent(R.id.vw_root, PendingIntent.getActivity(ctx, id, i, flags))
                 }
                 mine -> {
                     v.setInt(R.id.vw_root, "setBackgroundResource", R.drawable.voice_widget_bg_rec)
-                    v.setTextViewText(R.id.vw_title, "Recording")
-                    v.setTextViewText(R.id.vw_sub, "Tap to send to ${t.label}")
+                    v.setTextViewText(R.id.vw_title, Lang.str(ctx, R.string.widget_recording))
+                    v.setTextViewText(R.id.vw_sub, Lang.str(ctx, R.string.widget_tap_send, t.label))
                     v.setViewVisibility(R.id.vw_timer, View.VISIBLE)
                     v.setChronometer(R.id.vw_timer, VoiceState.startedAt, null, true)
                     v.setViewVisibility(R.id.vw_cancel, View.VISIBLE)
@@ -92,7 +94,7 @@ class VoiceWidgetProvider : AppWidgetProvider() {
                 }
                 else -> {
                     v.setTextViewText(R.id.vw_title, t.label)
-                    v.setTextViewText(R.id.vw_sub, if (VoiceState.recording) "Busy: another note is recording" else "Tap to record")
+                    v.setTextViewText(R.id.vw_sub, Lang.str(ctx, if (VoiceState.recording) R.string.widget_busy else R.string.widget_tap_record))
                     // Another widget while recording is never a stop: the activity just says so and finishes.
                     val i = Intent(ctx, VoiceStartActivity::class.java)
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("egpt://voice-start/$id"))

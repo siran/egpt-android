@@ -1,5 +1,9 @@
 package app.egpt.android.voice
 
+import app.egpt.android.ui.Lang
+import android.content.Context
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Intent
@@ -24,6 +28,10 @@ import app.egpt.android.net.display
 
 /** Lists the known chats of every paired node (as OfflineChats does) and binds the widget to the one picked. */
 class VoiceWidgetConfigActivity : ComponentActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(Lang.wrap(base))
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
@@ -34,10 +42,10 @@ class VoiceWidgetConfigActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Column(Modifier.fillMaxSize().padding(16.dp)) {
-                    Text("Voice note to which chat?", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.widget_which), style = MaterialTheme.typography.titleMedium)
                     if (rows.isEmpty()) {
                         Text(
-                            "Open eGPT once while connected so the chat list is known.",
+                            stringResource(R.string.widget_open_once),
                             Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyMedium
                         )
                     } else LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp)) {

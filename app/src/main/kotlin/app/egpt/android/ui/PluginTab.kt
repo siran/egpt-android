@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -112,9 +114,9 @@ fun PluginTab(vm: AppViewModel, name: String) {
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
                 Arrangement.Center, Alignment.CenterHorizontally
             ) {
-                Text("Could not open", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.could_not_open), style = MaterialTheme.typography.titleLarge)
                 Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
-                Button(onClick = { page.retried = false; page.reload(fresh = true) }) { Text("Retry") }
+                Button(onClick = { page.retried = false; page.reload(fresh = true) }) { Text(stringResource(R.string.retry)) }
             }
         }
     }
@@ -161,20 +163,20 @@ private fun newPluginWebView(ctx: Context, base: String, page: PluginPage): WebV
                 page.retried = true
                 page.reload(fresh = true)
             } else {
-                page.ui = PluginUi.Error("El plugin no responde (HTTP ${resp.statusCode}).")
+                page.ui = PluginUi.Error(Lang.str(view.context, R.string.plugin_http, resp.statusCode))
             }
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             page.failedUrl = request.url.toString()
-            page.ui = PluginUi.Error("No connection to the node (${error.description}).")
+            page.ui = PluginUi.Error(Lang.str(view.context, R.string.plugin_no_conn, error.description.toString()))
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
             page.failedUrl = error.url
-            page.ui = PluginUi.Error("Certificate (TLS) error with the node.")
+            page.ui = PluginUi.Error(Lang.str(view.context, R.string.plugin_tls))
         }
     }
     return wv

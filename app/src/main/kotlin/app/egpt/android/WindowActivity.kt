@@ -1,5 +1,8 @@
 package app.egpt.android
 
+import app.egpt.android.ui.Lang
+import android.content.Context
+import androidx.compose.ui.res.stringResource
 import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
@@ -76,6 +79,10 @@ class WindowActivity : ComponentActivity() {
 
     override fun onStop() { app.egpt.android.notify.NotifyState.onStop(); super.onStop() }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(Lang.wrap(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -101,7 +108,7 @@ class WindowActivity : ComponentActivity() {
                 LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
                 LaunchedEffect(Unit) {
                     vm.intents.collect {
-                        try { startActivity(it) } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
+                        try { startActivity(it) } catch (e: Exception) { vm.error.value = getString(R.string.cannot_open, e.message) }
                     }
                 }
                 val label = title.ifBlank { fallbackTitle }
@@ -112,7 +119,7 @@ class WindowActivity : ComponentActivity() {
                 ) { pad ->
                     Column(Modifier.fillMaxSize().padding(pad).windowInsetsPadding(WindowInsets.safeDrawing)) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { finishAndRemoveTask() }) { Text("Close") }
+                            TextButton(onClick = { finishAndRemoveTask() }) { Text(stringResource(R.string.close)) }
                             Text(
                                 label, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1, modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
