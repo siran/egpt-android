@@ -1,5 +1,6 @@
 package app.egpt.android
 
+import app.egpt.android.ui.EgptTheme
 import app.egpt.android.ui.Lang
 import android.content.Context
 import androidx.compose.ui.res.stringResource
@@ -12,7 +13,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.draw.clipToBounds
@@ -30,8 +30,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -99,7 +97,7 @@ class WindowActivity : ComponentActivity() {
         applyLabel(fallbackTitle)
         val holder = vm.windowHolder(nodeId, url)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            EgptTheme {
                 val title by holder.title.collectAsState()
                 val nodes by vm.nodes.collectAsState()
                 val error by vm.error.collectAsState()

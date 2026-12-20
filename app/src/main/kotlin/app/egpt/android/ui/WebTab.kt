@@ -152,6 +152,13 @@ open class NativeBridge(
     @JavascriptInterface
     fun lang(): String = if (onNode()) Lang.current(appContext) else ""
 
+    /** The theme chosen in Settings, as JSON with only the non-default keys: mode ("light"/"dark"), accent, accent2 ("#rrggbb"). */
+    @JavascriptInterface
+    fun theme(): String = if (onNode()) {
+        val c = ThemeState.choice(appContext)
+        ThemeLogic.json(c.mode, c.accent, c.accent2)
+    } else ""
+
     /**
      * Reads [text] aloud, replacing what is being read. The text's language is detected (API 29+, else the device's);
      * text longer than the engine accepts is queued in chunks. The page hears window.egptSpoken(token) when it all
@@ -510,6 +517,9 @@ class WebHolder(
 
     /** Tell the page the phone's counter switch changed. */
     fun countChanged() = evalJs("window.dispatchEvent(new Event('egpt-count'))")
+
+    /** Tell the open page the theme changed; it re-reads egptNative.theme() and applies it live. */
+    fun themeChanged() = evalJs("window.egptThemeChanged && window.egptThemeChanged()")
 
     /** Called when the view enters/leaves composition. */
     private fun note(text: String) = Diag.setWeb(appContext, text, nodeId)

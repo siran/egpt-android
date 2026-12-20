@@ -16,6 +16,18 @@ object UiPrefs {
 
     fun setLanguage(c: Context, choice: String) = p(c).edit().putString("language", choice).apply()
 
+    /** "system" (default), "light" or "dark". */
+    fun themeMode(c: Context): String = ThemeLogic.mode(p(c).getString("themeMode", "") ?: "")
+
+    /** Accent colours: "" = default, else "#rrggbb". */
+    fun accent(c: Context): String = ThemeLogic.hex(p(c).getString("accent", "") ?: "")
+
+    fun accent2(c: Context): String = ThemeLogic.hex(p(c).getString("accent2", "") ?: "")
+
+    fun setTheme(c: Context, mode: String, accent: String, accent2: String) =
+        p(c).edit().putString("themeMode", ThemeLogic.mode(mode)).putString("accent", ThemeLogic.hex(accent))
+            .putString("accent2", ThemeLogic.hex(accent2)).apply()
+
     /** The read-aloud voice picked for a language ("es", "en"); null: the engine's own. */
     fun voice(c: Context, lang: String): String? = p(c).getString("voice.$lang", null)
 
