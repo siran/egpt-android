@@ -55,7 +55,7 @@ fun OfflineChats(vm: AppViewModel, nodeBack: Boolean, onOpenChats: () -> Unit) {
                     color = on, style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    if (nodes.isEmpty()) "Notes work as always. Pair a node on the Node tab to chat."
+                    if (nodes.isEmpty()) "Notes work as always. Pair a node in Settings to chat."
                     else "Pick a chat and write: the message is kept as a note and sent when that node answers.",
                     color = on, style = MaterialTheme.typography.bodySmall
                 )

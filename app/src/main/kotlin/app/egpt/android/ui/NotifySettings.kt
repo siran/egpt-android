@@ -63,12 +63,13 @@ fun NotificationSettings(vm: AppViewModel) {
             append(Diag.summary(ctx, EventsService.running, it.id))
         }
     }
+    var diagnostics by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf(statusText()) }
     fun isExempt() = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     var exempt by remember { mutableStateOf(isExempt()) }
-    LaunchedEffect(nodes) {
+    LaunchedEffect(nodes, diagnostics) {
         while (true) {
-            status = statusText()
+            if (diagnostics) status = statusText()
             exempt = isExempt()
             delay(1000)
         }
@@ -112,35 +113,38 @@ fun NotificationSettings(vm: AppViewModel) {
                 }
             })
         }
-        Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (enabled) OutlinedButton(onClick = { start() }) { Text("Retry") }
-            OutlinedButton(onClick = {
-                val r = Notifier.test(ctx)
-                Diag.log(ctx, "test notification: $r")
-                vm.info.value = r
-            }) { Text("Test") }
-            OutlinedButton(onClick = {
-                val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
-                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
-                vm.info.value = "Diagnostics copied"
-            }) { Text("Copy diagnostics") }
-        }
-        Text(
-            "Messages arrive over a persistent connection to your own node. No Google services are used.",
-            style = MaterialTheme.typography.bodySmall
-        )
         if (enabled) {
             var workDone by remember { mutableStateOf(prefs.workDone) }
             var showRunning by remember { mutableStateOf(prefs.showRunning) }
-            SwitchRow("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
-            SwitchRow("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
+            LabelSwitch("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
+            LabelSwitch("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
             OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
             // The switch shows what Android has set. Only the user can take it back, in the phone's own screen.
-            SwitchRow("Keep connected with power saving on", exempt) { on ->
+            LabelSwitch("Keep connected with power saving on", exempt) { on ->
                 if (on) askExempt()
                 else try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
             }
+        }
+        TextButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide diagnostics" else "Diagnostics") }
+        if (diagnostics) {
+            Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (enabled) OutlinedButton(onClick = { start() }) { Text("Retry") }
+                OutlinedButton(onClick = {
+                    val r = Notifier.test(ctx)
+                    Diag.log(ctx, "test notification: $r")
+                    vm.info.value = r
+                }) { Text("Test") }
+                OutlinedButton(onClick = {
+                    val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
+                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
+                    vm.info.value = "Diagnostics copied"
+                }) { Text("Copy diagnostics") }
+            }
+            Text(
+                "Messages arrive over a persistent connection to your own node. No Google services are used.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
     if (muteDialog) MuteDialog(vm, prefs) { muteDialog = false }
@@ -148,7 +152,7 @@ fun NotificationSettings(vm: AppViewModel) {
 
 /** Label wraps in the remaining width; exactly one switch at the end. */
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun LabelSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onChange)

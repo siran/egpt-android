@@ -46,6 +46,13 @@ class PluginLogicTest {
         assertEquals("Notes", PluginLogic.validTab(null, built, listOf("crm"), "Notes"))
     }
 
+    @Test fun aSavedNodeTabOpensSettings() {
+        val built = listOf("Notes", "Settings")
+        assertEquals("Settings", PluginLogic.validTab("Node", built, emptyList(), "Notes"))
+        assertEquals("Settings", PluginLogic.validTab("Settings", built, emptyList(), "Notes"))
+        assertEquals("Notes", PluginLogic.validTab("plugin:Node", built, emptyList(), "Notes"))
+    }
+
     @Test fun fullUrlStaysOnTheNode() {
         assertEquals("https://n.example:8443/p/crm/?k=1", PluginLogic.fullUrl("https://n.example:8443/", "/p/crm/?k=1"))
         assertEquals("https://n.example/p", PluginLogic.fullUrl("https://n.example", "p"))

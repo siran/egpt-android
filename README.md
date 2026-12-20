@@ -15,7 +15,7 @@ A native shell around your node's web UI (`/app/ui/`), plus the parts that need 
 - Microphone for the web UI, granted only to the paired node's own origin.
 - A small `Target` interface (`target/Target.kt`) is where other destinations can plug in. Only the eGPT node target exists today.
 
-Notifications are optional (Node tab). They use a persistent connection from the app to your own node
+Notifications are optional (Settings tab). They use a persistent connection from the app to your own node
 (a foreground service holding the node's `/app/events` stream), so nothing goes through Google Play
 services, Firebase or any third-party push service. Messages show with inline reply, can be muted per
 chat, and the connection restarts after boot and after app updates. Because it is a live connection,
