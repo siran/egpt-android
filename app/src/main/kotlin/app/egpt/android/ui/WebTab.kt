@@ -49,11 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -268,12 +266,33 @@ internal fun chunk(text: String, max: Int): List<String> {
     return out.filter { it.isNotEmpty() }
 }
 
-/** Main window only: also lets the page open a document window. */
-class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit) :
-    NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
+/**
+ * Main window only: also lets the page open a document window and draw the node selector in its own header
+ * (nodeName, nodeCount, pickNode; headerHasNode(true) once it did, so the app hides its own row).
+ */
+class MainBridge(
+    vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit,
+    private val nameOf: () -> String, private val countOf: () -> Int, private val onPick: () -> Unit, private val onHeader: (Boolean) -> Unit
+) : NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
     @JavascriptInterface
     fun openWindow(url: String) {
         if (onNode()) vm.openWindow(nodeId, url)
+    }
+
+    @JavascriptInterface
+    fun nodeName(): String = if (onNode()) nameOf() else ""
+
+    @JavascriptInterface
+    fun nodeCount(): Int = if (onNode()) countOf() else 0
+
+    @JavascriptInterface
+    fun pickNode() {
+        if (onNode() && countOf() > 1) onPick()
+    }
+
+    @JavascriptInterface
+    fun headerHasNode(on: Boolean) {
+        if (onNode()) onHeader(on)
     }
 }
 
@@ -288,6 +307,9 @@ sealed interface WebState {
     data class Failed(val message: String, val network: Boolean = true) : WebState
 }
 
+/** The app's own node row shows unless the page says it draws the selector and the page is what is on screen. */
+internal fun nodeRowShown(pageHasNode: Boolean, state: WebState): Boolean = !(pageHasNode && state is WebState.Ready)
+
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
 class WebHolder(
     private val appContext: Context,
@@ -300,8 +322,18 @@ class WebHolder(
 ) {
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
+    /** The loaded page says it draws the node selector (egptNative.headerHasNode); false again on every new load or failure. */
+    val headerHasNode = MutableStateFlow(false)
+    /** The page asked for the node list (egptNative.pickNode). */
+    val nodeMenu = MutableStateFlow(false)
     private val bridge: NativeBridge =
-        if (allowOpenWindow) MainBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
+        if (allowOpenWindow) MainBridge(
+            vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs,
+            nameOf = { vm.node(nodeId)?.nodeName.orEmpty().ifBlank { "node" } },
+            countOf = { vm.nodes.value.size },
+            onPick = { nodeMenu.value = true },
+            onHeader = { headerHasNode.value = it }
+        )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
     private var web: WebView? = null
     private var retried = false
@@ -500,6 +532,7 @@ class WebHolder(
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 note("page started $url")
                 failed = false
+                headerHasNode.value = false
                 bridge.pageUrl = url
             }
 
@@ -518,6 +551,7 @@ class WebHolder(
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
                 if (!request.isForMainFrame || resp.statusCode < 400) return
                 failed = true
+                headerHasNode.value = false
                 if (resp.statusCode == 401) {
                     if (pageLoaded) renew()
                     else if (!retried) { retried = true; retryLoadAfterRenew = true; renew() }
@@ -532,12 +566,14 @@ class WebHolder(
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 failed = true
+                headerHasNode.value = false
                 state.value = failState("${error.description} (code ${error.errorCode}) for ${request.url}")
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 failed = true
+                headerHasNode.value = false
                 state.value = failState("TLS error: ${error.primaryError} for ${error.url}", false)
             }
         }
@@ -613,27 +649,31 @@ fun WebTab(vm: AppViewModel) {
         OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
-    var menu by remember { mutableStateOf(false) }
+    val web = vm.webHolder(p)
+    val pageHasNode by web.headerHasNode.collectAsState()
+    val menu by web.nodeMenu.collectAsState()
+    val webState by web.state.collectAsState()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box {
-                TextButton(onClick = { if (nodes.size > 1) menu = true }) {
-                    Text(p.nodeName.ifBlank { "node" })
-                    if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
-                }
-                DropdownMenu(menu, { menu = false }) {
-                    nodes.forEach { n ->
-                        DropdownMenuItem(
-                            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
-                            onClick = { menu = false; vm.selectNode(n.id) }
-                        )
-                    }
-                }
+        if (nodeRowShown(pageHasNode, webState)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { if (nodes.size > 1) web.nodeMenu.value = true }) {
+                Text(p.nodeName.ifBlank { "node" })
+                if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
             }
         }
         // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            androidx.compose.runtime.key(p.id) { WebContent(vm, vm.webHolder(p)) }
+            androidx.compose.runtime.key(p.id) { WebContent(vm, web) }
+            // The node list, from the row's button or the page's own selector: anchored at the page's top left.
+            Box(Modifier.size(1.dp)) {
+                DropdownMenu(menu && nodes.size > 1, { web.nodeMenu.value = false }) {
+                    nodes.forEach { n ->
+                        DropdownMenuItem(
+                            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
+                            onClick = { web.nodeMenu.value = false; vm.selectNode(n.id) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

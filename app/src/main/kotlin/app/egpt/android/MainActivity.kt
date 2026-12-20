@@ -41,8 +41,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -73,6 +92,27 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
 private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
+
+/** The bottom bar, text only (NavigationBar is a fixed 80dp tall): 52dp plus the system inset. */
+@Composable
+private fun TabBar(items: @Composable RowScope.() -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars).fillMaxWidth().height(52.dp).selectableGroup(), content = items)
+    }
+}
+
+@Composable
+private fun RowScope.TabBarItem(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
+    Box(Modifier.weight(1f).fillMaxHeight().selectable(selected, onClick = onClick, role = Role.Tab), contentAlignment = Alignment.Center) {
+        val pill = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+        val ink = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(pill).padding(horizontal = 14.dp, vertical = 6.dp)) {
+            CompositionLocalProvider(LocalContentColor provides ink) {
+                ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)) { label() }
+            }
+        }
+    }
+}
 
 /** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone". */
 class MainActivity : ComponentActivity() {
@@ -279,15 +319,15 @@ private fun Root(vm: AppViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (detail == null) NavigationBar {
+            if (detail == null) TabBar {
                 Tab.entries.forEach {
-                    NavigationBarItem(selected = tab == it.name, onClick = { tab = it.name }, icon = {}, label = { Text(it.label) })
+                    TabBarItem(selected = tab == it.name, onClick = { tab = it.name }) { Text(it.label, maxLines = 1) }
                 }
                 plugins.forEach { p ->
                     val key = PluginLogic.tabKey(p.name)
-                    NavigationBarItem(selected = tab == key, onClick = { tab = key }, icon = {}, label = {
+                    TabBarItem(selected = tab == key, onClick = { tab = key }) {
                         BadgedBox(badge = { if (p.pending > 0) Badge { Text("${p.pending}") } }) { Text(p.title, maxLines = 1) }
-                    })
+                    }
                 }
             }
         }
