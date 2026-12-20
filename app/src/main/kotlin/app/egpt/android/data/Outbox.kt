@@ -45,7 +45,8 @@ object OutboxSender {
     suspend fun flush(ctx: Context, node: Pairing) = lock.withLock {
         val store = NotesStore.get(ctx)
         val pending = store.notes.value.filter { val o = it.outbox; o != null && !o.sent && o.nodeId == node.id }
-        if (pending.isEmpty()) return@withLock
+        val voice = VoiceStore.pending(ctx).filter { it.nodeId == node.id && it.sendable }
+        if (pending.isEmpty() && voice.isEmpty()) return@withLock
         Notifier.ensureChannels(ctx)
         val api = NodeApi(node.url, node.token)
         for (n in pending.sortedBy { it.updatedAt }) {
@@ -59,8 +60,27 @@ object OutboxSender {
                 Diag.log(ctx, "outbox: ${o.label} refused: ${e.message}")
             } catch (e: IOException) {
                 Diag.log(ctx, "outbox: ${node.nodeName} not answering, will retry")
-                break
+                return@withLock
             }
         }
+        VoiceQueue.drain(
+            voice, node.id,
+            send = { v ->
+                val f = VoiceStore.audio(ctx, v)
+                api.upload(v.chatId, v.fileName, v.mime, f.length(), "", v.clientId, { f.inputStream() }, voice = true) {}
+            },
+            onSent = { v ->
+                VoiceStore.delete(ctx, v)
+                Notifier.outboxSent(ctx, v.clientId, v.label, "Voice note")
+                Diag.log(ctx, "outbox: sent voice note to ${v.label} on ${v.nodeName}")
+            },
+            onRefused = { v, e -> Diag.log(ctx, "outbox: ${v.label} refused voice note: ${e.message}") },
+            onFailed = { v, why ->
+                VoiceStore.markFailed(ctx, v, why)
+                Notifier.voiceFailed(ctx, v.clientId, v.label, why)
+                Diag.log(ctx, "outbox: voice note to ${v.label} permanently refused: $why")
+            }
+        ).also { if (it.stoppedOnIo) Diag.log(ctx, "outbox: ${node.nodeName} not answering, will retry voice") }
+        Unit
     }
 }

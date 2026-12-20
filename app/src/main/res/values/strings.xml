@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_widget_desc">Tap to record a voice note, tap again to send it to one chat</string>
+</resources>

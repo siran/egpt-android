@@ -47,7 +47,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -143,6 +142,10 @@ open class NativeBridge(
     @JavascriptInterface
     fun version(): String = if (onNode()) vm.installedName else ""
 
+    /** The phone's switch for the number on new chats (Settings): "on", "off", or "" while never set. */
+    @JavascriptInterface
+    fun chatsCount(): String = if (onNode()) UiPrefs.chatsCount(appContext) else ""
+
     /**
      * Reads [text] aloud, replacing what is being read. The text's language is detected (API 29+, else the device's);
      * text longer than the engine accepts is queued in chunks. The page hears window.egptSpoken(token) when it all
@@ -209,6 +212,7 @@ open class NativeBridge(
         val wanted = locale ?: Locale.getDefault()
         val r = t.setLanguage(wanted)
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
+        pickedVoice(t)?.let { t.setVoice(it) }
         val chunks = chunk(text, TextToSpeech.getMaxSpeechInputLength() - 1)
         if (chunks.isEmpty()) return failed(token)
         lastId = "$token#${chunks.size - 1}"
@@ -216,6 +220,14 @@ open class NativeBridge(
             val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
             if (t.speak(c, mode, null, "$token#$i") == TextToSpeech.ERROR) { t.stop(); return failed(token) }
         }
+    }
+
+    /** The voice chosen in Settings for the language now set, when the engine still has it. */
+    private fun pickedVoice(t: TextToSpeech): android.speech.tts.Voice? = try {
+        val name = t.voice?.locale?.language?.let { UiPrefs.voice(appContext, it) }
+        if (name == null) null else t.voices?.firstOrNull { it.name == name }
+    } catch (e: Exception) {
+        null
     }
 
     private fun failed(token: String) {
@@ -272,7 +284,8 @@ internal fun chunk(text: String, max: Int): List<String> {
  */
 class MainBridge(
     vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit,
-    private val nameOf: () -> String, private val countOf: () -> Int, private val onPick: () -> Unit, private val onHeader: (Boolean) -> Unit
+    private val nameOf: () -> String, private val countOf: () -> Int, private val onPick: () -> Unit, private val onHeader: (Boolean) -> Unit,
+    private val settingsOpen: () -> Boolean, private val onClosePage: () -> Unit
 ) : NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
     @JavascriptInterface
     fun openWindow(url: String) {
@@ -293,6 +306,15 @@ class MainBridge(
     @JavascriptInterface
     fun headerHasNode(on: Boolean) {
         if (onNode()) onHeader(on)
+    }
+
+    /** True while the app's Settings shows this page: its Back is the app's (closePage). */
+    @JavascriptInterface
+    fun inSettings(): Boolean = onNode() && settingsOpen()
+
+    @JavascriptInterface
+    fun closePage() {
+        if (onNode() && settingsOpen()) onClosePage()
     }
 }
 
@@ -326,13 +348,17 @@ class WebHolder(
     val headerHasNode = MutableStateFlow(false)
     /** The page asked for the node list (egptNative.pickNode). */
     val nodeMenu = MutableStateFlow(false)
+    /** Set while the app's Settings shows one of this node's pages: what its Back (egptNative.closePage) does. */
+    @Volatile var onSettingsClose: (() -> Unit)? = null
     private val bridge: NativeBridge =
         if (allowOpenWindow) MainBridge(
             vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs,
             nameOf = { vm.node(nodeId)?.nodeName.orEmpty().ifBlank { "node" } },
             countOf = { vm.nodes.value.size },
             onPick = { nodeMenu.value = true },
-            onHeader = { headerHasNode.value = it }
+            onHeader = { headerHasNode.value = it },
+            settingsOpen = { onSettingsClose != null },
+            onClosePage = { scope.launch(Dispatchers.Main) { onSettingsClose?.invoke() } }
         )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
     private var web: WebView? = null
@@ -462,12 +488,19 @@ class WebHolder(
     fun goBack() { web?.goBack() }
 
     /** Show a chat in the web UI: set the hash if the page is up, else load with it. */
-    fun navigateChat(chatId: String) {
-        val hash = "#/chat/" + java.net.URLEncoder.encode(chatId, "UTF-8").replace("+", "%20")
+    fun navigateChat(chatId: String) =
+        navigate("#/chat/" + java.net.URLEncoder.encode(chatId, "UTF-8").replace("+", "%20"))
+
+    /** Show a page of the web UI by its hash; [replace]: in place of the current history entry. */
+    fun navigate(hash: String, replace: Boolean = false) {
         val w = web
-        if (w != null && pageLoaded) w.evaluateJavascript("location.hash=" + org.json.JSONObject.quote(hash), null)
+        val q = org.json.JSONObject.quote(hash)
+        if (w != null && pageLoaded) w.evaluateJavascript(if (replace) "location.replace($q)" else "location.hash=$q", null)
         else pendingHash = hash
     }
+
+    /** Tell the page the phone's counter switch changed. */
+    fun countChanged() = evalJs("window.dispatchEvent(new Event('egpt-count'))")
 
     /** Called when the view enters/leaves composition. */
     private fun note(text: String) = Diag.setWeb(appContext, text, nodeId)
@@ -546,6 +579,7 @@ class WebHolder(
                 bridge.pageUrl = url
                 _canBack.value = view.canGoBack()
                 if (!failed) { retried = false; pageLoaded = true }
+                if (pageLoaded) pendingHash?.let { pendingHash = null; navigate(it, replace = true) }   // asked for while it loaded
             }
 
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
@@ -666,12 +700,7 @@ fun WebTab(vm: AppViewModel) {
             // The node list, from the row's button or the page's own selector: anchored at the page's top left.
             Box(Modifier.size(1.dp)) {
                 DropdownMenu(menu && nodes.size > 1, { web.nodeMenu.value = false }) {
-                    nodes.forEach { n ->
-                        DropdownMenuItem(
-                            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
-                            onClick = { web.nodeMenu.value = false; vm.selectNode(n.id) }
-                        )
-                    }
+                    NodeMenuItems(vm) { web.nodeMenu.value = false }
                 }
             }
         }
@@ -679,7 +708,7 @@ fun WebTab(vm: AppViewModel) {
 }
 
 @Composable
-fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true) {
+fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true, pageBack: Boolean = true) {
     val state by holder.state.collectAsState()
     val canBack by holder.canBack.collectAsState()
     LaunchedEffect(holder) { holder.begin() }
@@ -718,7 +747,7 @@ fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true)
             }
         }
         WebState.Ready -> {
-            BackHandler(enabled = canBack) { holder.goBack() }
+            BackHandler(enabled = canBack && pageBack) { holder.goBack() }
             val activity = LocalContext.current
             AndroidView(
                 modifier = Modifier.fillMaxSize().onSizeChanged { holder.noteSize(it.width, it.height) },

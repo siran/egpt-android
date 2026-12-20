@@ -205,7 +205,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
 
     suspend fun upload(
         chatId: String, name: String, mime: String, size: Long, caption: String, clientId: String,
-        open: () -> InputStream, onProgress: (Long) -> Unit
+        open: () -> InputStream, voice: Boolean = false, onProgress: (Long) -> Unit
     ): Message = withContext(Dispatchers.IO) {
         val body = object : RequestBody() {
             override fun contentType() = mime.ifBlank { "application/octet-stream" }.toMediaTypeOrNull()
@@ -227,6 +227,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
         val rb = req("/app/chats/${enc(chatId)}/files").post(body)
             .header("X-Filename", pct(name)).header("X-Id", clientId)
         if (caption.isNotBlank()) rb.header("X-Caption", pct(caption))
+        if (voice) rb.header("X-Voice", "1")
         bulk.newCall(rb.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw failure(r.code, text)

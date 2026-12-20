@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -34,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import app.egpt.android.data.Pairing
+import app.egpt.android.NodeBrief
 import app.egpt.android.Reach
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.DropdownMenuItem
@@ -142,56 +141,9 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
     )
 }
 
+/** One node in two lines: state, name and role; whether it answers, its version and health, its address. The rest is in its menu. */
 @Composable
-fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit = {}) {
-    val nodes by vm.nodes.collectAsState()
-    val current by vm.pairing.collectAsState()
-    val busy by vm.busy.collectAsState()
-    val reach by vm.reach.collectAsState()
-    LaunchedEffect(nodes) {
-        while (true) {
-            vm.probeNodes()
-            delay(30000)
-        }
-    }
-    var adding by remember { mutableStateOf(false) }
-    var unpairId by remember { mutableStateOf<String?>(null) }
-    Header("Nodes")
-    Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id]) { unpairId = n.id } }
-        if (nodes.isEmpty() || adding) {
-            PairForm(vm, busy)
-        } else {
-            OutlinedButton(onClick = { adding = true }) { Text("Add another node") }
-        }
-        if (nodes.isNotEmpty()) {
-            Button(onClick = openStatus) { Text("Status: ${current?.nodeName.orEmpty().ifBlank { "node" }}") }
-            OutlinedButton(onClick = { vm.checkUpdate() }, enabled = !busy) { Text("Check for update (home node)") }
-            val cand by vm.candidate.collectAsState()
-            cand?.let { c ->
-                OutlinedButton(onClick = { vm.tryCandidate() }) { Text("Try new version ${c.versionName} (candidate)") }
-            }
-            Text("Installed: ${vm.installedName} (${vm.installedCode})", style = MaterialTheme.typography.bodySmall)
-            NotificationSettings(vm)
-            if (nodes.any { !it.guest }) {
-                Text("Phone", style = MaterialTheme.typography.titleSmall)
-                OutlinedButton(onClick = openPhone) { Text("Phone: mirror, battery, location") }
-            }
-        }
-    }
-    val target = nodes.firstOrNull { it.id == unpairId }
-    if (target != null) AlertDialog(
-        onDismissRequest = { unpairId = null },
-        title = { Text("Unpair ${target.nodeName.ifBlank { "this node" }}?") },
-        text = { Text("The token is removed from this device. Revoke it on the node with /devices revoke.") },
-        confirmButton = { TextButton(onClick = { unpairId = null; vm.unpair(target.id) }) { Text("Unpair") } },
-        dismissButton = { TextButton(onClick = { unpairId = null }) { Text("Cancel") } }
-    )
-}
-
-/** One node in two lines: state, name and role; address and when it last answered. The rest is in its menu. */
-@Composable
-private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Unit) {
+internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?, onUnpair: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val seen = r?.lastSeen ?: 0L
     val marks = listOfNotNull(
@@ -218,7 +170,7 @@ private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Un
                     )
                 }
                 Text(
-                    n.url.substringAfter("://").trimEnd('/') + " \u00b7 " + state,
+                    NodeLine.detail(state, NodeLine.version(brief?.version ?: n.nodeVersion), brief?.let { NodeLine.health(it.health) }, n.url.substringAfter("://").trimEnd('/')),
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -238,7 +190,7 @@ private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Un
 }
 
 @Composable
-private fun PairForm(vm: AppViewModel, busy: Boolean) {
+internal fun PairForm(vm: AppViewModel, busy: Boolean) {
     val lastError by vm.lastError.collectAsState()
     val usedUrl by vm.usedUrl.collectAsState()
     var url by remember { mutableStateOf("") }
@@ -273,6 +225,18 @@ private fun PairForm(vm: AppViewModel, busy: Boolean) {
             )
         }
         lastError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** The node list as menu items: a tap selects that node. */
+@Composable
+fun NodeMenuItems(vm: AppViewModel, done: () -> Unit) {
+    val nodes by vm.nodes.collectAsState()
+    nodes.forEach { n ->
+        DropdownMenuItem(
+            text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) " (home)" else "") },
+            onClick = { done(); vm.selectNode(n.id) }
+        )
     }
 }
 
