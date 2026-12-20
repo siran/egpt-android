@@ -5,6 +5,8 @@ import android.content.Context
 /** Process-wide view of what the user is looking at, used to suppress notifications for the open chat. */
 object NotifyState {
     @Volatile var viewing: String? = null
+    /** The plugin tab on screen, so its own pending count does not notify. */
+    @Volatile var pluginViewing: String? = null
     @Volatile private var started = 0
 
     val foreground: Boolean get() = started > 0

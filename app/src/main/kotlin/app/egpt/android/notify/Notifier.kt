@@ -24,8 +24,10 @@ const val CH_MESSAGES = "messages"
 const val CH_OUTBOX = "outbox"
 const val CH_WORK_RUNNING = "work_running"
 const val CH_WORK_DONE = "work_done"
+const val CH_PLUGINS = "plugins"
 const val EXTRA_CHAT = "egpt_chat_id"
 const val EXTRA_NODE = "egpt_node_id"
+const val EXTRA_PLUGIN = "egpt_plugin"
 const val KEY_REPLY = "reply_text"
 const val ACTION_REPLY = "app.egpt.android.REPLY"
 const val ACTION_MUTE = "app.egpt.android.MUTE"
@@ -48,6 +50,7 @@ object Notifier {
         nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, "Sent notes", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CH_PLUGINS, "Plugins", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannelGroup(NotificationChannelGroup("work", "Background work"))
         nm.createNotificationChannel(
             NotificationChannel(CH_WORK_RUNNING, "Background work: running", NotificationManager.IMPORTANCE_LOW).apply {
@@ -182,6 +185,34 @@ object Notifier {
             NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.key).hashCode())
         }
         post(ctx, id, b.build())
+    }
+
+    private fun pluginNotificationId(nodeId: String, name: String) = ("plugin:$nodeId:$name").hashCode()
+
+    /** A quiet "TITLE: N pending" with no content; tapping opens the app on that plugin's tab. */
+    @Synchronized
+    fun showPlugin(ctx: Context, nodeId: String, name: String, text: String) {
+        try { ensureChannels(ctx) } catch (_: Exception) {}
+        val id = pluginNotificationId(nodeId, name)
+        val tap = PendingIntent.getActivity(
+            ctx, id,
+            Intent(ctx, MainActivity::class.java).putExtra(EXTRA_PLUGIN, name)
+                .setData(Uri.parse("egpt://plugin/" + Uri.encode(name))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val n = NotificationCompat.Builder(ctx, CH_PLUGINS)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(text)
+            .setContentIntent(tap)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+        post(ctx, id, n)
+    }
+
+    fun cancelPlugin(ctx: Context, nodeId: String, name: String) {
+        try { NotificationManagerCompat.from(ctx).cancel(pluginNotificationId(nodeId, name)) } catch (_: Exception) {}
     }
 
     private fun channelImportance(ctx: Context, id: String): String =

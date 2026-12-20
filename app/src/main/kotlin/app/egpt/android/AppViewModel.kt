@@ -22,6 +22,8 @@ import app.egpt.android.data.Outbox
 import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
 import app.egpt.android.phone.PhoneNode
+import app.egpt.android.plugins.PluginHub
+import app.egpt.android.plugins.PluginLogic
 import app.egpt.android.phone.PhoneUpload
 import kotlinx.coroutines.delay
 import app.egpt.android.data.NotesStore
@@ -90,6 +92,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val reach = MutableStateFlow(emptyMap<String, Reach>())
 
     init { seed() }
+
+    /** Plugin tabs of the home node; starts from the last list seen so the tabs are there at launch. */
+    val plugins = MutableStateFlow(PluginHub.cached(app))
+    /** True once the node has answered (or said it has none) since launch. */
+    val pluginsLoaded = MutableStateFlow(false)
+    /** A plugin tab asked for by a notification tap, shown as soon as the list has it. */
+    val pendingPlugin = MutableStateFlow<String?>(null)
+    private val pluginUrls = HashMap<String, String>()
+
+    init { viewModelScope.launch { PluginHub.changes.collect { refreshPlugins() } } }
+
+    private fun pluginNode(): Pairing? = homeNode()?.takeIf { !it.guest }
+
+    /** Fetch the plugin list again (on resume and when the node says a plugin changed). Failures keep the old list. */
+    fun refreshPlugins() {
+        viewModelScope.launch {
+            val n = pluginNode()
+            if (n == null) { plugins.value = emptyList(); pluginsLoaded.value = true; return@launch }
+            try {
+                val list = NodeApi(n.url, n.token).plugins()
+                PluginHub.saveList(ctx, list)
+                list.forEach { PluginHub.record(ctx, n.id, it.name, it.title, it.pending, false) }
+                pluginUrls.keys.retainAll(list.map { it.name }.toSet())
+                plugins.value = list
+                pluginsLoaded.value = true
+            } catch (e: Exception) {
+                Log.w("egpt", "plugins failed", e)
+            }
+        }
+    }
+
+    fun pluginBase(): String? = pluginNode()?.url
+
+    /** The URL (with its temporary pass) to load for a plugin; [fresh] asks the node for a new pass. */
+    suspend fun pluginUrl(name: String, fresh: Boolean): String {
+        if (!fresh) pluginUrls[name]?.let { return it }
+        val n = pluginNode() ?: throw IOException("No node with plugins")
+        val full = PluginLogic.fullUrl(n.url, NodeApi(n.url, n.token).pluginOpen(name))
+            ?: throw IOException("Invalid answer from the node")
+        pluginUrls[name] = full
+        return full
+    }
 
     private fun seed() {
         reach.value = _nodes.value.associate { it.id to Reach(reach.value[it.id]?.up, reachPrefs.getLong("seen.${it.id}", 0)) }
