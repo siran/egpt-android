@@ -58,8 +58,13 @@ import app.egpt.android.ui.NodeScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
 import app.egpt.android.ui.StatusScreen
+import app.egpt.android.ui.TodayScreen
+import app.egpt.android.ui.BoardHubEffect
+import app.egpt.android.data.BoardHub
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 
-private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
+private enum class Tab(val label: String) { Today("Hoy"), Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
 
 /** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone". */
 class MainActivity : ComponentActivity() {
@@ -198,6 +203,12 @@ private fun Root(vm: AppViewModel) {
             } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
         }
     }
+    // Hoy tab
+    BoardHubEffect(vm)
+    val boardOn by BoardHub.available.collectAsState()
+    val boardBoard by BoardHub.board.collectAsState()
+    LaunchedEffect(boardOn) { if (!boardOn && tab == Tab.Today) tab = Tab.Notes }
+    // end Hoy tab
     BackHandler(enabled = detail != null) {
         detail = null
     }
@@ -209,8 +220,11 @@ private fun Root(vm: AppViewModel) {
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
             if (detail == null) NavigationBar {
-                Tab.entries.forEach {
-                    NavigationBarItem(selected = tab == it, onClick = { tab = it }, icon = {}, label = { Text(it.label) })
+                Tab.entries.filter { it != Tab.Today || boardOn }.forEach {
+                    NavigationBarItem(selected = tab == it, onClick = { tab = it }, label = { Text(it.label) }, icon = {
+                        val n = boardBoard?.needs ?: 0
+                        if (it == Tab.Today && n > 0) BadgedBox(badge = { Badge { Text("$n") } }) {} else Unit
+                    })
                 }
             }
         }
@@ -229,6 +243,7 @@ private fun Root(vm: AppViewModel) {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
+                tab == Tab.Today && boardOn -> TodayScreen(vm)
                 tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
                 tab == Tab.Links -> LinksScreen(vm)
                 tab == Tab.Chats -> WebTab(vm)

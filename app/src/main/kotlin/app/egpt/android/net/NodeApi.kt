@@ -290,6 +290,11 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return stable to candidate
     }
 
+    // ---- board (Hoy): same client and bearer as the rest; a body makes it a POST ----
+
+    suspend fun raw(path: String, body: JSONObject? = null): String =
+        call(if (body == null) req(path) else post(path, body))
+
     // ---- phone limb ----
 
     suspend fun postPhoneNotifications(items: JSONArray) {
