@@ -49,7 +49,7 @@ data class RemoteNote(
  * What each node already has is tracked by [NotesSync], not here.
  */
 class NotesStore private constructor(private val file: File) {
-    private var raw: List<Note> = load()
+    @Volatile private var raw: List<Note> = load()
     private val _notes = MutableStateFlow(visible(raw))
     val notes: StateFlow<List<Note>> = _notes
 
@@ -75,6 +75,8 @@ class NotesStore private constructor(private val file: File) {
             )
         }
     } catch (e: Exception) {
+        // An unreadable file is set aside, not overwritten by the next save with nearly nothing.
+        if (file.exists()) try { file.renameTo(File(file.path + ".corrupt")) } catch (_: Exception) {}
         emptyList()
     }
 
@@ -93,7 +95,10 @@ class NotesStore private constructor(private val file: File) {
         }
         val tmp = File(file.path + ".tmp")
         tmp.writeText(arr.toString())
-        tmp.renameTo(file)
+        if (!tmp.renameTo(file)) {
+            file.writeText(arr.toString())
+            tmp.delete()
+        }
         raw = list
         _notes.value = visible(list)
         if (local) changes.tryEmit(Unit)
@@ -114,6 +119,10 @@ class NotesStore private constructor(private val file: File) {
         persist(raw.filter { it.id != nid } + Note(nid, text, now, old?.outbox, old?.created ?: now, false), true)
         return nid
     }
+
+    /** Rewrites one note from its current text (null if absent or deleted) under the store's lock, so a sync cannot slip in between. */
+    @Synchronized
+    fun edit(id: String, change: (String?) -> String): String = save(id, change(get(id)?.text))
 
     /** The client id is derived from the note id, so every device that replays the note dedupes alike. */
     @Synchronized

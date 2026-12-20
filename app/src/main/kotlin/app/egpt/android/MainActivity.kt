@@ -4,6 +4,11 @@ import android.os.Bundle
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.egpt.android.data.CrashLog
+import app.egpt.android.data.NotesStore
+import app.egpt.android.links.LinksLog
+import app.egpt.android.links.ShareText
+import app.egpt.android.notify.Diag
+import java.time.LocalDateTime
 import app.egpt.android.ui.CrashScreen
 import app.egpt.android.ui.PhoneScreen
 import app.egpt.android.ui.SafeApp
@@ -94,10 +99,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val safe = CrashLog.safeMode(this)
-        if (!safe) {
-            if (savedInstanceState == null) handleIntent(intent)
-            Notifications.ensureRunning(this)
-        }
+        if (savedInstanceState == null) handleIntent(intent, safe)
+        if (!safe) Notifications.ensureRunning(this)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
                 Gate(this, safe)
@@ -111,7 +114,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!CrashLog.safeMode(this)) handleIntent(intent)
+        handleIntent(intent, CrashLog.safeMode(this))
     }
 
     /** The app that sent the share, when Android says so. */
@@ -121,18 +124,60 @@ class MainActivity : ComponentActivity() {
         return try { packageManager.getApplicationInfo(pkg, 0).loadLabel(packageManager).toString() } catch (_: Exception) { pkg }
     }
 
-    private fun handleIntent(intent: Intent) {
+    /** The text of a share: EXTRA_TEXT, and a link found elsewhere in the intent when EXTRA_TEXT has none. */
+    private fun sharedText(intent: Intent, sharing: Boolean): String? {
+        val own = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            ?: intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)?.joinToString("\n")
+        if (!sharing) return own
+        val others = mutableListOf(
+            intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_HTML_TEXT), intent.dataString
+        )
+        val clip = intent.clipData
+        if (clip != null) for (i in 0 until clip.itemCount) {
+            val item = clip.getItemAt(i)
+            others.add(item.text?.toString())
+            others.add(item.uri?.toString())
+        }
+        return ShareText.merge(own, others)
+    }
+
+    /**
+     * Links go into today's Links note here, at once, not when the ViewModel is up: a crash screen, safe mode or an
+     * activity closed before the gate opens cannot lose them. Returns how many were saved.
+     */
+    private fun recordLinks(urls: List<String>, source: String?): Int {
+        if (urls.isEmpty()) return 0
+        return try {
+            val now = LocalDateTime.now()
+            NotesStore.get(this).edit(LinksLog.noteId(now.toLocalDate())) {
+                LinksLog.appendAll(it, now.toLocalDate(), now.toLocalTime(), urls, source)
+            }
+            urls.size
+        } catch (e: Exception) {
+            Diag.error(this, "record links", e)
+            0
+        }
+    }
+
+    private fun handleIntent(intent: Intent, safe: Boolean) {
+        // Reopening the task from Recents replays its first intent: not a new share.
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+        val sharing = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
         val uris = when (intent.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE ->
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> emptyList()
         }
-        val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+        val text = sharedText(intent, sharing)
         if (uris.isNotEmpty() || !text.isNullOrBlank()) {
             val source = sourceApp(intent)
-            withVm { it.receiveShare(Shared(text, uris, source)) }
+            val prepared = text?.takeIf { it.isNotBlank() }?.let { ShareText.prepare(it) }
+            val logged = recordLinks(prepared?.urls.orEmpty(), source)
+            val shown = prepared?.text ?: text
+            if (!safe) withVm { it.receiveShare(Shared(shown, uris, source, logged)) }
         }
+        if (safe) return
         val chat = intent.getStringExtra(EXTRA_CHAT)
         val node = intent.getStringExtra(EXTRA_NODE)
         if (chat != null && node != null) withVm { it.openChatFromNotification(node, chat) }

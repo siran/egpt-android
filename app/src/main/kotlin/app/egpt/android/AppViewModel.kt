@@ -14,12 +14,9 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.ApkVerify
-import app.egpt.android.links.LinkCleaner
-import app.egpt.android.links.LinksLog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
-import java.time.LocalDateTime
 import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Outbox
 import app.egpt.android.data.NotesSync
@@ -35,6 +32,7 @@ import app.egpt.android.net.Conversation
 import app.egpt.android.net.FileInfo
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
+import app.egpt.android.net.ReachJudge
 import app.egpt.android.net.UpdateInfo
 import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
@@ -97,24 +95,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         reach.value = _nodes.value.associate { it.id to Reach(reach.value[it.id]?.up, reachPrefs.getLong("seen.${it.id}", 0)) }
     }
 
-    /** Quick /app/status probe of every node in parallel; 401 counts as reachable. */
+    private val probing = HashSet<String>()
+
+    /**
+     * Quick /app/status probe of every node in parallel; 401 counts as reachable. A failed probe is repeated
+     * after [ReachJudge.RETRY_DELAY_MS]; only two failures in a row make a node down, and until then it keeps
+     * its earlier state. A node already being probed is left to that probe.
+     */
     fun probeNodes() {
         viewModelScope.launch {
             _nodes.value.forEach { n ->
+                if (!probing.add(n.id)) return@forEach
                 launch {
-                    val up = NodeApi(n.url, null).probe()
-                    val now = System.currentTimeMillis()
-                    if (up) {
-                        if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
-                        if (!n.guest && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
-                        reachPrefs.edit().putLong("seen.${n.id}", now).apply()
-                        launch {
-                            try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
-                            try { OutboxSender.flush(ctx, n) } catch (_: Exception) {}
-                            if (PhoneNode.isTarget(ctx, n)) try { PhoneUpload.flush(ctx) } catch (_: Exception) {}
+                    try {
+                        val api = NodeApi(n.url, null)
+                        val first = api.probe()
+                        var retry: Boolean? = null
+                        if (ReachJudge.retryNeeded(first)) {
+                            delay(ReachJudge.RETRY_DELAY_MS)
+                            retry = api.probe()
                         }
+                        val up = ReachJudge.verdict(reach.value[n.id]?.up, first, retry)
+                        val now = System.currentTimeMillis()
+                        if (up == true) {
+                            if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
+                            if (!n.guest && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
+                            reachPrefs.edit().putLong("seen.${n.id}", now).apply()
+                            launch {
+                                try { ChatCache.save(ctx, n.id, NodeApi(n.url, n.token).chats()) } catch (_: Exception) {}
+                                try { OutboxSender.flush(ctx, n) } catch (_: Exception) {}
+                                if (PhoneNode.isTarget(ctx, n)) try { PhoneUpload.flush(ctx) } catch (_: Exception) {}
+                            }
+                        }
+                        reach.value = reach.value + (n.id to Reach(up, if (up == true) now else reachPrefs.getLong("seen.${n.id}", 0)))
+                    } finally {
+                        probing.remove(n.id)
                     }
-                    reach.value = reach.value + (n.id to Reach(up, if (up) now else reachPrefs.getLong("seen.${n.id}", 0)))
                 }
             }
         }
@@ -501,23 +517,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun share(s: Shared?) { shared.value = s }
 
-    /** A share from another app: links in it are cleaned and logged, and the sheet shows the clean text. */
-    fun receiveShare(s: Shared) {
-        val text = s.text
-        if (text == null || LinkCleaner.urls(text).isEmpty()) { shared.value = s; return }
-        val cleaned = LinkCleaner.cleanText(text)
-        recordLinks(LinkCleaner.urls(cleaned), s.source)
-        shared.value = s.copy(text = cleaned)
-    }
-
-    /** Appends to today's "Links YYYY-MM-DD" note; the notes sync carries it to the nodes. */
-    private fun recordLinks(urls: List<String>, source: String?) {
-        val now = LocalDateTime.now()
-        val id = LinksLog.noteId(now.toLocalDate())
-        var body = notes.get(id)?.text
-        urls.forEach { body = LinksLog.append(body, now.toLocalDate(), now.toLocalTime(), it, source) }
-        body?.let { notes.save(id, it) }
-    }
+    /** A share from another app. Its links were cleaned and written to Links by the activity before this runs. */
+    fun receiveShare(s: Shared) { shared.value = s }
 
     fun copyText(text: String) {
         ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", text))
@@ -576,7 +577,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 data class Transfer(val label: String, val fraction: Float)
-data class Shared(val text: String?, val uris: List<Uri>, val source: String? = null)
+/** [logged] is how many of its links were saved to the Links note. */
+data class Shared(val text: String?, val uris: List<Uri>, val source: String? = null, val logged: Int = 0)
 
 const val EXTRA_WINDOW = "egpt_window"
 const val EXTRA_WINDOW_NODE = "egpt_window_node"
