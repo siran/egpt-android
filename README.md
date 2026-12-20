@@ -64,3 +64,7 @@ row start safe mode (notes and the node tab with diagnostics, no web view or net
 Notes live on the nodes as markdown files and sync with the home node (`/app/notes`). The app keeps a local copy,
 works offline, and syncs on open, shortly after each edit, when the home node answers again, and when the node
 reports `notes_changed`. If both sides changed a note, the node keeps both and the app shows the conflict copy.
+
+## Attribution
+
+History is not rewritten. `ef3588d` and `d2f7b8a` (plugin tabs), made on Dani's node HER, carry An as author by mistake and are Dani's. There may be others.
