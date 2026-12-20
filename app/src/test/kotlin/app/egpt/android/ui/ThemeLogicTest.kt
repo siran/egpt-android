@@ -15,6 +15,15 @@ class ThemeLogicTest {
         assertTrue(ThemeLogic.isDark("", true))
     }
 
+    @Test fun modeMapsToUiModeManagerConstants() {
+        assertEquals(0, ThemeLogic.nightMode("system"))
+        assertEquals(1, ThemeLogic.nightMode("light"))
+        assertEquals(2, ThemeLogic.nightMode("dark"))
+        assertEquals(0, ThemeLogic.nightMode("nonsense"))
+        assertEquals(0x1C1B1F, ThemeLogic.windowBackground(true))
+        assertEquals(0xFFFBFE, ThemeLogic.windowBackground(false))
+    }
+
     @Test fun hexIsValidatedAndNormalised() {
         assertEquals("#2b67e8", ThemeLogic.hex("#2B67E8"))
         assertEquals("", ThemeLogic.hex("2b67e8"))

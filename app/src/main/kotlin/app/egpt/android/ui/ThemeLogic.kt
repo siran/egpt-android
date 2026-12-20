@@ -22,6 +22,16 @@ object ThemeLogic {
         else -> systemDark
     }
 
+    /** UiModeManager.MODE_NIGHT_AUTO / _NO / _YES for [mode]: "system" follows the phone. */
+    fun nightMode(mode: String): Int = when (mode(mode)) {
+        "dark" -> 2
+        "light" -> 1
+        else -> 0
+    }
+
+    /** The Material 3 background of the light or dark scheme, 0xRRGGBB: what the window shows until the first frame. */
+    fun windowBackground(dark: Boolean): Int = if (dark) 0x1C1B1F else 0xFFFBFE
+
     fun toInt(hex: String): Int = hex(hex).substring(1).toInt(16)
 
     fun toHex(rgb: Int): String = "#%06x".format(rgb and 0xFFFFFF)

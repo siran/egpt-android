@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        app.egpt.android.ui.ThemeState.paintWindow(this)
         // Android 13+: the language may have been changed in the system's per-app settings; the pages then load again.
         if (Lang.syncFromSystem(this)) withVm { it.languageChanged() }
         val safe = CrashLog.safeMode(this)

@@ -1,7 +1,11 @@
 package app.egpt.android.ui
 
 import android.app.Activity
+import android.app.UiModeManager
 import android.content.Context
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.content.ContextWrapper
 import android.graphics.Color as AColor
 import androidx.activity.ComponentActivity
@@ -32,6 +36,26 @@ object ThemeState {
     fun set(c: Context, mode: String, accent: String, accent2: String) {
         UiPrefs.setTheme(c, mode, accent, accent2)
         state = read(c)
+        applyNightMode(c)
+    }
+
+    /**
+     * Makes the window theme (values / values-night) follow the app's choice, not the phone's, so the first frame has the right colour.
+     * API 31+: the system's night mode for this app. Older: [paintWindow] from each activity.
+     */
+    fun applyNightMode(c: Context) {
+        if (Build.VERSION.SDK_INT < 31) return
+        try {
+            c.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(ThemeLogic.nightMode(UiPrefs.themeMode(c)))
+        } catch (_: Exception) {}
+    }
+
+    /** Below API 31: the window's own background in the resolved mode, before setContent. */
+    fun paintWindow(a: Activity) {
+        if (Build.VERSION.SDK_INT >= 31) return
+        val phoneDark = (a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val dark = ThemeLogic.isDark(UiPrefs.themeMode(a), phoneDark)
+        a.window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt() or ThemeLogic.windowBackground(dark)))
     }
 }
 
