@@ -140,16 +140,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private val probing = HashSet<String>()
+    private var returns = 0   // times the app came to the front: a probe that began before the last one is stale
+
+    /** The app is in front again: forget any "down" from before and look now, not at the next tick. */
+    fun cameToFront() {
+        returns++
+        reach.value = reach.value.mapValues { (_, r) -> r.copy(up = ReachJudge.onReturn(r.up)) }
+        probeNodes()
+    }
 
     /**
      * Quick /app/status probe of every node in parallel; 401 counts as reachable. A failed probe is repeated
      * after [ReachJudge.RETRY_DELAY_MS]; only two failures in a row make a node down, and until then it keeps
-     * its earlier state. A node already being probed is left to that probe.
+     * its earlier state. A node already being probed is left to that probe. Out of sight nothing is probed.
      */
     fun probeNodes() {
+        if (!NotifyState.foreground) return
         viewModelScope.launch {
             _nodes.value.forEach { n ->
                 if (!probing.add(n.id)) return@forEach
+                val began = returns
                 launch {
                     try {
                         val api = NodeApi(n.url, null)
@@ -159,7 +169,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             delay(ReachJudge.RETRY_DELAY_MS)
                             retry = api.probe()
                         }
-                        val up = ReachJudge.verdict(reach.value[n.id]?.up, first, retry)
+                        val up = ReachJudge.verdict(reach.value[n.id]?.up, first, retry, NotifyState.foreground && began == returns)
                         val now = System.currentTimeMillis()
                         if (up == true) {
                             if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
@@ -174,6 +184,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         reach.value = reach.value + (n.id to Reach(up, if (up == true) now else reachPrefs.getLong("seen.${n.id}", 0)))
                     } finally {
                         probing.remove(n.id)
+                        if (began != returns) probeNodes()
                     }
                 }
             }

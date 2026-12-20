@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); NotifyState.onStart() }
+    override fun onStart() { super.onStart(); NotifyState.onStart(); vmRef?.cameToFront() }
 
     override fun onStop() { NotifyState.onStop(); super.onStop() }
 
