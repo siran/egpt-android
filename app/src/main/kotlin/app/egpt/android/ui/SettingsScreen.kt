@@ -87,6 +87,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             vm.chatsCountChanged()
         }
         NavRow(stringResource(R.string.language), stringResource(languageLabel(language))) { pickLanguage = true }
+        ThemeRows(vm)
         VoiceChoice.languages.forEach { (lang, langName) ->
             NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
         }
@@ -210,7 +211,7 @@ private fun Section(title: String) {
 
 /** One line: the item, its current value to the right (cut short, never the item). A tap opens it, when there is [onClick]. */
 @Composable
-private fun NavRow(title: String, value: String = "", onClick: (() -> Unit)? = null) {
+internal fun NavRow(title: String, value: String = "", onClick: (() -> Unit)? = null) {
     val tap = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(tap), verticalAlignment = Alignment.CenterVertically) {
         Text(title, modifier = Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)

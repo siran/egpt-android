@@ -93,6 +93,15 @@
     <string name="lang_auto">Automatic (phone)</string>
     <string name="lang_es">Español</string>
     <string name="lang_en">English</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="accent_color">Accent colour</string>
+    <string name="accent2_color">Second accent colour</string>
+    <string name="accent_default">Default</string>
+    <string name="accent_auto">Automatic</string>
+    <string name="accent_swatch">Colour %1$s</string>
     <string name="voice_of">%1$s voice</string>
     <string name="voice_auto">Automatic</string>
     <string name="phone_title">Phone</string>

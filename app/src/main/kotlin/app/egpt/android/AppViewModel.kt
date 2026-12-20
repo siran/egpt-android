@@ -215,6 +215,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The phone's counter switch changed: every node's page draws its list again. */
     fun chatsCountChanged() = holders.values.forEach { it.countChanged() }
 
+    /** The theme changed in Settings: every open page re-reads it, no reload. */
+    fun themeChanged() {
+        holders.values.forEach { it.themeChanged() }
+        window?.themeChanged()
+    }
+
     /** The language changed (Settings, or the system's per-app choice): every open page loads again in it, and what the system shows is renamed. */
     fun languageChanged() {
         holders.values.forEach { it.reload() }

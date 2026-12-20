@@ -1,5 +1,6 @@
 package app.egpt.android
 
+import app.egpt.android.ui.EgptTheme
 import app.egpt.android.ui.Lang
 import android.content.Context
 import androidx.annotation.StringRes
@@ -33,11 +34,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -163,7 +161,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent, safe)
         if (!safe) Notifications.ensureRunning(this)
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            EgptTheme {
                 Gate(this, safe)
             }
         }
