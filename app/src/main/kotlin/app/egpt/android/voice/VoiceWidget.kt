@@ -102,9 +102,10 @@ class VoiceWidgetProvider : AppWidgetProvider() {
             return v
         }
 
+        /** Via the receiver, not the service: a not-running service cannot always be started from a widget tap. */
         private fun serviceIntent(ctx: Context, req: Int, action: String): PendingIntent =
-            PendingIntent.getService(
-                ctx, req, Intent(ctx, VoiceRecorderService::class.java).setAction(action),
+            PendingIntent.getBroadcast(
+                ctx, req, Intent(ctx, VoiceActionReceiver::class.java).setAction(action),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
     }

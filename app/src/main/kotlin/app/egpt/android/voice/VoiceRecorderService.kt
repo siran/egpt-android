@@ -12,6 +12,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import app.egpt.android.data.OutboxSender
 import app.egpt.android.data.PairingStore
@@ -40,7 +41,7 @@ class VoiceRecorderService : Service() {
     private var target: VoiceTarget? = null
     private var mime = ""
     private var sending = 0
-    private val autoStop = Runnable { finish(send = true) }
+    private val autoStop = Runnable { finish(send = true, held = true) }
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -58,14 +59,16 @@ class VoiceRecorderService : Service() {
         val widget = i.getIntExtra(EXTRA_WIDGET, -1)
         val t = VoiceTarget(i.getStringExtra("node") ?: "", i.getStringExtra("chat") ?: "", i.getStringExtra("label") ?: "", i.getStringExtra("nodeName") ?: "")
         if (rec != null) return // one recorder: the widget/activity already refuse this, keep the running note
-        enterForeground(notification(t.label.ifBlank { "chat" }, SystemClock.elapsedRealtime(), recording = true))
         Notifier.ensureChannels(this)
         val ogg = Build.VERSION.SDK_INT >= 29
         mime = if (ogg) "audio/ogg" else "audio/mp4"
         val f = File(cacheDir, "voice-rec-${System.currentTimeMillis()}." + if (ogg) "ogg" else "m4a")
+        var r: MediaRecorder? = null
         try {
+            // May be refused (ForegroundServiceStartNotAllowedException, SecurityException): handled below, no crash.
+            enterForeground(notification(t.label.ifBlank { "chat" }, SystemClock.elapsedRealtime(), recording = true))
             @Suppress("DEPRECATION")
-            val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
             if (ogg) {
                 r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
@@ -84,8 +87,10 @@ class VoiceRecorderService : Service() {
             r.start()
             rec = r
         } catch (e: Exception) {
-            Diag.log(this, "voice: could not start recording: ${e.message}")
+            Diag.log(this, "voice: could not start recording: ${e.javaClass.simpleName}: ${e.message}")
+            try { r?.release() } catch (_: Exception) {}
             f.delete()
+            main.post { Toast.makeText(applicationContext, "Couldn't start recording", Toast.LENGTH_SHORT).show() }
             stopSelfIfIdle(force = true)
             return
         }
@@ -93,16 +98,19 @@ class VoiceRecorderService : Service() {
         target = t
         VoiceState.startedAt = SystemClock.elapsedRealtime()
         VoiceState.widgetId = widget
-        enterForeground(notification(t.label, VoiceState.startedAt, true))
         VoiceWidgetProvider.refreshAll(this)
         main.postDelayed(autoStop, VoiceQueue.MAX_MS)
     }
 
-    private fun finish(send: Boolean) {
+    private fun finish(send: Boolean, held: Boolean = false) {
         val r = rec
         val f = file
         val t = target
-        if (r == null || f == null || t == null) { stopSelfIfIdle(); return }
+        if (r == null || f == null || t == null) {
+            // Not recording (process died and restarted): make sure no widget stays red.
+            VoiceWidgetProvider.refreshAll(this)
+            stopSelfIfIdle(); return
+        }
         main.removeCallbacks(autoStop)
         val ms = SystemClock.elapsedRealtime() - VoiceState.startedAt
         var ok = true
@@ -117,8 +125,16 @@ class VoiceRecorderService : Service() {
             stopSelfIfIdle()
             return
         }
-        val item = VoiceItem(t.nodeId, t.chatId, t.label, UUID.randomUUID().toString(), mime, System.currentTimeMillis(), t.nodeName)
+        val item = VoiceItem(t.nodeId, t.chatId, t.label, UUID.randomUUID().toString(), mime, System.currentTimeMillis(), t.nodeName, held = held)
         VoiceStore.enqueue(this, f, item)
+        if (held) {
+            // The 10 minute limit: nothing goes out until the user says so.
+            Notifier.ensureChannels(this)
+            Notifier.voiceHeld(this, item.clientId, t.label)
+            Diag.log(this, "voice: stopped at 10 min, held for ${t.label}")
+            stopSelfIfIdle()
+            return
+        }
         val node = PairingStore(this).get(t.nodeId)
         sending++
         // Only the notification changes: a second startForeground(type microphone) can be refused in the background (API 34+).
@@ -130,6 +146,7 @@ class VoiceRecorderService : Service() {
             } catch (e: Exception) {
                 Diag.log(applicationContext, "voice: flush failed: ${e.message}")
             }
+            // Only a note that is still waiting and retryable gets "saved"; a refused one already has its own notification.
             if (VoiceStore.isPending(applicationContext, item.clientId)) Notifier.voiceSaved(applicationContext, item.clientId, t.nodeName)
             main.post { sending--; stopSelfIfIdle() }
         }

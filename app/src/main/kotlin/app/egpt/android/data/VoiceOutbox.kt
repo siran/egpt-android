@@ -9,8 +9,14 @@ import java.io.IOException
 /** A recorded voice note waiting for its node. The audio file sits next to a JSON sidecar of the same base name. */
 data class VoiceItem(
     val nodeId: String, val chatId: String, val label: String, val clientId: String,
-    val mime: String, val createdAt: Long, val nodeName: String = ""
+    val mime: String, val createdAt: Long, val nodeName: String = "",
+    /** Stopped by the 10 minute limit: waits for the user to say Send or Delete. */
+    val held: Boolean = false,
+    /** Permanently refused by the node: short reason, empty while the item is still sendable. */
+    val failed: String = ""
 ) {
+    /** What drain may send: not held, not permanently refused. */
+    val sendable: Boolean get() = !held && failed.isEmpty()
     val ext: String get() = if (mime.contains("ogg")) "ogg" else "m4a"
     val fileName: String get() = "voice-$createdAt.$ext"
 }
@@ -25,25 +31,36 @@ object VoiceQueue {
 
     class Result(val sent: List<VoiceItem>, val stoppedOnIo: Boolean)
 
+    /** Any 4xx except 408 (timeout) and 429 (rate limit) will never succeed on a retry; 5xx and the rest may. */
+    fun isPermanent(code: Int) = code in 400..499 && code != 408 && code != 429
+
+    /** Short, single-line reason for the sidecar and the notification. */
+    fun reason(e: ApiException): String {
+        val m = (e.message ?: "").replace(Regex("\\s+"), " ").trim()
+        return (if (m.contains(e.code.toString())) m else "${e.code} $m".trim()).take(120)
+    }
+
     /**
      * Sends the items of [nodeId], oldest first. [onSent] runs right after each success (that is where files get
-     * deleted, so a crash later cannot resend). IOException: keep it and stop. ApiException: [onRefused], keep it,
-     * go on with the next.
+     * deleted, so a crash later cannot resend). IOException: keep it and stop. ApiException: permanent codes
+     * ([isPermanent]) go to [onFailed] and are never tried again; the others go to [onRefused], are kept, and the
+     * drain goes on. Held and failed items are skipped.
      */
     suspend fun drain(
         items: List<VoiceItem>, nodeId: String,
         send: suspend (VoiceItem) -> Unit,
         onSent: (VoiceItem) -> Unit = {},
-        onRefused: (VoiceItem, ApiException) -> Unit = { _, _ -> }
+        onRefused: (VoiceItem, ApiException) -> Unit = { _, _ -> },
+        onFailed: (VoiceItem, String) -> Unit = { _, _ -> }
     ): Result {
         val sent = ArrayList<VoiceItem>()
-        for (it in items.filter { v -> v.nodeId == nodeId }.sortedBy { v -> v.createdAt }) {
+        for (it in items.filter { v -> v.nodeId == nodeId && v.sendable }.sortedBy { v -> v.createdAt }) {
             try {
                 send(it)
                 sent.add(it)
                 onSent(it)
             } catch (e: ApiException) {
-                onRefused(it, e)
+                if (isPermanent(e.code)) onFailed(it, reason(e)) else onRefused(it, e)
             } catch (e: IOException) {
                 return Result(sent, true)
             }
@@ -66,10 +83,24 @@ object VoiceStore {
             recorded.copyTo(dest, overwrite = true)
             recorded.delete()
         }
+        writeSidecar(c, v)
+    }
+
+    private fun writeSidecar(c: Context, v: VoiceItem) {
         val j = JSONObject().put("nodeId", v.nodeId).put("chatId", v.chatId).put("label", v.label)
             .put("clientId", v.clientId).put("mime", v.mime).put("createdAt", v.createdAt).put("nodeName", v.nodeName)
-        sidecar(c, v.clientId).writeText(j.toString())
+            .put("held", v.held).put("failed", v.failed)
+        val tmp = File(dir(c), "${v.clientId}.json.tmp")
+        tmp.writeText(j.toString())
+        if (!tmp.renameTo(sidecar(c, v.clientId))) { sidecar(c, v.clientId).writeText(j.toString()); tmp.delete() }
     }
+
+    fun find(c: Context, clientId: String): VoiceItem? = pending(c).firstOrNull { it.clientId == clientId }
+
+    fun release(c: Context, clientId: String): VoiceItem? =
+        find(c, clientId)?.copy(held = false)?.also { writeSidecar(c, it) }
+
+    fun markFailed(c: Context, v: VoiceItem, reason: String) = writeSidecar(c, v.copy(failed = reason.ifEmpty { "refused" }))
 
     fun pending(c: Context): List<VoiceItem> =
         (dir(c).listFiles { f -> f.name.endsWith(".json") } ?: emptyArray()).mapNotNull {
@@ -77,7 +108,8 @@ object VoiceStore {
                 val o = JSONObject(it.readText())
                 val v = VoiceItem(
                     o.getString("nodeId"), o.getString("chatId"), o.optString("label"), o.getString("clientId"),
-                    o.optString("mime", "audio/ogg"), o.optLong("createdAt"), o.optString("nodeName")
+                    o.optString("mime", "audio/ogg"), o.optLong("createdAt"), o.optString("nodeName"),
+                    o.optBoolean("held", false), o.optString("failed", "")
                 )
                 if (audio(c, v).exists()) v else null
             } catch (e: Exception) {
@@ -85,7 +117,8 @@ object VoiceStore {
             }
         }
 
-    fun isPending(c: Context, clientId: String) = pending(c).any { it.clientId == clientId }
+    /** Still waiting and worth retrying: neither held nor permanently refused. */
+    fun isPending(c: Context, clientId: String) = find(c, clientId)?.sendable == true
 
     fun delete(c: Context, v: VoiceItem) {
         sidecar(c, v.clientId).delete()

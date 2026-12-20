@@ -34,7 +34,7 @@ class VoiceQueueTest {
         val deleted = ArrayList<String>(); val refused = ArrayList<String>()
         val r = VoiceQueue.drain(
             listOf(item("a", at = 1), item("b", at = 2)), "n1",
-            { if (it.clientId == "a") throw ApiException(400, "no") },
+            { if (it.clientId == "a") throw ApiException(503, "no") },
             { deleted.add(it.clientId) }, { v, _ -> refused.add(v.clientId) }
         )
         assertEquals(listOf("a"), refused)
@@ -46,6 +46,46 @@ class VoiceQueueTest {
         val sends = ArrayList<String>()
         VoiceQueue.drain(listOf(item("late", "n1", 5), item("other", "n2", 1), item("early", "n1", 2)), "n1", { sends.add(it.clientId) })
         assertEquals(listOf("early", "late"), sends)
+    }
+
+    @Test fun heldIsSkippedUntilReleased() = runBlocking {
+        val sends = ArrayList<String>()
+        val held = item("a").copy(held = true)
+        VoiceQueue.drain(listOf(held), "n1", { sends.add(it.clientId) })
+        assertTrue(sends.isEmpty())
+        VoiceQueue.drain(listOf(held.copy(held = false)), "n1", { sends.add(it.clientId) })
+        assertEquals(listOf("a"), sends)
+    }
+
+    @Test fun permanentCodesFailOnceAndAreNotRetried() = runBlocking {
+        for (code in listOf(400, 401, 403, 404, 410, 413, 415)) {
+            var items = listOf(item("a"))
+            val tries = ArrayList<String>(); val failed = ArrayList<String>()
+            val send: suspend (VoiceItem) -> Unit = { tries.add(it.clientId); throw ApiException(code, "HTTP $code: nope") }
+            VoiceQueue.drain(items, "n1", send, onFailed = { v, why -> failed.add(why); items = items.map { x -> if (x.clientId == v.clientId) x.copy(failed = why) else x } })
+            assertEquals("code $code", 1, failed.size)
+            assertTrue(failed[0].contains("$code"))
+            VoiceQueue.drain(items, "n1", send, onFailed = { _, why -> failed.add(why) })
+            assertEquals("code $code retried", 1, tries.size)
+        }
+    }
+
+    @Test fun transientCodesAreKeptAndRetried() = runBlocking {
+        for (code in listOf(408, 429, 500, 503)) {
+            val items = listOf(item("a"))
+            val tries = ArrayList<String>(); val failed = ArrayList<String>(); val refused = ArrayList<String>()
+            val send: suspend (VoiceItem) -> Unit = { tries.add(it.clientId); throw ApiException(code, "HTTP $code") }
+            repeat(2) { VoiceQueue.drain(items, "n1", send, onRefused = { v, _ -> refused.add(v.clientId) }, onFailed = { _, w -> failed.add(w) }) }
+            assertEquals("code $code", 2, tries.size)
+            assertEquals(2, refused.size)
+            assertTrue(failed.isEmpty())
+        }
+    }
+
+    @Test fun permanentClassification() {
+        assertTrue(VoiceQueue.isPermanent(403)); assertTrue(VoiceQueue.isPermanent(413))
+        assertFalse(VoiceQueue.isPermanent(408)); assertFalse(VoiceQueue.isPermanent(429))
+        assertFalse(VoiceQueue.isPermanent(503)); assertFalse(VoiceQueue.isPermanent(200))
     }
 
     @Test fun tooShortIsDiscarded() {

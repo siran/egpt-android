@@ -99,6 +99,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/voice_widget_info" />
         </receiver>
+        <receiver android:name=".voice.VoiceActionReceiver" android:exported="false" />
         <receiver android:name=".notify.NotifyReceiver" android:exported="false" />
         <receiver android:name=".notify.BootReceiver" android:exported="true">
             <intent-filter>

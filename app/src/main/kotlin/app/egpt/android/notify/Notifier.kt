@@ -286,6 +286,48 @@ object Notifier {
         post(ctx, ("voice-saved:" + id).hashCode(), n)
     }
 
+    fun voiceNotifId(clientId: String) = ("voice-item:" + clientId).hashCode()
+
+    private fun voiceAction(ctx: Context, action: String, clientId: String, label: String): NotificationCompat.Action {
+        val i = Intent(ctx, app.egpt.android.voice.VoiceActionReceiver::class.java).setAction(action)
+            .putExtra(app.egpt.android.voice.VoiceActionReceiver.EXTRA_ID, clientId)
+            .setData(Uri.parse("egpt://voice-item/$action/$clientId"))
+        return NotificationCompat.Action.Builder(
+            0, label, PendingIntent.getBroadcast(ctx, (action + clientId).hashCode(), i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        ).build()
+    }
+
+    /** The 10 minute limit stopped a note: it is held until the user chooses Send or Delete. */
+    fun voiceHeld(ctx: Context, clientId: String, label: String) {
+        ensureChannels(ctx)
+        val n = NotificationCompat.Builder(ctx, CH_VOICE)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle("Voice note stopped at 10 min \u2014 $label")
+            .setContentText("Not sent yet")
+            .setOnlyAlertOnce(true).setAutoCancel(false)
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_SEND, clientId, "Send"))
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, "Delete"))
+            .build()
+        post(ctx, voiceNotifId(clientId), n)
+    }
+
+    /** The node refused a voice note for good (4xx other than 408/429). */
+    fun voiceFailed(ctx: Context, clientId: String, label: String, reason: String) {
+        ensureChannels(ctx)
+        val n = NotificationCompat.Builder(ctx, CH_VOICE)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Couldn't send voice note to $label: $reason")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Couldn't send voice note to $label: $reason"))
+            .setAutoCancel(false)
+            .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, "Delete"))
+            .build()
+        post(ctx, voiceNotifId(clientId), n)
+    }
+
+    fun cancelVoice(ctx: Context, clientId: String) {
+        try { NotificationManagerCompat.from(ctx).cancel(voiceNotifId(clientId)) } catch (_: Exception) {}
+    }
+
     fun cancelRunningWork(ctx: Context, chat: ChatRef) {
         NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.key).hashCode())
     }
