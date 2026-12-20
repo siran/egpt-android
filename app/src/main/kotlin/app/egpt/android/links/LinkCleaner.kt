@@ -97,6 +97,7 @@ object LinkCleaner {
         return when {
             k.startsWith("utm_") || k in alwaysDrop -> true
             k == "si" -> siHosts.any { hostIs(host, it) }
+            k == "is" -> hostIs(host, "youtube.com") || hostIs(host, "youtu.be")   // YouTube's share id, formerly si
             k == "ref" -> refHosts.any { if (it == "amazon") host.contains("amazon.") else hostIs(host, it) }
             else -> false
         }
