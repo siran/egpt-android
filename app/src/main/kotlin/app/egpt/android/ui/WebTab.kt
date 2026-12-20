@@ -8,6 +8,8 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -107,9 +109,14 @@ open class NativeBridge(
     protected val vm: AppViewModel,
     protected val nodeId: String,
     protected val origin: String,
-    private val renew: () -> Unit
+    private val renew: () -> Unit,
+    private val appContext: Context,
+    private val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pending: Pair<String, String>? = null
 
     protected fun onNode() = insideNode(pageUrl, origin)
 
@@ -130,10 +137,53 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun version(): String = if (onNode()) vm.installedName else ""
+
+    /** Reads [text] aloud (device language), replacing what is being read; the page hears [token] back (egptSpoken) when it ends. */
+    @JavascriptInterface
+    @Synchronized
+    fun speak(text: String, token: String) {
+        if (!onNode()) return
+        if (tts == null) {
+            pending = text to token
+            tts = TextToSpeech(appContext) { status ->
+                synchronized(this) {
+                    ttsReady = status == TextToSpeech.SUCCESS
+                    val p = pending
+                    pending = null
+                    if (p != null) { if (ttsReady) say(p.first, p.second) else spoken(p.second) }
+                }
+            }.also { it.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { utteranceId?.let(::spoken) }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { utteranceId?.let(::spoken) }
+            }) }
+        } else if (ttsReady) say(text, token) else pending = text to token
+    }
+
+    @JavascriptInterface
+    @Synchronized
+    fun stopSpeaking() {
+        if (!onNode()) return
+        pending = null
+        tts?.stop()
+    }
+
+    private fun say(text: String, token: String) {
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, token)
+    }
+
+    private fun spoken(token: String) = evalJs("window.egptSpoken && window.egptSpoken(" + org.json.JSONObject.quote(token) + ")")
+
+    @Synchronized
+    fun shutdown() {
+        tts?.shutdown(); tts = null; ttsReady = false; pending = null
+    }
 }
 
 /** Main window only: also lets the page open a document window. */
-class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit) : NativeBridge(vm, nodeId, origin, renew) {
+class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit) :
+    NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
     @JavascriptInterface
     fun openWindow(url: String) {
         if (onNode()) vm.openWindow(nodeId, url)
@@ -164,8 +214,8 @@ class WebHolder(
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
     private val bridge: NativeBridge =
-        if (allowOpenWindow) MainBridge(vm, nodeId, origin) { scope.launch { renew() } }
-        else NativeBridge(vm, nodeId, origin) { scope.launch { renew() } }
+        if (allowOpenWindow) MainBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
+        else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -325,8 +375,13 @@ class WebHolder(
         contextWrapper.baseContext = appContext
     }
 
+    private fun evalJs(js: String) {
+        web?.post { web?.evaluateJavascript(js, null) }
+    }
+
     fun destroy() {
         detach()
+        bridge.shutdown()
         web?.destroy()
         web = null
     }
