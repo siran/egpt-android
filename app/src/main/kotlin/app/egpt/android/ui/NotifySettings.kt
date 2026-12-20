@@ -64,9 +64,12 @@ fun NotificationSettings(vm: AppViewModel) {
         }
     }
     var status by remember { mutableStateOf(statusText()) }
+    fun isExempt() = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+    var exempt by remember { mutableStateOf(isExempt()) }
     LaunchedEffect(nodes) {
         while (true) {
             status = statusText()
+            exempt = isExempt()
             delay(1000)
         }
     }
@@ -74,10 +77,19 @@ fun NotificationSettings(vm: AppViewModel) {
     fun start() {
         Notifications.start(ctx)?.let { vm.info.value = "Start failed: ${describeError(it)}" }
     }
+    /** Android's own "let it run in the background?" question, or its list when the phone has no such question. */
+    fun askExempt() {
+        try {
+            ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
+        } catch (_: Exception) {
+            try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+        }
+    }
     fun turnOn() {
         enabled = true
         prefs.enabled = true
         start()
+        if (!isExempt()) askExempt()
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) vm.info.value = "Notification permission denied; allow it in system settings"
@@ -124,20 +136,11 @@ fun NotificationSettings(vm: AppViewModel) {
             SwitchRow("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
             SwitchRow("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
             OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
-            OutlinedButton(onClick = {
-                val pm = ctx.getSystemService(PowerManager::class.java)
-                if (pm.isIgnoringBatteryOptimizations(ctx.packageName)) {
-                    vm.info.value = "Already exempt from battery optimization"
-                } else {
-                    try {
-                        ctx.startActivity(
-                            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}"))
-                        )
-                    } catch (e: Exception) {
-                        ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-                    }
-                }
-            }) { Text("Keep connected reliably") }
+            // The switch shows what Android has set. Only the user can take it back, in the phone's own screen.
+            SwitchRow("Keep connected with power saving on", exempt) { on ->
+                if (on) askExempt()
+                else try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
+            }
         }
     }
     if (muteDialog) MuteDialog(vm, prefs) { muteDialog = false }
