@@ -1,6 +1,7 @@
 package app.egpt.android.data
 
 import android.content.Context
+import app.egpt.android.links.LinksLog
 import app.egpt.android.net.ApiException
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
@@ -184,6 +185,11 @@ object NotesSync {
                     st.entries[r.id] = fresh
                 }
                 localHash(l) == rh -> st.entries[r.id] = fresh
+                // a links note both sides changed: the node's body plus the phone's missing links, then pushed on the fresh rev
+                LinksLog.isLinksNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> {
+                    store.applyRemote(r.copy(body = LinksLog.merge(r.body, l.text)), l.outbox)
+                    st.entries[r.id] = fresh
+                }
                 // otherwise both sides changed: the push below makes the node keep both versions
             }
         }
