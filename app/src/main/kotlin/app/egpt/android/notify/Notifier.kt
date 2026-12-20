@@ -69,7 +69,7 @@ object Notifier {
 
     private fun healthId(nodeId: String, subject: String) = "health|$nodeId|$subject".hashCode()
 
-    /** One notification per node or network: "is down" is replaced in place by "is back" (quietly), and that one times out. */
+    /** One notification per node or network: "is down" always alerts; "is back" replaces it in place or comes new, silent, and times out. */
     fun showHealth(ctx: Context, nodeId: String, subject: String, text: String, back: Boolean) {
         val open = PendingIntent.getActivity(
             ctx, 2, Intent(ctx, MainActivity::class.java),
@@ -80,9 +80,8 @@ object Notifier {
             .setContentTitle(text)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-        if (back) b.setTimeoutAfter(60 * 60_000L)
+        if (back) b.setSilent(true).setTimeoutAfter(60 * 60_000L)
         post(ctx, healthId(nodeId, subject), b.build())
     }
 
