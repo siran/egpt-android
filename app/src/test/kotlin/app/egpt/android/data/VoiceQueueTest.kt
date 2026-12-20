@@ -58,7 +58,7 @@ class VoiceQueueTest {
     }
 
     @Test fun permanentCodesFailOnceAndAreNotRetried() = runBlocking {
-        for (code in listOf(400, 401, 403, 404, 410, 413, 415)) {
+        for (code in listOf(400, 403, 404, 410, 413, 415)) {
             var items = listOf(item("a"))
             val tries = ArrayList<String>(); val failed = ArrayList<String>()
             val send: suspend (VoiceItem) -> Unit = { tries.add(it.clientId); throw ApiException(code, "HTTP $code: nope") }
@@ -71,7 +71,7 @@ class VoiceQueueTest {
     }
 
     @Test fun transientCodesAreKeptAndRetried() = runBlocking {
-        for (code in listOf(408, 429, 500, 503)) {
+        for (code in listOf(401, 408, 429, 500, 503)) {
             val items = listOf(item("a"))
             val tries = ArrayList<String>(); val failed = ArrayList<String>(); val refused = ArrayList<String>()
             val send: suspend (VoiceItem) -> Unit = { tries.add(it.clientId); throw ApiException(code, "HTTP $code") }
@@ -85,6 +85,7 @@ class VoiceQueueTest {
     @Test fun permanentClassification() {
         assertTrue(VoiceQueue.isPermanent(403)); assertTrue(VoiceQueue.isPermanent(413))
         assertFalse(VoiceQueue.isPermanent(408)); assertFalse(VoiceQueue.isPermanent(429))
+        assertFalse(VoiceQueue.isPermanent(401)) // lost pairing: kept and retried once paired again
         assertFalse(VoiceQueue.isPermanent(503)); assertFalse(VoiceQueue.isPermanent(200))
     }
 

@@ -31,8 +31,8 @@ object VoiceQueue {
 
     class Result(val sent: List<VoiceItem>, val stoppedOnIo: Boolean)
 
-    /** Any 4xx except 408 (timeout) and 429 (rate limit) will never succeed on a retry; 5xx and the rest may. */
-    fun isPermanent(code: Int) = code in 400..499 && code != 408 && code != 429
+    /** Any 4xx except 401 (pairing lost: may work once paired again), 408 (timeout) and 429 (rate limit) will never succeed on a retry; 5xx and the rest may. */
+    fun isPermanent(code: Int) = code in 400..499 && code != 401 && code != 408 && code != 429
 
     /** Short, single-line reason for the sidecar and the notification. */
     fun reason(e: ApiException): String {
