@@ -32,6 +32,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
+import app.egpt.android.data.Pairing
+import app.egpt.android.Reach
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalClipboardManager
 import app.egpt.android.net.looksLikePairReply
 import app.egpt.android.data.NotesSync
@@ -43,8 +50,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Switch
-import androidx.compose.foundation.layout.heightIn
 import java.text.DateFormat
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -151,38 +156,8 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit =
     var adding by remember { mutableStateOf(false) }
     var unpairId by remember { mutableStateOf<String?>(null) }
     Header("Nodes")
-    Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        nodes.forEach { n ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(pad, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(n.nodeName.ifBlank { "eGPT node" }, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                        if (n.home) Text("home", style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (n.role.isNotBlank()) Text("Role: ${n.role}")
-                    if (n.guest && n.you.isNotBlank()) Text("You are ${n.you}")
-                    Text(n.url, style = MaterialTheme.typography.bodySmall)
-                    val r = reach[n.id]
-                    val seen = if ((r?.lastSeen ?: 0L) > 0) "last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(r!!.lastSeen)) else "never seen"
-                    Text(
-                        when (r?.up) {
-                            true -> "\u25CF reachable \u00b7 $seen"
-                            false -> "\u25CB not reachable \u00b7 $seen"
-                            null -> "\u25CB checking \u00b7 $seen"
-                        },
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Notifications", modifier = Modifier.weight(1f).padding(end = 12.dp))
-                        Switch(checked = n.notify, onCheckedChange = { vm.setNodeNotify(n.id, it) })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!n.home) OutlinedButton(onClick = { vm.setHome(n.id) }) { Text("Set as home") }
-                        OutlinedButton(onClick = { unpairId = n.id }) { Text("Unpair") }
-                    }
-                }
-            }
-        }
+    Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        nodes.forEach { n -> NodeCard(vm, n, reach[n.id]) { unpairId = n.id } }
         if (nodes.isEmpty() || adding) {
             PairForm(vm, busy)
         } else {
@@ -211,6 +186,53 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit =
         confirmButton = { TextButton(onClick = { unpairId = null; vm.unpair(target.id) }) { Text("Unpair") } },
         dismissButton = { TextButton(onClick = { unpairId = null }) { Text("Cancel") } }
     )
+}
+
+/** One node in two lines: state, name and role; address and when it last answered. The rest is in its menu. */
+@Composable
+private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    val seen = r?.lastSeen ?: 0L
+    val marks = listOfNotNull(
+        "home".takeIf { n.home },
+        if (n.guest && n.you.isNotBlank()) "guest ${n.you}" else n.role.takeIf { it.isNotBlank() },
+        "muted".takeIf { !n.notify }
+    )
+    val state = when (r?.up) {
+        true -> "reachable"
+        false -> "not reachable" + if (seen > 0) ", last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(seen)) else ""
+        null -> "checking"
+    }
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        (if (r?.up == true) "\u25CF " else "\u25CB ") + n.nodeName.ifBlank { "eGPT node" },
+                        style = MaterialTheme.typography.titleMedium, maxLines = 1
+                    )
+                    if (marks.isNotEmpty()) Text(
+                        "  " + marks.joinToString(" \u00b7 "), style = MaterialTheme.typography.labelMedium, maxLines = 1
+                    )
+                }
+                Text(
+                    n.url.substringAfter("://").trimEnd('/') + " \u00b7 " + state,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Options") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(if (n.notify) "Mute notifications" else "Turn notifications on") },
+                        onClick = { menu = false; vm.setNodeNotify(n.id, !n.notify) }
+                    )
+                    if (!n.home) DropdownMenuItem(text = { Text("Set as home") }, onClick = { menu = false; vm.setHome(n.id) })
+                    DropdownMenuItem(text = { Text("Unpair") }, onClick = { menu = false; onUnpair() })
+                }
+            }
+        }
+    }
 }
 
 @Composable
