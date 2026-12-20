@@ -6,6 +6,9 @@ import java.net.URLDecoder
 object LinkCleaner {
     private val urlRe = Regex("""https?://[^\s<>"']+""", RegexOption.IGNORE_CASE)
 
+    /** A link written without its scheme: www.example.com/x or youtu.be/x, not part of a longer word or URL. */
+    private val bareRe = Regex("""(?<![\w/.@:%#=&?-])(?:www\.[\w-]+\.|youtu\.be/)[^\s<>"']+""", RegexOption.IGNORE_CASE)
+
     private val alwaysDrop = setOf(
         "fbclid", "gclid", "dclid", "msclkid", "igsh", "igshid", "mc_cid", "mc_eid", "_hsenc", "_hsmi", "yclid", "ref_src"
     )
@@ -14,6 +17,9 @@ object LinkCleaner {
 
     /** Every URL in the text, without trailing sentence punctuation. */
     fun urls(text: String): List<String> = urlRe.findAll(text).map { trimEnd(it.value) }.filter { it.length > 8 }.toList()
+
+    /** The text with https:// put in front of each bare www. or youtu.be link, so the rest treats them as URLs. */
+    fun addSchemes(text: String): String = bareRe.replace(text) { "https://" + it.value }
 
     /** The text with each URL in it replaced by its clean form. */
     fun cleanText(text: String): String = urlRe.replace(text) { m ->

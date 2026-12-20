@@ -125,10 +125,17 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
         title = { Text(if (s.uris.isNotEmpty()) "Shared ${s.uris.size} file(s)" else if (isLink) "Clean link" else "Shared text") },
         text = {
             Column {
+                if (s.logged > 0) {
+                    Text(
+                        if (s.logged == 1) "Saved to Links." else "Saved ${s.logged} links to Links.",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                } else if (isLink) {
+                    Text("Not saved to Links.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                }
                 if (isLink) {
                     Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 8)
                     s.source?.let { Text("from $it", style = MaterialTheme.typography.labelSmall) }
-                    Text("Logged in Links.", style = MaterialTheme.typography.labelSmall)
                     TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text("Copy") }
                     TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text("Share again") }
                 }
