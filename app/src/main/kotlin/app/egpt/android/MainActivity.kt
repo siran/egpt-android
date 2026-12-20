@@ -63,6 +63,14 @@ import app.egpt.android.ui.NodeScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
 import app.egpt.android.ui.StatusScreen
+import app.egpt.android.ui.PluginTab
+import app.egpt.android.plugins.PluginLogic
+import app.egpt.android.plugins.TabPrefs
+import app.egpt.android.notify.EXTRA_PLUGIN
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
 
@@ -181,6 +189,7 @@ class MainActivity : ComponentActivity() {
         val chat = intent.getStringExtra(EXTRA_CHAT)
         val node = intent.getStringExtra(EXTRA_NODE)
         if (chat != null && node != null) withVm { it.openChatFromNotification(node, chat) }
+        intent.getStringExtra(EXTRA_PLUGIN)?.takeIf { it.isNotBlank() }?.let { name -> withVm { it.pendingPlugin.value = name } }
     }
 }
 
@@ -210,7 +219,25 @@ private fun Gate(activity: MainActivity, safe: Boolean) {
 
 @Composable
 private fun Root(vm: AppViewModel) {
-    var tab by rememberSaveable { mutableStateOf(Tab.Notes) }
+    val context = LocalContext.current
+    // The tab is a string: a built-in Tab name, or "plugin:<name>" for a plugin tab. The last one used is remembered.
+    var tab by rememberSaveable {
+        mutableStateOf(PluginLogic.validTab(TabPrefs.last(context), Tab.entries.map { it.name }, vm.plugins.value.map { it.name }, Tab.Notes.name))
+    }
+    val plugins by vm.plugins.collectAsState()
+    val pluginsLoaded by vm.pluginsLoaded.collectAsState()
+    val pendingPlugin by vm.pendingPlugin.collectAsState()
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refreshPlugins() }
+    LaunchedEffect(tab) { TabPrefs.save(context, tab) }
+    LaunchedEffect(tab, plugins) {
+        tab = PluginLogic.validTab(tab, Tab.entries.map { it.name }, plugins.map { it.name }, Tab.Notes.name)
+    }
+    LaunchedEffect(pendingPlugin, plugins, pluginsLoaded) {
+        val want = pendingPlugin
+        if (want != null && plugins.any { it.name == want }) { tab = PluginLogic.tabKey(want); vm.pendingPlugin.value = null }
+        else if (want != null && pluginsLoaded) { vm.pendingPlugin.value = null }
+    }
+    val pluginName = PluginLogic.pluginOf(tab)
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     val snack = remember { SnackbarHostState() }
     val error by vm.error.collectAsState()
@@ -220,7 +247,6 @@ private fun Root(vm: AppViewModel) {
 
     LaunchedEffect(error) { error?.let { snack.showSnackbar(it); vm.clearMessages() } }
     LaunchedEffect(info) { info?.let { snack.showSnackbar(it); vm.clearMessages() } }
-    val context = LocalContext.current
     val pendingChat by vm.pendingChat.collectAsState()
     LaunchedEffect(pendingChat) {
         val pc = pendingChat
@@ -228,7 +254,7 @@ private fun Root(vm: AppViewModel) {
         if (pc != null && node != null) {
             vm.selectNode(node.id)
             vm.webHolder(node).navigateChat(pc.second)
-            tab = Tab.Chats
+            tab = Tab.Chats.name
             detail = null
             vm.pendingChat.value = null
         }
@@ -247,7 +273,7 @@ private fun Root(vm: AppViewModel) {
         detail = null
     }
 
-    ShareDialog(vm) { id -> tab = Tab.Notes; detail = "note:$id" }
+    ShareDialog(vm) { id -> tab = Tab.Notes.name; detail = "note:$id" }
     UpdateDialog(vm)
 
     Scaffold(
@@ -255,14 +281,20 @@ private fun Root(vm: AppViewModel) {
         bottomBar = {
             if (detail == null) NavigationBar {
                 Tab.entries.forEach {
-                    NavigationBarItem(selected = tab == it, onClick = { tab = it }, icon = {}, label = { Text(it.label) })
+                    NavigationBarItem(selected = tab == it.name, onClick = { tab = it.name }, icon = {}, label = { Text(it.label) })
+                }
+                plugins.forEach { p ->
+                    val key = PluginLogic.tabKey(p.name)
+                    NavigationBarItem(selected = tab == key, onClick = { tab = key }, icon = {}, label = {
+                        BadgedBox(badge = { if (p.pending > 0) Badge { Text("${p.pending}") } }) { Text(p.title, maxLines = 1) }
+                    })
                 }
             }
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             val d = detail
-            if (tab != Tab.Node || d != null) lastError?.let {
+            if (tab != Tab.Node.name || d != null) lastError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
             }
             transfer?.let { t ->
@@ -274,9 +306,10 @@ private fun Root(vm: AppViewModel) {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
-                tab == Tab.Notes -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
-                tab == Tab.Links -> LinksScreen(vm)
-                tab == Tab.Chats -> WebTab(vm)
+                pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
+                tab == Tab.Notes.name -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
+                tab == Tab.Links.name -> LinksScreen(vm)
+                tab == Tab.Chats.name -> WebTab(vm)
                 else -> NodeScreen(vm, { detail = "status" }, { detail = "phone" })
             }
         }

@@ -17,6 +17,8 @@ import java.io.InputStream
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody
 import okio.BufferedSink
+import app.egpt.android.plugins.PluginInfo
+import app.egpt.android.plugins.PluginLogic
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
@@ -303,6 +305,30 @@ class NodeApi(baseUrl: String, private val token: String?) {
         call(post("/app/phone/results", b))
     }
 
+    // ---- plugins ----
+
+    /** The plugin tabs the node offers; a 404 (an older node) means none. */
+    suspend fun plugins(): List<PluginInfo> {
+        val text = try { call(req("/app/plugins")) } catch (e: ApiException) {
+            if (e.code == 404) return emptyList()
+            throw e
+        }
+        val a = JSONArray(text)
+        return (0 until a.length()).mapNotNull { i ->
+            a.optJSONObject(i)?.let { o ->
+                PluginLogic.info(
+                    str(o, "name"), str(o, "title"),
+                    if (o.isNull("pending")) null else o.optInt("pending"),
+                    if (o.isNull("up")) null else o.optBoolean("up")
+                )
+            }
+        }
+    }
+
+    /** A fresh temporary pass for a plugin: the path (relative to the node) to load. */
+    suspend fun pluginOpen(name: String): String =
+        JSONObject(call(post("/app/plugins/${enc(name)}/open", JSONObject()))).getString("url")
+
     // ---- notes ----
 
     private fun remoteNote(o: JSONObject) = app.egpt.android.data.RemoteNote(
@@ -330,11 +356,12 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
-    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false): EventSource {
+    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false): EventSource {
         val q = listOfNotNull(
             if (since.isNotBlank()) "since=${enc(since)}" else null,
             if (notes) "notes=1" else null,
-            if (phone) "phone=1" else null
+            if (phone) "phone=1" else null,
+            if (plugins) "plugins=1" else null
         ).joinToString("&")
         val rb = req("/app/events" + if (q.isNotEmpty()) "?$q" else "")
             .header("Accept", "text/event-stream")

@@ -21,6 +21,7 @@ import app.egpt.android.data.PairingStore
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.describeError
 import app.egpt.android.net.parseMessage
+import app.egpt.android.plugins.PluginHub
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -179,12 +180,13 @@ class EventsService : Service() {
         var backoff = 1000L
         var quiet = false
         var usePhone = PhoneNode.isOperator(node)
+        var usePlugins = node.home && !node.guest
         var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
                 if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, listener = object : EventSourceListener() {
+                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, plugins = usePlugins, listener = object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
                         quiet = false
@@ -230,10 +232,11 @@ class EventsService : Service() {
                 })
                 currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
-                if ((useNotes || usePhone) && code in 400..499 && code != 401 && code != 404) {
+                if ((useNotes || usePhone || usePlugins) && code in 400..499 && code != 401 && code != 404) {
                     useNotes = false
                     usePhone = false
-                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1 and ?phone=1")
+                    usePlugins = false
+                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1, ?phone=1 and ?plugins=1")
                     continue
                 }
                 if (code == 401) {
@@ -266,6 +269,12 @@ class EventsService : Service() {
                 if (pr != null && PhoneNode.isOperator(node)) scope.launch { PhoneRequests.handle(this@EventsService, node, pr) }
             } else if (o.has("notes_changed")) {
                 if (!node.guest && (node.home || node.role.equals("operator", ignoreCase = true))) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
+            } else if (o.has("plugins_changed")) {
+                val name = o.optString("name")
+                if (node.home && !node.guest && name.isNotBlank()) {
+                    PluginHub.record(this, node.id, name, PluginHub.titleOf(this, name), o.optInt("pending", 0).coerceAtLeast(0), true)
+                    PluginHub.changes.tryEmit(Unit)
+                }
             } else if (c == null || m == null) {
                 Diag.log(this, "[${node.nodeName}] event ignored (no chat+message)")
             } else {
