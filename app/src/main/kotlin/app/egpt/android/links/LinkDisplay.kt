@@ -10,8 +10,9 @@ import java.util.Locale
 object LinkDisplay {
     private const val SEP = " \u00b7 "
 
+    /** The network without the account behind it: "whatsapp.<number>" reads "WhatsApp". */
     fun network(n: String): String {
-        val t = n.trim()
+        val t = n.trim().substringBefore('.')
         return when (t.lowercase(Locale.ROOT)) {
             "whatsapp" -> "WhatsApp"
             "telegram" -> "Telegram"
@@ -34,25 +35,67 @@ object LinkDisplay {
 
     private fun tail(net: String?, w: String) = if (net != null) " (${network(net)}, $w)" else " ($w)"
 
+    private fun sentOf(m: LinkMark, w: String): String {
+        val (names, net) = fields(m.rest)
+        return names.joinToString(SEP) + tail(net, w)
+    }
+
+    private fun gotOf(m: LinkMark, w: String): String {
+        val (names, net) = fields(m.rest)
+        val who = if (names.size >= 2) names[0] + " in " + names.drop(1).joinToString(SEP) else names.joinToString(SEP)
+        return who + tail(net, w)
+    }
+
     /** "Dando (WhatsApp, 23:25) · HFM (WhatsApp, 23:31)", or null with nothing sent. */
     fun sentText(e: LinkEntry, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (e.sent.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
-        return e.sent.joinToString(SEP) { m ->
-            val (names, net) = fields(m.rest)
-            names.joinToString(SEP) + tail(net, when_(m.at, day, zone))
-        }
+        return e.sent.joinToString(SEP) { sentOf(it, when_(it.at, day, zone)) }
     }
 
     /** "Ana in HFM (Telegram, Dec 18)", or null with nothing received. */
     fun gotText(e: LinkEntry, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (e.got.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
-        return e.got.joinToString(SEP) { m ->
-            val (names, net) = fields(m.rest)
-            val who = if (names.size >= 2) names[0] + " in " + names.drop(1).joinToString(SEP) else names.joinToString(SEP)
-            who + tail(net, when_(m.at, day, zone))
-        }
+        return e.got.joinToString(SEP) { gotOf(it, when_(it.at, day, zone)) }
+    }
+
+    private fun stamp(at: Long, zone: ZoneId) =
+        Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.ENGLISH))
+
+    /** One line per share of the group: "Dec 19, 23:22 · YouTube". */
+    fun shareLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
+        g.shares.map { stamp(it.ts, zone) + (it.source?.let { s -> SEP + s } ?: "") }
+
+    /** One line per destination, with its own date and time: "Dando (WhatsApp, Dec 19, 23:25)". */
+    fun sentLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
+        g.sent.map { sentOf(it, stamp(it.at, zone)) }
+
+    fun gotLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
+        g.got.map { gotOf(it, stamp(it.at, zone)) }
+
+    /** The URL without its scheme. */
+    fun bare(url: String): String = url.replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "")
+
+    /** What the folded row shows as its title. */
+    fun label(g: LinkGroup): String = g.title ?: bare(g.url)
+
+    private fun host(url: String): String =
+        bare(url).substringBefore('/').substringBefore('?').substringBefore('#').removePrefix("www.")
+
+    /** "first +n" for the distinct values; "" when there are none. */
+    private fun firstPlus(values: List<String>): String {
+        val d = values.distinct()
+        return if (d.isEmpty()) "" else d[0] + if (d.size > 1) " +${d.size - 1}" else ""
+    }
+
+    /** The folded row's muted line: "YouTube · 00:10 · ×3 · → Dando +2 · ← Ana". */
+    fun foldedLine(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault(), today: java.time.LocalDate = java.time.LocalDate.now(zone)): String {
+        val parts = mutableListOf(g.shares.firstOrNull()?.source ?: host(g.url), when_(g.ts, today, zone))
+        if (g.shares.size > 1) parts += "\u00d7${g.shares.size}"
+        if (g.sent.isNotEmpty()) parts += "\u2192 " + firstPlus(g.sent.map { fields(it.rest).first.joinToString(SEP) })
+        if (g.got.isNotEmpty()) parts += "\u2190 " + firstPlus(g.got.map { fields(it.rest).first.firstOrNull().orEmpty() })
+        return parts.joinToString(SEP)
     }
 
     /** Lower case, without accents. */
@@ -60,12 +103,17 @@ object LinkDisplay {
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
 
     /** Every word of the query must occur in the title, URL or a name; case and accents do not matter. */
-    fun matches(e: LinkEntry, query: String): Boolean {
+    fun matches(e: LinkEntry, query: String): Boolean = matchesAll(listOf(e.title.orEmpty(), e.url), e.sent + e.got, query)
+
+    /** The same over a grouped link: every title it ever had, its URL, and the names of every share. */
+    fun matches(g: LinkGroup, query: String): Boolean = matchesAll(g.titles + g.url, g.sent + g.got, query)
+
+    private fun matchesAll(texts: List<String>, marks: List<LinkMark>, query: String): Boolean {
         val words = fold(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return true
         val hay = fold(buildString {
-            append(e.title.orEmpty()).append('\n').append(e.url)
-            for (m in e.sent + e.got) { append('\n'); append(fields(m.rest).first.joinToString(SEP)) }
+            append(texts.joinToString("\n"))
+            for (m in marks) { append('\n'); append(fields(m.rest).first.joinToString(SEP)) }
         })
         return words.all { it in hay }
     }
