@@ -1,5 +1,8 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -50,9 +53,9 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
         title = {
             Text(
                 when {
-                    n == null -> "Choose a node"
-                    b == null -> "Choose a being" + if (nodes.size > 1) " on $nodeLabel" else ""
-                    else -> "${b.label}: where?"
+                    n == null -> stringResource(R.string.choose_node)
+                    b == null -> if (nodes.size > 1) stringResource(R.string.choose_being_on, nodeLabel) else stringResource(R.string.choose_being)
+                    else -> stringResource(R.string.being_where, b.label)
                 }
             )
         },
@@ -61,32 +64,32 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
                 if (n == null) {
                     nodes.forEach { x ->
                         TextButton(onClick = { node = x; vm.loadRecipients(x.id) }) {
-                            Text(x.nodeName.ifBlank { x.url } + if (x.home) " (home)" else "")
+                            Text(x.nodeName.ifBlank { x.url } + if (x.home) stringResource(R.string.home_suffix) else "")
                         }
                     }
                 } else if (b == null) {
-                    if (recipients.isEmpty()) Text(if (busy) "Loading..." else "No beings available.")
+                    if (recipients.isEmpty()) Text(stringResource(if (busy) R.string.loading else R.string.no_beings))
                     val groups = recipients.groupBy { it.kind == "person" }
                     groups[false]?.let { beings ->
-                        if (groups[true] != null) Text("Beings", style = MaterialTheme.typography.labelMedium)
+                        if (groups[true] != null) Text(stringResource(R.string.beings), style = MaterialTheme.typography.labelMedium)
                         beings.forEach { r ->
                             TextButton(onClick = { pickBeing(r, n) }) { Text(r.label) }
                         }
                     }
                     groups[true]?.let { people ->
-                        Text("People", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.people), style = MaterialTheme.typography.labelMedium)
                         people.forEach { r ->
                             TextButton(onClick = { pickBeing(r, n) }) { Text(r.label) }
                         }
                     }
                 } else {
-                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search groups") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.search_groups)) }, modifier = Modifier.fillMaxWidth())
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                        item { TextButton(onClick = { onPick(b) }) { Text("Own chat") } }
+                        item { TextButton(onClick = { onPick(b) }) { Text(stringResource(R.string.own_chat)) } }
                         val shown = conversations.filter {
                             query.isBlank() || it.title.contains(query, true) || it.surface.contains(query, true)
                         }
-                        if (busy && conversations.isEmpty()) item { Text("Loading...") }
+                        if (busy && conversations.isEmpty()) item { Text(stringResource(R.string.loading)) }
                         items(shown, key = { it.conversation }) { c ->
                             TextButton(onClick = { onPick(b.copy(conversation = c.conversation, label = "${b.label}.${c.title}")) }) {
                                 Column(Modifier.fillMaxWidth()) {
@@ -99,10 +102,10 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
         dismissButton = {
-            if (b != null) TextButton(onClick = { being = null }) { Text("Back") }
-            else if (n != null && nodes.size > 1) TextButton(onClick = { node = null }) { Text("Back") }
+            if (b != null) TextButton(onClick = { being = null }) { Text(stringResource(R.string.back)) }
+            else if (n != null && nodes.size > 1) TextButton(onClick = { node = null }) { Text(stringResource(R.string.back)) }
         }
     )
 }
@@ -122,31 +125,31 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     }
     AlertDialog(
         onDismissRequest = { vm.share(null) },
-        title = { Text(if (s.uris.isNotEmpty()) "Shared ${s.uris.size} file(s)" else if (isLink) "Clean link" else "Shared text") },
+        title = { Text(if (s.uris.isNotEmpty()) pluralStringResource(R.plurals.shared_files, s.uris.size, s.uris.size) else stringResource(if (isLink) R.string.clean_link else R.string.shared_text)) },
         text = {
             Column {
                 if (s.logged > 0) {
                     Text(
-                        if (s.logged == 1) "Saved to Links." else "Saved ${s.logged} links to Links.",
+                        pluralStringResource(R.plurals.saved_links, s.logged, s.logged),
                         style = MaterialTheme.typography.labelMedium
                     )
                 } else if (isLink) {
-                    Text("Not saved to Links.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.not_saved_links), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium)
                 }
                 if (isLink) {
                     Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 8)
-                    s.source?.let { Text("from $it", style = MaterialTheme.typography.labelSmall) }
-                    TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text("Copy") }
-                    TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text("Share again") }
+                    s.source?.let { Text(stringResource(R.string.from_app, it), style = MaterialTheme.typography.labelSmall) }
+                    TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text(stringResource(R.string.copy)) }
+                    TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text(stringResource(R.string.share_again)) }
                 }
-                if (pairing.isEmpty()) Text("Pair a node in Settings to send this to a being.")
-                else TextButton(onClick = { picking = true }) { Text("Send to being") }
+                if (pairing.isEmpty()) Text(stringResource(R.string.pair_in_settings))
+                else TextButton(onClick = { picking = true }) { Text(stringResource(R.string.send_to_being)) }
                 if (s.uris.isEmpty() && text.isNotBlank()) {
-                    TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text(if (isLink) "Save" else "New note") }
+                    TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.share(null) }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = { vm.share(null) }) { Text(stringResource(R.string.close)) } }
     )
 }
 
@@ -157,17 +160,16 @@ fun UpdateDialog(vm: AppViewModel) {
     val candidate = info.channel == "candidate"
     AlertDialog(
         onDismissRequest = { vm.dismissUpdate() },
-        title = { Text(if (candidate) "Try new version" else "Update available") },
+        title = { Text(stringResource(if (candidate) R.string.try_new_version else R.string.update_available)) },
         text = {
             val from by vm.updateFrom.collectAsState()
             Text(
-                "Version ${info.versionName} (${humanSize(info.size)}) from $from. You have ${vm.installedName}." +
-                    if (candidate) "\n\nThis is a candidate build that has not been confirmed yet. It installs over this app and keeps " +
-                        "your notes and nodes. If it fails to open twice, the app starts in safe mode, and the stable build can be installed over it." else ""
+                stringResource(R.string.update_text, info.versionName, humanSize(info.size), from, vm.installedName) +
+                    if (candidate) "\n\n" + stringResource(R.string.update_candidate_text) else ""
             )
         },
-        confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text(if (candidate) "Install candidate" else "Download and install") } },
-        dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text("Later") } }
+        confirmButton = { TextButton(onClick = { vm.installUpdate(info) }) { Text(stringResource(if (candidate) R.string.install_candidate else R.string.download_install)) } },
+        dismissButton = { TextButton(onClick = { vm.dismissUpdate() }) { Text(stringResource(R.string.later)) } }
     )
 }
 

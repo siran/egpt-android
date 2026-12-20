@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,23 +49,22 @@ fun OfflineChats(vm: AppViewModel, nodeBack: Boolean, onOpenChats: () -> Unit) {
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp)) {
             val on = MaterialTheme.colorScheme.onSecondaryContainer
             if (nodeBack) {
-                Text("A node is answering again.", color = on, style = MaterialTheme.typography.titleSmall)
-                TextButton(onClick = onOpenChats) { Text("Open chats") }
+                Text(stringResource(R.string.node_back), color = on, style = MaterialTheme.typography.titleSmall)
+                TextButton(onClick = onOpenChats) { Text(stringResource(R.string.open_chats)) }
             } else {
                 Text(
-                    if (nodes.isEmpty()) "No node is paired." else "No node is reachable.",
+                    stringResource(if (nodes.isEmpty()) R.string.no_node_paired else R.string.no_node_reachable),
                     color = on, style = MaterialTheme.typography.titleSmall
                 )
                 Text(
-                    if (nodes.isEmpty()) "Notes work as always. Pair a node in Settings to chat."
-                    else "Pick a chat and write: the message is kept as a note and sent when that node answers.",
+                    stringResource(if (nodes.isEmpty()) R.string.offline_hint_none else R.string.offline_hint),
                     color = on, style = MaterialTheme.typography.bodySmall
                 )
             }
         }
         if (nodes.isNotEmpty() && all.isEmpty()) {
             Text(
-                "No chats cached yet. They are saved the next time a node answers.",
+                stringResource(R.string.no_chats_cached),
                 modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall
             )
         }
@@ -85,12 +86,12 @@ fun OfflineChats(vm: AppViewModel, nodeBack: Boolean, onOpenChats: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 draft, { vm.offlineDraft.value = it }, modifier = Modifier.weight(1f), maxLines = 4,
-                placeholder = { Text(if (selected == null) "Pick a chat above" else "Message") }
+                placeholder = { Text(stringResource(if (selected == null) R.string.pick_chat else R.string.message)) }
             )
             Button(
                 onClick = { selected?.let { (n, c) -> vm.queueOutbox(draft, n, c) } },
                 enabled = selected != null && draft.isNotBlank()
-            ) { Text("Save") }
+            ) { Text(stringResource(R.string.save)) }
         }
     }
 }

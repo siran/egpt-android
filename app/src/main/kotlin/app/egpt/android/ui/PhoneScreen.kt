@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -76,19 +78,18 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_BACKGROUND_LOCATION) != PackageManager.PERMISSION_GRANTED
             ) background.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         } else {
-            vm.info.value = "Location permission denied"
+            vm.info.value = ctx.getString(R.string.location_denied)
         }
     }
 
-    Header("Phone", onBack = back)
+    Header(stringResource(R.string.phone_title), onBack = back)
     Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (target == null) {
-            Text("The phone features work only with one of your own operator nodes, and none is paired.")
+            Text(stringResource(R.string.phone_no_node))
             return@Column
         }
         Text(
-            "Read-only. The node ${target.nodeName.ifBlank { "" }} can ask this phone for the capabilities below, " +
-                "and only while their switch is on. Every request is listed in the log.",
+            stringResource(R.string.phone_intro, target.nodeName),
             style = MaterialTheme.typography.bodySmall
         )
 
@@ -99,30 +100,29 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
             },
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
-        ) { Text("Stop all", style = MaterialTheme.typography.titleLarge) }
+        ) { Text(stringResource(R.string.stop_all), style = MaterialTheme.typography.titleLarge) }
 
-        SwitchRow("Notification mirror", mirror) { on ->
+        SwitchRow(stringResource(R.string.mirror_title), mirror) { on ->
             mirror = on
             PhonePrefs.setMirror(ctx, on)
         }
         Text(
-            "Sends notifications from the apps you pick to the node. Banking, wallets, authenticators, password managers, " +
-                "one-time codes, ongoing and progress notifications are never sent.",
+            stringResource(R.string.mirror_text),
             style = MaterialTheme.typography.bodySmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }) {
-                Text(if (granted) "Notification access: granted" else "Grant notification access")
+                Text(stringResource(if (granted) R.string.access_granted else R.string.access_grant))
             }
-            OutlinedButton(onClick = { picker = true }) { Text("Choose apps (${PhonePrefs.allowed(ctx).size})") }
+            OutlinedButton(onClick = { picker = true }) { Text(stringResource(R.string.choose_apps, PhonePrefs.allowed(ctx).size)) }
         }
-        if (queued > 0) Text("$queued waiting to upload", style = MaterialTheme.typography.bodySmall)
+        if (queued > 0) Text(stringResource(R.string.waiting_upload, queued), style = MaterialTheme.typography.bodySmall)
 
-        SwitchRow("Battery", battery) { on ->
+        SwitchRow(stringResource(R.string.battery), battery) { on ->
             battery = on
             PhonePrefs.setBattery(ctx, on)
         }
-        SwitchRow("Location", location) { on ->
+        SwitchRow(stringResource(R.string.location), location) { on ->
             if (!on) {
                 location = false
                 PhonePrefs.setLocation(ctx, false)
@@ -131,13 +131,13 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
             }
         }
         Text(
-            "One-shot position when asked. To answer while the app is closed, location needs \"Allow all the time\" in the app's permissions.",
+            stringResource(R.string.location_text),
             style = MaterialTheme.typography.bodySmall
         )
 
         HorizontalDivider()
-        Text("Log (last ${log.size})", style = MaterialTheme.typography.titleSmall)
-        if (log.isEmpty()) Text("Nothing yet.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.log_last, log.size), style = MaterialTheme.typography.titleSmall)
+        if (log.isEmpty()) Text(stringResource(R.string.nothing_yet), style = MaterialTheme.typography.bodySmall)
         log.asReversed().forEach {
             Text(
                 PhoneLog.format(it), style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
@@ -176,10 +176,10 @@ private fun AppPicker(onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Apps to mirror") },
+        title = { Text(stringResource(R.string.apps_to_mirror)) },
         text = {
             Column {
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.search)) }, modifier = Modifier.fillMaxWidth())
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(apps.filter { query.isBlank() || it.label.contains(query, true) }, key = { it.pkg }) { a ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -193,6 +193,6 @@ private fun AppPicker(onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
+        confirmButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.done)) } }
     )
 }

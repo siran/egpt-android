@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -78,7 +80,7 @@ fun NotificationSettings(vm: AppViewModel) {
     }
 
     fun start() {
-        Notifications.start(ctx)?.let { vm.info.value = "Start failed: ${describeError(it)}" }
+        Notifications.start(ctx)?.let { vm.info.value = ctx.getString(R.string.start_failed, describeError(it)) }
     }
     /** Android's own "let it run in the background?" question, or its list when the phone has no such question. */
     fun askExempt() {
@@ -95,13 +97,13 @@ fun NotificationSettings(vm: AppViewModel) {
         if (!isExempt()) askExempt()
     }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) vm.info.value = "Notification permission denied; allow it in system settings"
+        if (!granted) vm.info.value = ctx.getString(R.string.permission_denied)
         turnOn()
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Notifications", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.notifications), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
             Switch(checked = enabled, onCheckedChange = { on ->
                 if (!on) {
                     enabled = false
@@ -118,14 +120,14 @@ fun NotificationSettings(vm: AppViewModel) {
         if (enabled) {
             var workDone by remember { mutableStateOf(prefs.workDone) }
             var showRunning by remember { mutableStateOf(prefs.showRunning) }
-            LabelSwitch("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
-            LabelSwitch("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
+            LabelSwitch(stringResource(R.string.notify_work_done), workDone) { workDone = it; prefs.workDone = it }
+            LabelSwitch(stringResource(R.string.show_running), showRunning) { showRunning = it; prefs.showRunning = it }
             var health by remember { mutableStateOf(prefs.healthAlerts) }
-            LabelSwitch("Alert when a node or one of its networks goes down", health) { health = it; prefs.healthAlerts = it }
+            LabelSwitch(stringResource(R.string.alert_down), health) { health = it; prefs.healthAlerts = it }
             if (health) {
                 nodes.filter { it.notify }.forEach { n ->
                     var on by remember(n.id) { mutableStateOf(!prefs.isMuted(healthMuteKey(n.id))) }
-                    LabelSwitch("Health alerts: " + n.nodeName.ifBlank { n.url }, on) { on = it; prefs.setMuted(healthMuteKey(n.id), !it) }
+                    LabelSwitch(stringResource(R.string.health_alerts_for, n.nodeName.ifBlank { n.url }), on) { on = it; prefs.setMuted(healthMuteKey(n.id), !it) }
                 }
                 OutlinedButton(onClick = {
                     try {
@@ -135,33 +137,33 @@ fun NotificationSettings(vm: AppViewModel) {
                                 .putExtra(Settings.EXTRA_CHANNEL_ID, CH_HEALTH)
                         )
                     } catch (_: Exception) {}
-                }) { Text("Health alert sound") }
+                }) { Text(stringResource(R.string.health_sound)) }
             }
-            OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
+            OutlinedButton(onClick = { muteDialog = true }) { Text(stringResource(R.string.muted_chats)) }
             // The switch shows what Android has set. Only the user can take it back, in the phone's own screen.
-            LabelSwitch("Keep connected with power saving on", exempt) { on ->
+            LabelSwitch(stringResource(R.string.keep_connected), exempt) { on ->
                 if (on) askExempt()
                 else try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
             }
         }
-        TextButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide diagnostics" else "Diagnostics") }
+        TextButton(onClick = { diagnostics = !diagnostics }) { Text(stringResource(if (diagnostics) R.string.hide_diag else R.string.diag)) }
         if (diagnostics) {
             Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (enabled) OutlinedButton(onClick = { start() }) { Text("Retry") }
+                if (enabled) OutlinedButton(onClick = { start() }) { Text(stringResource(R.string.retry)) }
                 OutlinedButton(onClick = {
                     val r = Notifier.test(ctx)
                     Diag.log(ctx, "test notification: $r")
                     vm.info.value = r
-                }) { Text("Test") }
+                }) { Text(stringResource(R.string.test)) }
                 OutlinedButton(onClick = {
                     val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
                     ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
-                    vm.info.value = "Diagnostics copied"
-                }) { Text("Copy diagnostics") }
+                    vm.info.value = ctx.getString(R.string.diag_copied)
+                }) { Text(stringResource(R.string.copy_diag)) }
             }
             Text(
-                "Messages arrive over a persistent connection to your own node. No Google services are used.",
+                stringResource(R.string.connection_note),
                 style = MaterialTheme.typography.bodySmall
             )
         }
@@ -187,9 +189,9 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
     LaunchedEffect(Unit) { vm.refreshChats() }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("Muted chats") },
+        title = { Text(stringResource(R.string.muted_chats)) },
         text = {
-            if (chats.isEmpty()) Text("No chats yet.")
+            if (chats.isEmpty()) Text(stringResource(R.string.no_chats))
             LazyColumn {
                 items(chats, key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +204,7 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
                 }
             }
         },
-        confirmButton = { TextButton(onClick = close) { Text("Done") } }
+        confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.done)) } }
     )
 }
 

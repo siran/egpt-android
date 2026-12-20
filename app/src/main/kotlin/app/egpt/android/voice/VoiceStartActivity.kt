@@ -1,5 +1,8 @@
 package app.egpt.android.voice
 
+import app.egpt.android.ui.Lang
+import android.content.Context
+import app.egpt.android.R
 import android.Manifest
 import android.app.Activity
 import android.appwidget.AppWidgetManager
@@ -16,11 +19,15 @@ import android.widget.Toast
 class VoiceStartActivity : Activity() {
     private var widgetId = AppWidgetManager.INVALID_APPWIDGET_ID
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(Lang.wrap(base))
+    }
+
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
         if (VoiceState.recording) {
-            Toast.makeText(this, "Already recording a voice note", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, getString(R.string.already_recording), Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -37,14 +44,14 @@ class VoiceStartActivity : Activity() {
         val mic = perms.indexOf(Manifest.permission.RECORD_AUDIO)
         if (mic >= 0 && res.getOrNull(mic) == PackageManager.PERMISSION_GRANTED) go()
         else {
-            Toast.makeText(this, "The microphone is needed to record", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, getString(R.string.mic_needed), Toast.LENGTH_LONG).show()
             finish()
         }
     }
 
     private fun go() {
         val t = VoiceWidgetPrefs.get(this, widgetId)
-        if (t == null) Toast.makeText(this, "Choose a chat for this widget first", Toast.LENGTH_SHORT).show()
+        if (t == null) Toast.makeText(this, getString(R.string.choose_chat_first), Toast.LENGTH_SHORT).show()
         else VoiceRecorderService.start(this, widgetId, t)
         finish()
     }

@@ -1,5 +1,8 @@
 package app.egpt.android
 
+import androidx.annotation.StringRes
+import app.egpt.android.voice.VoiceWidgetProvider
+import app.egpt.android.ui.Lang
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -212,6 +215,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The phone's counter switch changed: every node's page draws its list again. */
     fun chatsCountChanged() = holders.values.forEach { it.countChanged() }
 
+    /** The language changed (Settings, or the system's per-app choice): every open page loads again in it, and what the system shows is renamed. */
+    fun languageChanged() {
+        holders.values.forEach { it.reload() }
+        window?.reload()
+        try { Notifier.ensureChannels(ctx) } catch (_: Exception) {}
+        try { VoiceWidgetProvider.refreshAll(ctx) } catch (_: Exception) {}
+    }
+
+    private fun str(@StringRes id: Int, vararg args: Any): String = Lang.str(ctx, id, *args)
+
     private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
     private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
     private fun api(): NodeApi? = apiFor(null)
@@ -261,7 +274,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val label = chat.title.ifBlank { chat.being }
         notes.saveOutbox(text.trim(), Outbox(node.id, node.nodeName, chat.id, label, UUID.randomUUID().toString()))
         offlineDraft.value = ""
-        info.value = "Saved to Notes. It is sent to $label when ${node.nodeName.ifBlank { "the node" }} answers."
+        info.value = str(R.string.saved_to_notes, label, node.nodeName.ifBlank { str(R.string.node_the) })
         probeNodes()
     }
 
@@ -436,7 +449,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun sendNote(noteText: String, to: Recipient) = run {
         val t = targetFor(to.nodeId) ?: return@run
         t.sendNote(to, noteText)
-        info.value = "Sent to ${to.label}"
+        info.value = str(R.string.sent_to, to.label)
     }
 
     // ---- files, share, updates ----
@@ -486,14 +499,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 n
             } ?: -1L
         }
-        if (size > MAX_UPLOAD) throw IOException("$name is ${size / 1048576} MB; the node accepts at most 50 MB")
+        if (size > MAX_UPLOAD) throw IOException(str(R.string.file_too_big, name, size / 1048576))
         val mime = cr.getType(uri) ?: "application/octet-stream"
-        val report = progress("Uploading $name")
-        transfer.value = Transfer("Uploading $name", 0f)
+        val report = progress(str(R.string.uploading, name))
+        transfer.value = Transfer(str(R.string.uploading, name), 0f)
         try {
             api.upload(
                 chatId, name, mime, size, caption, UUID.randomUUID().toString(),
-                { cr.openInputStream(uri) ?: throw IOException("Cannot read $name") }
+                { cr.openInputStream(uri) ?: throw IOException(str(R.string.cannot_read, name)) }
             ) { report(it, size) }
         } finally {
             transfer.value = null
@@ -515,7 +528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = apiFor(nodeId) ?: return@run
         val owner = nodeById(nodeId)?.id.orEmpty()
         val dest = File(ctx.cacheDir, "downloads/${safe(owner)}/${safe(f.id)}/${safe(f.name)}")
-        if (!(f.size > 0 && dest.exists() && dest.length() == f.size)) fetch(api, f.id, dest, "Downloading ${f.name}")
+        if (!(f.size > 0 && dest.exists() && dest.length() == f.size)) fetch(api, f.id, dest, str(R.string.downloading, f.name))
         view(dest, f.mime)
     }
 
@@ -525,7 +538,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             intents.tryEmit(
                 Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${ctx.packageName}"))
             )
-            info.value = "Allow installs from this app, then tap the file again"
+            info.value = str(R.string.allow_installs)
             return
         }
         val type = when {
@@ -552,7 +565,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun checkUpdate() = run {
         val eligible = _nodes.value.filter { !it.guest }
         val home = eligible.firstOrNull { it.home } ?: eligible.firstOrNull()
-        if (home == null) { info.value = "Updates come from operator nodes only, and none is paired"; return@run }
+        if (home == null) { info.value = str(R.string.updates_operator_only); return@run }
         val candidates = listOf(home) + eligible.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
         var lastError: Exception? = null
         for (n in candidates) {
@@ -562,8 +575,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 updateFrom.value = n.nodeName
                 candidate.value = cand?.takeIf { it.versionCode > installedCode }
                 when {
-                    stable == null -> info.value = "${n.nodeName.ifBlank { "The node" }} offers no stable update"
-                    stable.versionCode <= installedCode -> info.value = "Up to date ($installedName)"
+                    stable == null -> info.value = str(R.string.no_stable_update, n.nodeName.ifBlank { str(R.string.node_the_cap) })
+                    stable.versionCode <= installedCode -> info.value = str(R.string.up_to_date, installedName)
                     else -> update.value = stable
                 }
                 return@run
@@ -579,11 +592,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val source = node(updateNodeId) ?: homeNode() ?: return@run
         update.value = null
         val dest = File(ctx.cacheDir, "updates/egpt-android-${u.versionCode}.apk")
-        fetch(NodeApi(source.url, source.token), u.fileId, dest, "Downloading ${u.versionName}")
+        fetch(NodeApi(source.url, source.token), u.fileId, dest, str(R.string.downloading, u.versionName))
         val problem = withContext(Dispatchers.IO) { ApkVerify.check(ctx, dest) }
         if (problem != null) {
             dest.delete()
-            error.value = "Update refused: $problem"
+            error.value = str(R.string.update_refused, problem)
             return@run
         }
         view(dest, APK_MIME)
@@ -598,7 +611,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun copyText(text: String) {
         ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", text))
-        info.value = "Copied"
+        info.value = str(R.string.copied)
     }
 
     /** Android's chooser with the text; eGPT itself is left out of it. */

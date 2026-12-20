@@ -28,6 +28,7 @@
         android:name=".EgptApp"
         android:allowBackup="false"
         android:label="eGPT"
+        android:localeConfig="@xml/locales_config"
         android:resizeableActivity="true"
         android:theme="@style/Theme.Egpt">
         <activity
@@ -69,7 +70,7 @@
         <service
             android:name=".phone.MirrorService"
             android:exported="true"
-            android:label="eGPT notification mirror"
+            android:label="@string/mirror_service_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />

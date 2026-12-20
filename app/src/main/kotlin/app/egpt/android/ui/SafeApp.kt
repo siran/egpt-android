@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -50,14 +52,14 @@ fun CrashScreen(trace: String, onContinue: () -> Unit) {
     val ctx = LocalContext.current
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("The app crashed last time", style = MaterialTheme.typography.titleLarge)
-            Text("Copy the trace and send it along. Your notes and paired nodes are untouched.", style = MaterialTheme.typography.bodySmall)
+            Text(stringResource(R.string.crashed_last), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.crash_copy_hint), style = MaterialTheme.typography.bodySmall)
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 Text(trace, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { copy(ctx, "egpt crash", trace) }) { Text("Copy") }
-                Button(onClick = onContinue) { Text("Continue") }
+                OutlinedButton(onClick = { copy(ctx, "egpt crash", trace) }) { Text(stringResource(R.string.copy)) }
+                Button(onClick = onContinue) { Text(stringResource(R.string.continue_)) }
             }
         }
     }
@@ -74,16 +76,16 @@ fun SafeApp(crash: String?, dismissCrash: () -> Unit) {
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding()) {
             Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text("Safe mode", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.safe_mode), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    "The app crashed twice while starting. Nothing is probing the network and no web view is open.",
+                    stringResource(R.string.safe_text),
                     style = MaterialTheme.typography.bodySmall
                 )
-                Button(onClick = { CrashLog.resetSafeMode(ctx); (ctx as? Activity)?.recreate() }) { Text("Try full mode") }
+                Button(onClick = { CrashLog.resetSafeMode(ctx); (ctx as? Activity)?.recreate() }) { Text(stringResource(R.string.try_full)) }
             }
             Row(Modifier.fillMaxWidth()) {
-                TextButton(onClick = { tab = 0 }, modifier = Modifier.weight(1f)) { Text(if (tab == 0) "[Notes]" else "Notes") }
-                TextButton(onClick = { tab = 1 }, modifier = Modifier.weight(1f)) { Text(if (tab == 1) "[Node]" else "Node") }
+                TextButton(onClick = { tab = 0 }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.tab_notes).let { if (tab == 0) "[$it]" else it }) }
+                TextButton(onClick = { tab = 1 }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.tab_node).let { if (tab == 1) "[$it]" else it }) }
             }
             HorizontalDivider()
             if (tab == 0) SafeNotes() else SafeNode(crash, dismissCrash)
@@ -105,15 +107,15 @@ private fun SafeNotes() {
                 Button(onClick = {
                     if (text.isNotBlank()) store.save(editing!!.ifBlank { null }, text)
                     editing = null
-                }) { Text("Save") }
-                OutlinedButton(onClick = { editing?.takeIf { it.isNotBlank() }?.let { store.delete(it) }; editing = null }) { Text("Delete") }
-                TextButton(onClick = { editing = null }) { Text("Back") }
+                }) { Text(stringResource(R.string.save)) }
+                OutlinedButton(onClick = { editing?.takeIf { it.isNotBlank() }?.let { store.delete(it) }; editing = null }) { Text(stringResource(R.string.delete)) }
+                TextButton(onClick = { editing = null }) { Text(stringResource(R.string.back)) }
             }
         }
         return
     }
     Column(Modifier.fillMaxSize()) {
-        Button(onClick = { text = ""; editing = "" }, modifier = Modifier.padding(12.dp)) { Text("New note") }
+        Button(onClick = { text = ""; editing = "" }, modifier = Modifier.padding(12.dp)) { Text(stringResource(R.string.new_note)) }
         LazyColumn(Modifier.fillMaxSize()) {
             items(notes, key = { it.id }) { n ->
                 Column(Modifier.fillMaxWidth().clickable { text = n.text; editing = n.id }.padding(16.dp)) {
@@ -138,19 +140,19 @@ private fun SafeNode(crash: String?, dismissCrash: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Paired nodes", style = MaterialTheme.typography.titleSmall)
-        if (nodes.isEmpty()) Text("None.")
-        nodes.forEach { Text("${it.nodeName.ifBlank { "node" }}${if (it.home) " (home)" else ""}  ${it.url}", style = MaterialTheme.typography.bodySmall) }
+        Text(stringResource(R.string.paired_nodes), style = MaterialTheme.typography.titleSmall)
+        if (nodes.isEmpty()) Text(stringResource(R.string.none_dot))
+        nodes.forEach { Text("${it.nodeName.ifBlank { stringResource(R.string.node_default) }}${if (it.home) stringResource(R.string.home_suffix) else ""}  ${it.url}", style = MaterialTheme.typography.bodySmall) }
         if (crash != null) {
-            Text("Last crash", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.last_crash), style = MaterialTheme.typography.titleSmall)
             Text(crash, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { copy(ctx, "egpt crash", crash) }) { Text("Copy trace") }
-                TextButton(onClick = dismissCrash) { Text("Dismiss") }
+                OutlinedButton(onClick = { copy(ctx, "egpt crash", crash) }) { Text(stringResource(R.string.copy_trace)) }
+                TextButton(onClick = dismissCrash) { Text(stringResource(R.string.dismiss)) }
             }
         }
-        Text("Diagnostics", style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.diag), style = MaterialTheme.typography.titleSmall)
         Text(report, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-        OutlinedButton(onClick = { copy(ctx, "egpt diagnostics", report) }) { Text("Copy diagnostics") }
+        OutlinedButton(onClick = { copy(ctx, "egpt diagnostics", report) }) { Text(stringResource(R.string.copy_diag)) }
     }
 }

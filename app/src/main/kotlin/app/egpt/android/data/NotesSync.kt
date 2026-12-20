@@ -1,5 +1,7 @@
 package app.egpt.android.data
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.content.Context
 import app.egpt.android.links.LinksLog
 import app.egpt.android.net.ApiException
@@ -25,7 +27,7 @@ import java.util.Locale
  */
 object NotesSync {
     private val lock = Mutex()
-    val status = MutableStateFlow("Not synced yet")
+    val status = MutableStateFlow("")
     @Volatile var lastOkAt = 0L
 
     private const val DEL = "DEL"
@@ -78,10 +80,10 @@ object NotesSync {
         val nodes = syncNodes(ctx)
         if (nodes.isEmpty()) {
             store.all().filter { it.deleted }.forEach { store.removeHard(it.id) }
-            status.value = "Notes are local only: no node is paired"
+            status.value = Lang.str(ctx, R.string.sync_local)
             return@withLock false
         }
-        status.value = "Syncing..."
+        status.value = Lang.str(ctx, R.string.syncing)
         val results = LinkedHashMap<String, Result>()
         val unreachable = mutableSetOf<String>()
         var loops = 0
@@ -103,16 +105,16 @@ object NotesSync {
 
         val home = nodes.first()
         val hr = results[home.id]
-        val name = home.nodeName.ifBlank { "home node" }
+        val name = home.nodeName.ifBlank { Lang.str(ctx, R.string.home_node) }
         val others = nodes.drop(1).joinToString(", ") {
             val ok = results[it.id]?.ok == true
-            (it.nodeName.ifBlank { "node" }) + if (ok) " ok" else " not reachable"
+            (it.nodeName.ifBlank { Lang.str(ctx, R.string.node_default) }) + " " + Lang.str(ctx, if (ok) R.string.ok_ else R.string.not_reachable_short)
         }
         if (hr?.ok == true) lastOkAt = System.currentTimeMillis()
         status.value = when {
-            hr?.ok == true -> "Synced with $name at ${hm(lastOkAt)}" + if (others.isNotEmpty()) " ($others)" else ""
-            hr?.error != null -> "Notes not synced with $name: ${hr.error}" + if (others.isNotEmpty()) " ($others)" else ""
-            else -> "Local only: $name is not reachable. Notes sync when it answers." + if (others.isNotEmpty()) " ($others)" else ""
+            hr?.ok == true -> Lang.str(ctx, R.string.sync_ok, name, hm(lastOkAt)) + if (others.isNotEmpty()) " ($others)" else ""
+            hr?.error != null -> Lang.str(ctx, R.string.sync_fail, name, hr.error) + if (others.isNotEmpty()) " ($others)" else ""
+            else -> Lang.str(ctx, R.string.sync_unreachable, name) + if (others.isNotEmpty()) " ($others)" else ""
         }
         hr?.ok == true
     }
@@ -120,7 +122,7 @@ object NotesSync {
     private suspend fun syncNode(ctx: Context, store: NotesStore, node: Pairing, skip: Set<String>): Result {
         val st = load(ctx, node)
         val api = NodeApi(node.url, node.token)
-        val name = node.nodeName.ifBlank { "node" }
+        val name = node.nodeName.ifBlank { Lang.str(ctx, R.string.node_default) }
         return try {
             val (remote, now) = api.notes(st.since)
             pull(ctx, store, st, remote, emptySet())

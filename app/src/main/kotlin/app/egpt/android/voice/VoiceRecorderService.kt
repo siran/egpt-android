@@ -1,5 +1,7 @@
 package app.egpt.android.voice
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -90,7 +92,7 @@ class VoiceRecorderService : Service() {
             Diag.log(this, "voice: could not start recording: ${e.javaClass.simpleName}: ${e.message}")
             try { r?.release() } catch (_: Exception) {}
             f.delete()
-            main.post { Toast.makeText(applicationContext, "Couldn't start recording", Toast.LENGTH_SHORT).show() }
+            main.post { Toast.makeText(applicationContext, Lang.str(this, R.string.rec_start_failed), Toast.LENGTH_SHORT).show() }
             stopSelfIfIdle(force = true)
             return
         }
@@ -173,20 +175,20 @@ class VoiceRecorderService : Service() {
         val wall = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - startedAtElapsed)
         return NotificationCompat.Builder(this, CH_VOICE)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Recording a voice note")
-            .setContentText("To $label")
+            .setContentTitle(Lang.str(this, R.string.recording_note))
+            .setContentText(Lang.str(this, R.string.to_label, label))
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setWhen(wall).setUsesChronometer(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
-            .addAction(action(ACTION_STOP, "Stop & send", 1))
-            .addAction(action(ACTION_CANCEL, "Cancel", 2))
+            .addAction(action(ACTION_STOP, Lang.str(this, R.string.stop_send), 1))
+            .addAction(action(ACTION_CANCEL, Lang.str(this, R.string.cancel), 2))
             .build()
     }
 
     private fun sendingNotification(label: String): Notification =
         NotificationCompat.Builder(this, CH_VOICE)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Sending voice note").setContentText("To $label")
+            .setContentTitle(Lang.str(this, R.string.sending_note)).setContentText(Lang.str(this, R.string.to_label, label))
             .setOngoing(true).setSilent(true).build()
 
     override fun onDestroy() {

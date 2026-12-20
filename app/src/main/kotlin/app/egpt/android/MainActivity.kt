@@ -1,5 +1,9 @@
 package app.egpt.android
 
+import app.egpt.android.ui.Lang
+import android.content.Context
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import android.os.Bundle
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -92,7 +96,9 @@ import androidx.compose.material3.BadgedBox
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
-private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Settings("Settings") }
+private enum class Tab(@StringRes val label: Int) {
+    Notes(R.string.tab_notes), Links(R.string.tab_links), Chats(R.string.tab_chats), Settings(R.string.tab_settings)
+}
 
 /** The bottom bar, text only (NavigationBar is a fixed 80dp tall): 52dp plus the system inset. */
 @Composable
@@ -144,9 +150,15 @@ class MainActivity : ComponentActivity() {
         vmRef = null
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(Lang.wrap(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Android 13+: the language may have been changed in the system's per-app settings; the pages then load again.
+        if (Lang.syncFromSystem(this)) withVm { it.languageChanged() }
         val safe = CrashLog.safeMode(this)
         if (savedInstanceState == null) handleIntent(intent, safe)
         if (!safe) Notifications.ensureRunning(this)
@@ -307,7 +319,7 @@ private fun Root(vm: AppViewModel) {
                     it.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
                 }
                 context.startActivity(it)
-            } catch (e: Exception) { vm.error.value = "Cannot open: ${e.message}" }
+            } catch (e: Exception) { vm.error.value = context.getString(R.string.cannot_open, e.message) }
         }
     }
     BackHandler(enabled = detail != null) {
@@ -322,7 +334,7 @@ private fun Root(vm: AppViewModel) {
         bottomBar = {
             if (detail == null) TabBar {
                 Tab.entries.forEach {
-                    TabBarItem(selected = tab == it.name, onClick = { tab = it.name }) { Text(it.label, maxLines = 1) }
+                    TabBarItem(selected = tab == it.name, onClick = { tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
                 }
                 plugins.forEach { p ->
                     val key = PluginLogic.tabKey(p.name)

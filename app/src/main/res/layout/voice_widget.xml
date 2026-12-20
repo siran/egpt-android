@@ -48,7 +48,6 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:padding="6dp"
-        android:text="Cancel"
         android:textColor="#FFFFFFFF"
         android:textSize="12sp"
         android:visibility="gone" />

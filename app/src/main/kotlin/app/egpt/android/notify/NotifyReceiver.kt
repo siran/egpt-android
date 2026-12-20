@@ -1,5 +1,7 @@
 package app.egpt.android.notify
 
+import app.egpt.android.ui.Lang
+import app.egpt.android.R
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -38,9 +40,9 @@ class NotifyReceiver : BroadcastReceiver() {
                     val body = try {
                         val p = PairingStore(context).get(chat.nodeId) ?: throw IllegalStateException("Node no longer paired")
                         NodeApi(p.url, p.token).send(chat.id, text, UUID.randomUUID().toString())
-                        "You: $text"
+                        Lang.str(context, R.string.you_said, text)
                     } catch (e: Exception) {
-                        "Reply failed: ${describeError(e)}"
+                        Lang.str(context, R.string.reply_failed, describeError(e))
                     }
                     Notifier.showReply(context, chat, nid, summary, body)
                     pending.finish()

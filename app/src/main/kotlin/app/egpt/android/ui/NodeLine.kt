@@ -6,10 +6,10 @@ object NodeLine {
     fun version(v: String?): String? = v?.trim()?.takeIf { it.isNotEmpty() }?.let { "v" + it.removePrefix("v") }
 
     /** "health ok", or how many checks are not; null when the node reports none (a guest sees no health). */
-    fun health(h: Map<String, String>): String? = when {
+    fun health(h: Map<String, String>, ok: String = "health ok", notOk: String = "%d not ok"): String? = when {
         h.isEmpty() -> null
-        h.values.all { it == "ok" } -> "health ok"
-        else -> "${h.values.count { it != "ok" }} not ok"
+        h.values.all { it == "ok" } -> ok
+        else -> notOk.format(h.values.count { it != "ok" })
     }
 
     fun detail(state: String, version: String?, health: String?, host: String): String =

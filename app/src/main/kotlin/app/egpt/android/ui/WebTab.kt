@@ -1,5 +1,7 @@
 package app.egpt.android.ui
 
+import app.egpt.android.R
+import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
@@ -145,6 +147,10 @@ open class NativeBridge(
     /** The phone's switch for the number on new chats (Settings): "on", "off", or "" while never set. */
     @JavascriptInterface
     fun chatsCount(): String = if (onNode()) UiPrefs.chatsCount(appContext) else ""
+
+    /** The language of the app, "es" or "en": the choice in Settings, else the phone's. The page reads it before its own. */
+    @JavascriptInterface
+    fun lang(): String = if (onNode()) Lang.current(appContext) else ""
 
     /**
      * Reads [text] aloud, replacing what is being read. The text's language is detected (API 29+, else the device's);
@@ -499,6 +505,9 @@ class WebHolder(
         else pendingHash = hash
     }
 
+    /** Load the page again, so it asks the app for its language anew. */
+    fun reload() { if (pageLoaded) web?.reload() }
+
     /** Tell the page the phone's counter switch changed. */
     fun countChanged() = evalJs("window.dispatchEvent(new Event('egpt-count'))")
 
@@ -690,8 +699,8 @@ fun WebTab(vm: AppViewModel) {
     Column(Modifier.fillMaxSize()) {
         if (nodeRowShown(pageHasNode, webState)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (nodes.size > 1) web.nodeMenu.value = true }) {
-                Text(p.nodeName.ifBlank { "node" })
-                if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = "Switch node")
+                Text(p.nodeName.ifBlank { stringResource(R.string.node_default) })
+                if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.switch_node))
             }
         }
         // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
@@ -720,17 +729,17 @@ fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true,
         WebState.Revoked -> Column(
             Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally
         ) {
-            Text("Pair again", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.pair_again), style = MaterialTheme.typography.titleLarge)
             Text(
-                "The node no longer accepts this device. It may have been revoked.",
+                stringResource(R.string.revoked_text),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp)
             )
-            Button(onClick = { vm.unpair(holder.nodeId) }) { Text("Unpair and pair again") }
+            Button(onClick = { vm.unpair(holder.nodeId) }) { Text(stringResource(R.string.unpair_and_pair)) }
         }
         is WebState.Failed -> {
             val nodes by vm.nodes.collectAsState()
             val reach by vm.reach.collectAsState()
-            val name = vm.node(holder.nodeId)?.nodeName.orEmpty().ifBlank { "node" }
+            val name = vm.node(holder.nodeId)?.nodeName.orEmpty().ifBlank { stringResource(R.string.node_default) }
             LaunchedEffect(s) { vm.probeNodes() }
             val next = if (allowSwitch) nodes.firstOrNull { it.id != holder.nodeId && reach[it.id]?.up == true } else null
             Column(
@@ -738,11 +747,11 @@ fun WebContent(vm: AppViewModel, holder: WebHolder, allowSwitch: Boolean = true,
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 val onColor = MaterialTheme.colorScheme.onErrorContainer
-                Text(if (s.network) "$name is not reachable" else "$name: ${s.message}", color = onColor, style = MaterialTheme.typography.titleSmall)
+                Text(if (s.network) stringResource(R.string.not_reachable_named, name) else "$name: ${s.message}", color = onColor, style = MaterialTheme.typography.titleSmall)
                 if (s.network) Text(s.message, color = onColor, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { vm.probeNodes(); holder.retry() }) { Text("Retry") }
-                    next?.let { n -> TextButton(onClick = { vm.selectNode(n.id) }) { Text("Open ${n.nodeName.ifBlank { "next node" }}") } }
+                    TextButton(onClick = { vm.probeNodes(); holder.retry() }) { Text(stringResource(R.string.retry)) }
+                    next?.let { n -> TextButton(onClick = { vm.selectNode(n.id) }) { Text(stringResource(R.string.open_named, n.nodeName.ifBlank { stringResource(R.string.next_node) })) } }
                 }
             }
         }
