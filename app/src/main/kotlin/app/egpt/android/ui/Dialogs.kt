@@ -139,7 +139,7 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                     TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text("Copy") }
                     TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text("Share again") }
                 }
-                if (pairing.isEmpty()) Text("Pair a node on the Node tab to send this to a being.")
+                if (pairing.isEmpty()) Text("Pair a node in Settings to send this to a being.")
                 else TextButton(onClick = { picking = true }) { Text("Send to being") }
                 if (s.uris.isEmpty() && text.isNotBlank()) {
                     TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text(if (isLink) "Save" else "New note") }

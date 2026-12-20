@@ -191,6 +191,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** What each reachable node last said about itself (version, health), for the Settings cards. */
+    val briefs = MutableStateFlow(emptyMap<String, NodeBrief>())
+
+    /** Ask every node not known to be down for its status; a failure keeps what was known. */
+    fun refreshBriefs() {
+        viewModelScope.launch {
+            _nodes.value.filter { reach.value[it.id]?.up != false }.forEach { n ->
+                launch {
+                    try {
+                        val s = NodeApi(n.url, n.token).status()
+                        briefs.value = briefs.value + (n.id to NodeBrief(s.version, s.health))
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
+    /** The phone's counter switch changed: every node's page draws its list again. */
+    fun chatsCountChanged() = holders.values.forEach { it.countChanged() }
+
     private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
     private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
     private fun api(): NodeApi? = apiFor(null)
@@ -639,3 +660,6 @@ const val EXTRA_WINDOW = "egpt_window"
 const val EXTRA_WINDOW_NODE = "egpt_window_node"
 
 data class Reach(val up: Boolean?, val lastSeen: Long)
+
+/** A node's version and health map, as its /app/status gave them. */
+data class NodeBrief(val version: String, val health: Map<String, String>)

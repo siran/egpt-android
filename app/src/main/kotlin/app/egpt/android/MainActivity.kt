@@ -78,7 +78,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.ui.LinksScreen
 import app.egpt.android.ui.WebTab
-import app.egpt.android.ui.NodeScreen
+import app.egpt.android.ui.SettingsPage
+import app.egpt.android.ui.SettingsScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
 import app.egpt.android.ui.StatusScreen
@@ -91,7 +92,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
-private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Node("Node") }
+private enum class Tab(val label: String) { Notes("Notes"), Links("Links"), Chats("Chats"), Settings("Settings") }
 
 /** The bottom bar, text only (NavigationBar is a fixed 80dp tall): 52dp plus the system inset. */
 @Composable
@@ -114,7 +115,7 @@ private fun RowScope.TabBarItem(selected: Boolean, onClick: () -> Unit, label: @
     }
 }
 
-/** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone". */
+/** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone", "page:<route>" (a page the node serves). */
 class MainActivity : ComponentActivity() {
     private var vmRef: AppViewModel? = null
     private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vmRef?.micResult(it) }
@@ -334,7 +335,7 @@ private fun Root(vm: AppViewModel) {
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
             val d = detail
-            if (tab != Tab.Node.name || d != null) lastError?.let {
+            if (tab != Tab.Settings.name || d != null) lastError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
             }
             transfer?.let { t ->
@@ -345,12 +346,13 @@ private fun Root(vm: AppViewModel) {
             when {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
+                d != null && d.startsWith("page:") -> SettingsPage(vm, d.removePrefix("page:")) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
                 tab == Tab.Notes.name -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
                 tab == Tab.Links.name -> LinksScreen(vm)
                 tab == Tab.Chats.name -> WebTab(vm)
-                else -> NodeScreen(vm, { detail = "status" }, { detail = "phone" })
+                else -> SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
             }
         }
     }

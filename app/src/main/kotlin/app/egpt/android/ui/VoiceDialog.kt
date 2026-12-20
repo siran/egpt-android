@@ -1,0 +1,89 @@
+package app.egpt.android.ui
+
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+/** One row of the list: null name is the engine's own voice. */
+private data class Pick(val name: String?, val label: String)
+
+/**
+ * The voice for reading [lang] aloud, from the voices the phone has installed (no download). A row picks it; Try says a
+ * sentence with it. The engine is started here and shut down when the dialog closes.
+ */
+@Composable
+fun VoiceDialog(lang: String, langName: String, onPicked: (String?) -> Unit, close: () -> Unit) {
+    val ctx = LocalContext.current
+    var saved by remember { mutableStateOf(UiPrefs.voice(ctx, lang)) }
+    var voices by remember { mutableStateOf<List<Voice>?>(null) }   // null while the engine starts
+    var failed by remember { mutableStateOf(false) }
+    val engine = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(Unit) {
+        engine[0] = TextToSpeech(ctx.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) voices = try { engine[0]?.voices?.toList().orEmpty() } catch (e: Exception) { emptyList() }
+            else failed = true
+        }
+        onDispose { engine[0]?.stop(); engine[0]?.shutdown(); engine[0] = null }
+    }
+    val offered = VoiceChoice.offered(
+        voices.orEmpty().map {
+            VoiceOption(
+                it.name, it.locale.language, it.locale.country, it.isNetworkConnectionRequired,
+                it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) != true
+            )
+        },
+        lang
+    )
+    val chosen = VoiceChoice.current(offered, saved)?.name
+    val rows = listOf(Pick(null, "Automatic")) + offered.map { Pick(it.name, VoiceChoice.label(it)) }
+
+    fun tryVoice(name: String?) {
+        val t = engine[0] ?: return
+        val v = name?.let { n -> voices?.firstOrNull { it.name == n } }
+        if (v != null) t.setVoice(v) else t.setLanguage(Locale(lang))
+        t.speak(if (lang == "es") "Hola, así suena esta voz." else "Hello, this is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "try")
+    }
+
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("$langName voice") },
+        text = {
+            when {
+                failed -> Text("This phone has no speech engine.")
+                voices == null -> Text("Loading voices\u2026")
+                else -> LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(rows, key = { it.name ?: "" }) { r ->
+                        val pick = { saved = r.name; UiPrefs.setVoice(ctx, lang, r.name); onPicked(r.name) }
+                        Row(Modifier.fillMaxWidth().clickable { pick() }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = r.name == chosen, onClick = { pick() })
+                            Text(r.label, modifier = Modifier.weight(1f), maxLines = 2)
+                            TextButton(onClick = { tryVoice(r.name) }) { Text("Try") }
+                        }
+                    }
+                    if (offered.isEmpty()) item { Text("No installed $langName voice. Add one in the phone's text-to-speech settings.") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("Done") } }
+    )
+}

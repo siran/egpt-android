@@ -34,9 +34,12 @@ object PluginLogic {
     /** The plugin name behind a tab key, or null for a built-in tab. */
     fun pluginOf(tab: String): String? = tab.removePrefix(TAB_PREFIX).takeIf { tab.startsWith(TAB_PREFIX) && it.isNotEmpty() }
 
+    /** A tab saved under its old name (the Node tab is Settings now). */
+    fun renamed(tab: String?): String? = if (tab == "Node") "Settings" else tab
+
     /** The tab to show: [tab] if it is a built-in or an existing plugin, else [default]. */
-    fun validTab(tab: String?, builtIn: Collection<String>, plugins: Collection<String>, default: String): String {
-        if (tab == null) return default
+    fun validTab(saved: String?, builtIn: Collection<String>, plugins: Collection<String>, default: String): String {
+        val tab = renamed(saved) ?: return default
         if (tab in builtIn) return tab
         val p = pluginOf(tab) ?: return default
         return if (p in plugins) tab else default

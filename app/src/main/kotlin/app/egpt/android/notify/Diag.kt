@@ -100,7 +100,7 @@ object Diag {
     private fun tag(c: Context, node: String): String =
         if (node == "service") "service" else (PairingStore(c).get(node)?.nodeName?.ifBlank { null } ?: node.take(6))
 
-    /** Multi-line status for the Node tab. `running` is whether the service object is alive in this process. */
+    /** Multi-line status for the Settings tab. `running` is whether the service object is alive in this process. */
     fun summary(c: Context, running: Boolean, node: String = "service"): String {
         val p = prefs(c)
         val state = p.getString("$node.state", null)
