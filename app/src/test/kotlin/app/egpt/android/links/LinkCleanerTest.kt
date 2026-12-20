@@ -57,4 +57,10 @@ class LinkCleanerTest {
         "Title\nhttps://a.com/p?k=1.\nand https://b.com/",
         LinkCleaner.cleanText("Title\nhttps://a.com/p?utm_source=z&k=1.\nand https://b.com/?fbclid=9")
     )
+
+    @Test fun youtubeShareIdIsDroppedUnderItsNewName() {
+        assertEquals("https://youtube.com/watch?v=abc123XYZ_-", LinkCleaner.clean("https://youtube.com/watch?v=abc123XYZ_-&is=Share-Id_1"))
+        assertEquals("https://youtu.be/abc123XYZ_-?t=42", LinkCleaner.clean("https://youtu.be/abc123XYZ_-?is=Share-Id_1&t=42"))
+        assertEquals("https://example.com/a?is=open", LinkCleaner.clean("https://example.com/a?is=open"))
+    }
 }
