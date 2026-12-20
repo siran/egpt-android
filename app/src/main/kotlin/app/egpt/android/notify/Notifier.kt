@@ -26,6 +26,7 @@ const val CH_WORK_RUNNING = "work_running"
 const val CH_WORK_DONE = "work_done"
 const val CH_PLUGINS = "plugins"
 const val CH_VOICE = "voice"
+const val CH_HEALTH = "health"
 const val EXTRA_CHAT = "egpt_chat_id"
 const val EXTRA_NODE = "egpt_node_id"
 const val EXTRA_PLUGIN = "egpt_plugin"
@@ -50,6 +51,7 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH_CONNECTION, "Connection", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_MESSAGES, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_HEALTH, "Node health", NotificationManager.IMPORTANCE_DEFAULT))
         nm.createNotificationChannel(NotificationChannel(CH_OUTBOX, "Sent notes", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_PLUGINS, "Plugins", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_VOICE, "Voice notes", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
@@ -63,6 +65,28 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CH_WORK_DONE, "Background work: finished", NotificationManager.IMPORTANCE_DEFAULT).apply { group = "work" }
         )
+    }
+
+    private fun healthId(nodeId: String, subject: String) = "health|$nodeId|$subject".hashCode()
+
+    /** One notification per node or network: "is down" always alerts; "is back" replaces it in place or comes new, silent, and times out. */
+    fun showHealth(ctx: Context, nodeId: String, subject: String, text: String, back: Boolean) {
+        val open = PendingIntent.getActivity(
+            ctx, 2, Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val b = NotificationCompat.Builder(ctx, CH_HEALTH)
+            .setSmallIcon(if (back) android.R.drawable.stat_notify_sync_noanim else android.R.drawable.stat_sys_warning)
+            .setContentTitle(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+        if (back) b.setSilent(true).setTimeoutAfter(60 * 60_000L)
+        post(ctx, healthId(nodeId, subject), b.build())
+    }
+
+    fun cancelHealth(ctx: Context, nodeId: String, subject: String) {
+        try { NotificationManagerCompat.from(ctx).cancel(healthId(nodeId, subject)) } catch (_: SecurityException) {}
     }
 
     fun stripMarkdown(text: String): String = text

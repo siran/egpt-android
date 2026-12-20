@@ -15,6 +15,9 @@ object NotifyState {
     fun onStop() { if (started > 0) started-- }
 }
 
+/** A node's health alerts silenced: the chat mute set, under a key no chat has. */
+fun healthMuteKey(nodeId: String) = "$nodeId|health:alerts"
+
 /** Persisted notification settings and the event-stream cursor. */
 class NotifyPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("notify", Context.MODE_PRIVATE)
@@ -34,7 +37,22 @@ class NotifyPrefs(context: Context) {
 
     fun setCursor(node: String, v: String) = prefs.edit().putString("cursor.$node", v).apply()
 
-    fun clearNode(node: String) = prefs.edit().remove("cursor.$node").apply()
+    fun clearNode(node: String) {
+        val e = prefs.edit().remove("cursor.$node")
+        prefs.all.keys.filter { it.startsWith("health.$node.") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    /** Alert when a node or one of its networks goes down, and when it is back (default on). */
+    var healthAlerts: Boolean
+        get() = prefs.getBoolean("healthAlerts", true)
+        set(v) = prefs.edit().putBoolean("healthAlerts", v).apply()
+
+    /** When a node ("<id>.node") or one of its networks ("<id>.limb.<name>") was said down; 0: not said. Kept over restarts. */
+    fun healthSince(key: String): Long = prefs.getLong("health.$key", 0L)
+
+    fun setHealthSince(key: String, v: Long) =
+        (if (v == 0L) prefs.edit().remove("health.$key") else prefs.edit().putLong("health.$key", v)).apply()
 
     /** Notify when background work finishes (default on). */
     var workDone: Boolean

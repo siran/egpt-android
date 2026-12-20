@@ -357,12 +357,13 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
-    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false): EventSource {
+    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false, health: Boolean = false): EventSource {
         val q = listOfNotNull(
             if (since.isNotBlank()) "since=${enc(since)}" else null,
             if (notes) "notes=1" else null,
             if (phone) "phone=1" else null,
-            if (plugins) "plugins=1" else null
+            if (plugins) "plugins=1" else null,
+            if (health) "health=1" else null
         ).joinToString("&")
         val rb = req("/app/events" + if (q.isNotEmpty()) "?$q" else "")
             .header("Accept", "text/event-stream")

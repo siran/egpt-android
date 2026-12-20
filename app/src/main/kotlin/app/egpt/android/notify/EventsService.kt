@@ -7,8 +7,10 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
@@ -18,6 +20,7 @@ import app.egpt.android.phone.PhoneNode
 import app.egpt.android.phone.PhoneRequests
 import app.egpt.android.phone.PhoneUpload
 import app.egpt.android.data.PairingStore
+import app.egpt.android.net.HealthJudge
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.describeError
 import app.egpt.android.net.parseMessage
@@ -50,6 +53,7 @@ class EventsService : Service() {
     private val kicks = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
     private val jobs = HashMap<String, Pair<String, Job>>()
     private val currents = java.util.concurrent.ConcurrentHashMap<String, EventSource>()
+    private val judges = java.util.concurrent.ConcurrentHashMap<String, HealthJudge>()
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var title = ""
 
@@ -162,6 +166,7 @@ class EventsService : Service() {
             val cb = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     Diag.log(this@EventsService, "network available, reconnecting")
+                    judges.values.forEach { synchronized(it) { it.onNetworkChange() } }
                     currents.values.forEach { it.cancel() }
                     kicks.tryEmit(Unit)
                 }
@@ -182,15 +187,18 @@ class EventsService : Service() {
         var usePhone = PhoneNode.isOperator(node)
         var usePlugins = node.home && !node.guest
         var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
+        var useHealth = PhoneNode.isOperator(node)
+        val judge = judges.getOrPut(id) { HealthJudge(prefs.healthSince("$id.node")) }
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
                 if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, plugins = usePlugins, listener = object : EventSourceListener() {
+                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, plugins = usePlugins, health = useHealth, listener = object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
                         quiet = false
                         Diag.clearErrorStreak(this@EventsService, id)
+                        healthNode(node, prefs, judge, opened = true)
                         if (prefs.cursor(id).isBlank()) {
                             response.header("X-Egpt-Cursor")?.trim()?.takeIf { it.isNotEmpty() }?.let { prefs.setCursor(id, it) }
                         }
@@ -224,6 +232,7 @@ class EventsService : Service() {
                             val body = try { response?.body?.string()?.take(200).orEmpty() } catch (_: Exception) { "" }
                             if (code > 0) Diag.error(this@EventsService, "stream", null, "HTTP $code $body", id)
                             else Diag.error(this@EventsService, "stream", t, node = id)
+                            if (code <= 0 || code >= 500) healthNode(node, prefs, judge, opened = false)
                         } else {
                             if (!quiet) Diag.log(this@EventsService, "[${node.nodeName}] stream canceled (network change or stop)")
                         }
@@ -232,11 +241,12 @@ class EventsService : Service() {
                 })
                 currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
-                if ((useNotes || usePhone || usePlugins) && code in 400..499 && code != 401 && code != 404) {
+                if ((useNotes || usePhone || usePlugins || useHealth) && code in 400..499 && code != 401 && code != 404) {
                     useNotes = false
                     usePhone = false
                     usePlugins = false
-                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1, ?phone=1 and ?plugins=1")
+                    useHealth = false
+                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1, ?phone=1, ?plugins=1 and ?health=1")
                     continue
                 }
                 if (code == 401) {
@@ -255,6 +265,56 @@ class EventsService : Service() {
         }
     }
 
+    /** The phone has a validated network; with none, a failed stream says nothing about the node. */
+    private fun networkUp(): Boolean = try {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+        caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    } catch (_: Throwable) { false }
+
+    private fun dozing(): Boolean = try { getSystemService(PowerManager::class.java).isDeviceIdleMode } catch (_: Throwable) { false }
+
+    /** The stream [opened] or failed: the node's own alert, "not answering" or "back". */
+    private fun healthNode(node: Pairing, prefs: NotifyPrefs, judge: HealthJudge, opened: Boolean) {
+        val now = System.currentTimeMillis()
+        val v = synchronized(judge) {
+            val r = if (opened) judge.onOpen(now) else judge.onFailure(now, networkUp(), dozing())
+            if (r != null) prefs.setHealthSince(node.id + ".node", judge.downSince)
+            r
+        }
+        healthSay(node, prefs, v, null)
+    }
+
+    /** A {health} event for one network of the node. */
+    private fun healthLimb(node: Pairing, prefs: NotifyPrefs, h: JSONObject) {
+        val limb = h.optString("limb")
+        if (limb.isBlank()) return
+        val state = h.optString("state")
+        val key = node.id + ".limb." + limb
+        val prev = prefs.healthSince(key)
+        val v = HealthJudge.limb(prev, state, h.optLong("since", 0L), h.optLong("at", 0L))
+        prefs.setHealthSince(key, HealthJudge.limbStored(prev, state, h.optLong("since", 0L)))
+        healthSay(node, prefs, v, limb)
+    }
+
+    /** Posts or updates the alert; with health alerts off for this node it only clears one. [limb] null: the node itself. */
+    private fun healthSay(node: Pairing, prefs: NotifyPrefs, v: HealthJudge.Verdict?, limb: String?) {
+        if (v == null) return
+        val subject = limb ?: "node"
+        if (!prefs.healthAlerts || prefs.isMuted(healthMuteKey(node.id))) { Notifier.cancelHealth(this, node.id, subject); return }
+        val name = node.nodeName.ifBlank { "node" }
+        val what = if (limb == null) name else "$name: $limb"
+        val text = when (v) {
+            is HealthJudge.Verdict.Down -> {
+                val at = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(v.since))
+                if (limb == null) "$what is not answering since $at" else "$what is down since $at"
+            }
+            is HealthJudge.Verdict.Back ->
+                if (limb == null) "$what is back, was away ${HealthJudge.duration(v.awayMs)}" else "$what is back, was down ${HealthJudge.duration(v.awayMs)}"
+        }
+        Notifier.showHealth(this, node.id, subject, text, v is HealthJudge.Verdict.Back)
+    }
+
     /** Never throws: a bad or unknown event is logged and skipped, and the cursor still advances. */
     private fun handle(node: Pairing, prefs: NotifyPrefs, sseId: String?, data: String) {
         var cursor = sseId.orEmpty()
@@ -267,6 +327,9 @@ class EventsService : Service() {
             if (o.has("phone_request")) {
                 val pr = o.optJSONObject("phone_request")
                 if (pr != null && PhoneNode.isOperator(node)) scope.launch { PhoneRequests.handle(this@EventsService, node, pr) }
+            } else if (o.has("health")) {
+                val h = o.optJSONObject("health")
+                if (h != null && PhoneNode.isOperator(node)) healthLimb(node, prefs, h)
             } else if (o.has("notes_changed")) {
                 if (!node.guest && (node.home || node.role.equals("operator", ignoreCase = true))) scope.launch { try { NotesSync.syncAll(this@EventsService) } catch (_: Exception) {} }
             } else if (o.has("plugins_changed")) {

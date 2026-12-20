@@ -42,11 +42,13 @@ import androidx.core.content.ContextCompat
 import app.egpt.android.AppViewModel
 import app.egpt.android.net.describeError
 import app.egpt.android.net.display
+import app.egpt.android.notify.CH_HEALTH
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.EventsService
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
+import app.egpt.android.notify.healthMuteKey
 import kotlinx.coroutines.delay
 
 @Composable
@@ -118,6 +120,23 @@ fun NotificationSettings(vm: AppViewModel) {
             var showRunning by remember { mutableStateOf(prefs.showRunning) }
             LabelSwitch("Notify when background work finishes", workDone) { workDone = it; prefs.workDone = it }
             LabelSwitch("Show running work", showRunning) { showRunning = it; prefs.showRunning = it }
+            var health by remember { mutableStateOf(prefs.healthAlerts) }
+            LabelSwitch("Alert when a node or one of its networks goes down", health) { health = it; prefs.healthAlerts = it }
+            if (health) {
+                nodes.filter { it.notify }.forEach { n ->
+                    var on by remember(n.id) { mutableStateOf(!prefs.isMuted(healthMuteKey(n.id))) }
+                    LabelSwitch("Health alerts: " + n.nodeName.ifBlank { n.url }, on) { on = it; prefs.setMuted(healthMuteKey(n.id), !it) }
+                }
+                OutlinedButton(onClick = {
+                    try {
+                        ctx.startActivity(
+                            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, CH_HEALTH)
+                        )
+                    } catch (_: Exception) {}
+                }) { Text("Health alert sound") }
+            }
             OutlinedButton(onClick = { muteDialog = true }) { Text("Muted chats") }
             // The switch shows what Android has set. Only the user can take it back, in the phone's own screen.
             LabelSwitch("Keep connected with power saving on", exempt) { on ->
