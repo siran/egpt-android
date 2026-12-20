@@ -26,8 +26,8 @@ class PluginLogicTest {
     }
 
     @Test fun notificationText() {
-        assertEquals("Hoy: 3 pendientes", PluginLogic.pendingText("Hoy", 3))
-        assertEquals("Hoy: 1 pendiente", PluginLogic.pendingText("Hoy", 1))
+        assertEquals("Hoy: 3 pending", PluginLogic.pendingText("Hoy", 3))
+        assertEquals("Hoy: 1 pending", PluginLogic.pendingText("Hoy", 1))
     }
 
     @Test fun tabKeys() {
@@ -67,6 +67,14 @@ class PluginLogicTest {
         assertFalse(PluginLogic.externalAllowed("javascript:alert(1)"))
         assertFalse(PluginLogic.externalAllowed("intent://x#Intent;end"))
         assertFalse(PluginLogic.externalAllowed("file:///etc/passwd"))
+    }
+
+    @Test fun thePluginViewStaysOnPluginPages() {
+        val base = "https://her.example.org:9443"
+        assertTrue(PluginLogic.insidePlugin("https://her.example.org:9443/app/p/abc/api/tarjetas", base))
+        assertFalse(PluginLogic.insidePlugin("https://her.example.org:9443/app/ui/", base))
+        assertFalse(PluginLogic.insidePlugin("https://her.example.org/app/p/abc/", base))
+        assertFalse(PluginLogic.insidePlugin("https://evil.example.org:9443/app/p/abc/", base))
     }
 
     @Test fun sameOriginDecidesWhatStaysInTheWebView() {

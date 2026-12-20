@@ -189,7 +189,7 @@ object Notifier {
 
     private fun pluginNotificationId(nodeId: String, name: String) = ("plugin:$nodeId:$name").hashCode()
 
-    /** A quiet "TITLE: N pendientes" with no content; tapping opens the app on that plugin's tab. */
+    /** A quiet "TITLE: N pending" with no content; tapping opens the app on that plugin's tab. */
     @Synchronized
     fun showPlugin(ctx: Context, nodeId: String, name: String, text: String) {
         try { ensureChannels(ctx) } catch (_: Exception) {}

@@ -112,9 +112,9 @@ fun PluginTab(vm: AppViewModel, name: String) {
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
                 Arrangement.Center, Alignment.CenterHorizontally
             ) {
-                Text("No se pudo abrir", style = MaterialTheme.typography.titleLarge)
+                Text("Could not open", style = MaterialTheme.typography.titleLarge)
                 Text(s.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 12.dp))
-                Button(onClick = { page.retried = false; page.reload(fresh = true) }) { Text("Reintentar") }
+                Button(onClick = { page.retried = false; page.reload(fresh = true) }) { Text("Retry") }
             }
         }
     }
@@ -126,7 +126,7 @@ private fun newPluginWebView(ctx: Context, base: String, page: PluginPage): WebV
     wv.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     wv.settings.apply {
         javaScriptEnabled = true
-        domStorageEnabled = true
+        domStorageEnabled = false
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         allowFileAccess = false
         allowContentAccess = false
@@ -138,7 +138,8 @@ private fun newPluginWebView(ctx: Context, base: String, page: PluginPage): WebV
     wv.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
-            if (base.isNotEmpty() && sameOrigin(url, base)) return false
+            if (base.isNotEmpty() && PluginLogic.insidePlugin(url, base)) return false
+            if (base.isNotEmpty() && sameOrigin(url, base)) return true   // the rest of the node: blocked
             if (PluginLogic.externalAllowed(url)) openOutside(view.context, request.url)
             return true
         }
@@ -167,13 +168,13 @@ private fun newPluginWebView(ctx: Context, base: String, page: PluginPage): WebV
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             page.failedUrl = request.url.toString()
-            page.ui = PluginUi.Error("Sin conexion con el nodo (${error.description}).")
+            page.ui = PluginUi.Error("No connection to the node (${error.description}).")
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
             handler.cancel()
             page.failedUrl = error.url
-            page.ui = PluginUi.Error("Error de certificado (TLS) con el nodo.")
+            page.ui = PluginUi.Error("Certificate (TLS) error with the node.")
         }
     }
     return wv

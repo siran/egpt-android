@@ -128,9 +128,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The URL (with its temporary pass) to load for a plugin; [fresh] asks the node for a new pass. */
     suspend fun pluginUrl(name: String, fresh: Boolean): String {
         if (!fresh) pluginUrls[name]?.let { return it }
-        val n = pluginNode() ?: throw IOException("No hay nodo con plugins")
+        val n = pluginNode() ?: throw IOException("No node with plugins")
         val full = PluginLogic.fullUrl(n.url, NodeApi(n.url, n.token).pluginOpen(name))
-            ?: throw IOException("Respuesta no valida del nodo")
+            ?: throw IOException("Invalid answer from the node")
         pluginUrls[name] = full
         return full
     }

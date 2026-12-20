@@ -19,7 +19,15 @@ object PluginLogic {
     /** True when the count went up from a known earlier value. */
     fun increased(prev: Int?, now: Int): Boolean = prev != null && now > prev
 
-    fun pendingText(title: String, n: Int): String = "$title: $n " + if (n == 1) "pendiente" else "pendientes"
+    fun pendingText(title: String, n: Int): String = "$title: $n pending"
+
+    /** The plugin view stays on the node's plugin pages (PLUGIN_PATH) and nowhere else of the node. */
+    fun insidePlugin(url: String, base: String): Boolean = try {
+        val u = java.net.URI(url); val b = java.net.URI(base)
+        u.scheme == b.scheme && u.host == b.host && u.port == b.port && (u.rawPath ?: "").startsWith(PLUGIN_PATH)
+    } catch (_: Exception) { false }
+
+    const val PLUGIN_PATH = "/app/p/"
 
     fun tabKey(name: String) = TAB_PREFIX + name
 

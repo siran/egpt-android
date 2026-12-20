@@ -35,7 +35,7 @@ object PluginHub {
     fun titleOf(c: Context, name: String): String = cached(c).firstOrNull { it.name == name }?.title ?: name
 
     /**
-     * Notes the pending count of a plugin and posts "TITLE: N pendientes" when it went up. A refresh that finds
+     * Notes the pending count of a plugin and posts "TITLE: N pending" when it went up. A refresh that finds
      * no earlier count only sets the baseline; an event with no earlier count counts from zero.
      */
     @Synchronized
