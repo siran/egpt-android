@@ -84,6 +84,7 @@ class WindowActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        app.egpt.android.ui.ThemeState.paintWindow(this)
         vm.chooserLauncher = { chooser.launch(it) }
         vm.micLauncher = { mic.launch(it) }
         val url = intent.dataString

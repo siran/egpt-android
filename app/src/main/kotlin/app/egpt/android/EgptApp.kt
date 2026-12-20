@@ -7,6 +7,8 @@ class EgptApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
+        // Existing installs: the window theme follows the app's Theme choice from the first frame (API 31+).
+        app.egpt.android.ui.ThemeState.applyNightMode(this)
         // A process that died mid-recording leaves a red widget behind; redraw from the (reset) state.
         try { app.egpt.android.voice.VoiceWidgetProvider.refreshAll(this) } catch (_: Exception) {}
         // A held (10 min) or refused voice note whose notification was swiped away gets it back: Send/Delete live only there.
