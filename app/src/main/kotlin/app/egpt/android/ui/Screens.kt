@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -157,7 +158,7 @@ fun NodeScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit =
     var unpairId by remember { mutableStateOf<String?>(null) }
     Header("Nodes")
     Column(pad.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        nodes.forEach { n -> NodeCard(vm, n, reach[n.id]) { unpairId = n.id } }
+        nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id]) { unpairId = n.id } }
         if (nodes.isEmpty() || adding) {
             PairForm(vm, busy)
         } else {
@@ -203,7 +204,8 @@ private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Un
         false -> "not reachable" + if (seen > 0) ", last seen " + SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(seen)) else ""
         null -> "checking"
     }
-    Card(Modifier.fillMaxWidth()) {
+    val colors = if (n.home) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
+    Card(Modifier.fillMaxWidth(), colors = colors) {
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -220,6 +222,7 @@ private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Un
                     style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
+            if (!n.home) TextButton(onClick = { vm.setHome(n.id) }) { Text("Make home") }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "Options") }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -227,7 +230,6 @@ private fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, onUnpair: () -> Un
                         text = { Text(if (n.notify) "Mute notifications" else "Turn notifications on") },
                         onClick = { menu = false; vm.setNodeNotify(n.id, !n.notify) }
                     )
-                    if (!n.home) DropdownMenuItem(text = { Text("Set as home") }, onClick = { menu = false; vm.setHome(n.id) })
                     DropdownMenuItem(text = { Text("Unpair") }, onClick = { menu = false; onUnpair() })
                 }
             }
