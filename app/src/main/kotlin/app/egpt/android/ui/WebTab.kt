@@ -159,7 +159,8 @@ open class NativeBridge(
             val t = tts
             if (t == null) {
                 pending = Triple(text, token, locale)
-                tts = TextToSpeech(appContext) { status ->
+                var dead = false   // with no engine it fails inside the constructor, before it is assigned
+                val made = TextToSpeech(appContext) { status ->
                     synchronized(this) {
                         val p = pending
                         pending = null
@@ -167,11 +168,14 @@ open class NativeBridge(
                             ttsReady = true
                             if (p != null) say(p.first, p.second, p.third)
                         } else {
+                            dead = true
                             tts?.shutdown(); tts = null; ttsReady = false   // a later speak tries again
                             if (p != null) failed(p.second)
                         }
                     }
-                }.also { it.setOnUtteranceProgressListener(listener) }
+                }
+                made.setOnUtteranceProgressListener(listener)
+                if (dead) made.shutdown() else tts = made
             } else if (ttsReady) say(text, token, locale) else pending = Triple(text, token, locale)
         }
     }
