@@ -8,6 +8,12 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.os.Build
+import android.speech.tts.TextToSpeech
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextLanguage
+import java.util.Locale
+import android.speech.tts.UtteranceProgressListener
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
@@ -66,6 +72,7 @@ import app.egpt.android.AppViewModel
 import app.egpt.android.net.ApiException
 import app.egpt.android.notify.Diag
 import app.egpt.android.net.describeError
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -107,9 +114,16 @@ open class NativeBridge(
     protected val vm: AppViewModel,
     protected val nodeId: String,
     protected val origin: String,
-    private val renew: () -> Unit
+    private val renew: () -> Unit,
+    private val appContext: Context,
+    private val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var pending: Triple<String, String, Locale?>? = null
+    private var current: String? = null   // token of the speech now going
+    private var lastId: String? = null    // utterance id of its last chunk
 
     protected fun onNode() = insideNode(pageUrl, origin)
 
@@ -130,10 +144,133 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun version(): String = if (onNode()) vm.installedName else ""
+
+    /**
+     * Reads [text] aloud, replacing what is being read. The text's language is detected (API 29+, else the device's);
+     * text longer than the engine accepts is queued in chunks. The page hears window.egptSpoken(token) when it all
+     * ended, or egptSpoken(token, false) when the voice failed.
+     */
+    @JavascriptInterface
+    fun speak(text: String, token: String) {
+        if (!onNode()) return
+        val locale = detectLocale(text)   // off the main thread (a binder thread), before the lock
+        synchronized(this) {
+            current = token
+            val t = tts
+            if (t == null) {
+                pending = Triple(text, token, locale)
+                var dead = false   // with no engine it fails inside the constructor, before it is assigned
+                val made = TextToSpeech(appContext) { status ->
+                    synchronized(this) {
+                        val p = pending
+                        pending = null
+                        if (status == TextToSpeech.SUCCESS) {
+                            ttsReady = true
+                            if (p != null) say(p.first, p.second, p.third)
+                        } else {
+                            dead = true
+                            tts?.shutdown(); tts = null; ttsReady = false   // a later speak tries again
+                            if (p != null) failed(p.second)
+                        }
+                    }
+                }
+                made.setOnUtteranceProgressListener(listener)
+                if (dead) made.shutdown() else tts = made
+            } else if (ttsReady) say(text, token, locale) else pending = Triple(text, token, locale)
+        }
+    }
+
+    @JavascriptInterface
+    @Synchronized
+    fun stopSpeaking() {
+        if (!onNode()) return
+        pending = null
+        current = null
+        tts?.stop()
+    }
+
+    private val listener = object : UtteranceProgressListener() {
+        override fun onStart(utteranceId: String?) {}
+        override fun onDone(utteranceId: String?) {
+            synchronized(this@NativeBridge) {
+                if (utteranceId != null && utteranceId == lastId) { lastId = null; current = null; spoken(utteranceId.substringBeforeLast('#'), true) }
+            }
+        }
+        @Deprecated("Deprecated in Java")
+        override fun onError(utteranceId: String?) {
+            synchronized(this@NativeBridge) {
+                val token = utteranceId?.substringBeforeLast('#')
+                if (token != null && token == current) { tts?.stop(); failed(token) }
+            }
+        }
+    }
+
+    private fun say(text: String, token: String, locale: Locale?) {
+        val t = tts ?: return failed(token)
+        if (token != current) return
+        val wanted = locale ?: Locale.getDefault()
+        val r = t.setLanguage(wanted)
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
+        val chunks = chunk(text, TextToSpeech.getMaxSpeechInputLength() - 1)
+        if (chunks.isEmpty()) return failed(token)
+        lastId = "$token#${chunks.size - 1}"
+        chunks.forEachIndexed { i, c ->
+            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            if (t.speak(c, mode, null, "$token#$i") == TextToSpeech.ERROR) { t.stop(); return failed(token) }
+        }
+    }
+
+    private fun failed(token: String) {
+        if (current == token) { current = null; lastId = null }
+        spoken(token, false)
+    }
+
+    private fun detectLocale(text: String): Locale? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            val tc = appContext.getSystemService(TextClassificationManager::class.java)?.textClassifier ?: return null
+            val lang = tc.detectLanguage(TextLanguage.Request.Builder(text.take(1000)).build())
+            var best: Locale? = null
+            var score = 0f
+            for (i in 0 until lang.localeHypothesisCount) {
+                val l = lang.getLocale(i)
+                val c = lang.getConfidenceScore(l)
+                if (c > score) { score = c; best = l.toLocale() }
+            }
+            if (score >= 0.5f) best else null
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun spoken(token: String, ok: Boolean) =
+        evalJs("window.egptSpoken && window.egptSpoken(" + org.json.JSONObject.quote(token) + (if (ok) "" else ", false") + ")")
+
+    @Synchronized
+    fun shutdown() {
+        tts?.shutdown(); tts = null; ttsReady = false; pending = null; current = null; lastId = null
+    }
+}
+
+/** [text] cut into pieces of at most [max] characters, at a sentence end or whitespace when there is one. */
+internal fun chunk(text: String, max: Int): List<String> {
+    val out = ArrayList<String>()
+    var rest = text.trim()
+    val limit = max.coerceAtLeast(1)
+    while (rest.length > limit) {
+        val window = rest.substring(0, limit)
+        var cut = window.lastIndexOfAny(charArrayOf('.', '!', '?', '\n')).let { if (it > limit / 2) it + 1 else -1 }
+        if (cut < 0) cut = window.lastIndexOfAny(charArrayOf(' ', '\t')).let { if (it > 0) it + 1 else limit }
+        out.add(rest.substring(0, cut).trim())
+        rest = rest.substring(cut).trim()
+    }
+    if (rest.isNotEmpty()) out.add(rest)
+    return out.filter { it.isNotEmpty() }
 }
 
 /** Main window only: also lets the page open a document window. */
-class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit) : NativeBridge(vm, nodeId, origin, renew) {
+class MainBridge(vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit) :
+    NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
     @JavascriptInterface
     fun openWindow(url: String) {
         if (onNode()) vm.openWindow(nodeId, url)
@@ -164,8 +301,8 @@ class WebHolder(
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
     private val bridge: NativeBridge =
-        if (allowOpenWindow) MainBridge(vm, nodeId, origin) { scope.launch { renew() } }
-        else NativeBridge(vm, nodeId, origin) { scope.launch { renew() } }
+        if (allowOpenWindow) MainBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
+        else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -325,8 +462,13 @@ class WebHolder(
         contextWrapper.baseContext = appContext
     }
 
+    private fun evalJs(js: String) {
+        scope.launch(Dispatchers.Main) { web?.evaluateJavascript(js, null) }
+    }
+
     fun destroy() {
         detach()
+        bridge.shutdown()
         web?.destroy()
         web = null
     }
