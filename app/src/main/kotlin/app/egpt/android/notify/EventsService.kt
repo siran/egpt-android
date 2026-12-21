@@ -361,10 +361,19 @@ class EventsService : Service() {
         val stale = msg.ts in 1 until prefs.enabledAt
         if (chat.id.isNotBlank() && !hidden && !stale) {
             if (m.optString("kind") == "work") handleWork(prefs, chat, m, msg.seq, o.optBoolean("work_done", false))
-            else Notifier.show(this, chat, msg)
+            else Notifier.show(this, chat, msg, askOf(o.optJSONObject("ask")))
         } else {
             Diag.log(this, "event skipped (muted/viewing/stale/blank): chat=${chat.id}")
         }
+    }
+
+    /** The event's `ask`, or null when it is no open question (or malformed). */
+    private fun askOf(a: JSONObject?): Ask? {
+        val chatId = a?.optString("chatId").orEmpty()
+        val id = a?.optString("id").orEmpty()
+        if (a == null || chatId.isBlank() || id.isBlank()) return null
+        val cs = a.optJSONArray("choices")
+        return Ask(chatId, id, (0 until (cs?.length() ?: 0)).map { cs!!.optString(it) })
     }
 
     private fun handleWork(prefs: NotifyPrefs, chat: ChatRef, m: JSONObject, seq: Long, workDone: Boolean) {

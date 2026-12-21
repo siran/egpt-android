@@ -14,7 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
 
-/** Handles the Reply and Mute actions on message notifications. */
+/** Handles the Reply, Mute and answer actions on message notifications. */
 class NotifyReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val chat = ChatRef(
@@ -29,6 +29,24 @@ class NotifyReceiver : BroadcastReceiver() {
             ACTION_MUTE -> {
                 NotifyPrefs(context).setMuted(chat.key, true)
                 Notifier.cancelChat(context, chat.key)
+            }
+            ACTION_ANSWER -> {
+                val askChat = intent.getStringExtra(EXTRA_ASK_CHAT) ?: return
+                val askId = intent.getStringExtra(EXTRA_ASK_ID) ?: return
+                val answer = intent.getStringExtra(EXTRA_ASK_ANSWER) ?: return
+                val nid = intent.getIntExtra("nid", 0)
+                val pending = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    val body = try {
+                        val p = PairingStore(context).get(chat.nodeId) ?: throw IllegalStateException("Node no longer paired")
+                        if (NodeApi(p.url, p.token).answerPending(askChat, askId, answer)) Lang.str(context, R.string.ask_answered, answer)
+                        else Lang.str(context, R.string.ask_gone)
+                    } catch (e: Exception) {
+                        Lang.str(context, R.string.ask_failed, describeError(e))
+                    }
+                    Notifier.showReply(context, chat, nid, false, body)
+                    pending.finish()
+                }
             }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString()?.trim()

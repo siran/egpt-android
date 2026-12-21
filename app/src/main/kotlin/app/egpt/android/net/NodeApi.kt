@@ -199,6 +199,13 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return parseMessage(o.getJSONObject("message"))
     }
 
+    /** Answers an open /question: "yes", "no" or a choice's number. True answered, false already answered or expired. */
+    suspend fun answerPending(chatId: String, id: String, answer: String): Boolean {
+        val b = JSONObject().put("answer", answer.toIntOrNull() ?: answer)
+        return try { call(post("/app/pending/${enc(chatId)}/${enc(id)}", b)); true }
+        catch (e: ApiException) { if (e.code == 410) false else throw e }
+    }
+
     private val bulk = http.newBuilder().readTimeout(120, TimeUnit.SECONDS).writeTimeout(120, TimeUnit.SECONDS).build()
 
     private fun pct(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")

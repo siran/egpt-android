@@ -210,6 +210,11 @@
     <string name="ch_work_done">Trabajos en segundo plano: terminados</string>
     <string name="reply">Responder</string>
     <string name="mute_chat">Silenciar chat</string>
+    <string name="ask_yes">Sí</string>
+    <string name="ask_no">No</string>
+    <string name="ask_answered">Respondido: %1$s</string>
+    <string name="ask_gone">Ya estaba respondida</string>
+    <string name="ask_failed">No se ha enviado la respuesta: %1$s</string>
     <string name="work_done_title">✓ %1$s trabajo terminado</string>
     <string name="work_running_title">⚙️ %1$s trabajando</string>
     <string name="plugin_pending">%1$s: %2$d pendientes</string>
