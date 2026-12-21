@@ -10,12 +10,13 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -34,9 +35,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -47,8 +50,8 @@ import app.egpt.android.phone.PhonePrefs
 import kotlinx.coroutines.delay
 
 /**
- * Everything that is set once, in four sections: this phone, the nodes, the automation and the devices of the node selected
- * in the header. The node's own pages (heartbeats, scripts, devices) open through [openPage] with their route.
+ * App version and update at the top, then foldable sections: nodes, notifications, energy, themes, voices and reading, and the
+ * automation and devices of the node selected in the header. The node's own pages open through [openPage] with their route.
  */
 @Composable
 fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Unit, openPage: (String) -> Unit) {
@@ -65,6 +68,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             delay(30000)
         }
     }
+    LaunchedEffect(nodes.isNotEmpty()) { if (nodes.isNotEmpty()) vm.checkUpdate(quiet = true) }
     var adding by remember { mutableStateOf(false) }
     var unpairId by remember { mutableStateOf<String?>(null) }
     var voiceFor by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -76,24 +80,16 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
 
     Header(stringResource(R.string.tab_settings)) { if (nodes.size > 1) NodeSwitch(vm, name) }
     Column(
-        Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.verticalScroll(rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Section(stringResource(R.string.this_phone))
-        NotificationSettings(vm)
-        LabelSwitch(stringResource(if (counter) R.string.counter_number else R.string.counter_dot), counter) {
-            counter = it
-            UiPrefs.setChatsCount(ctx, it)
-            vm.chatsCountChanged()
-        }
-        NavRow(stringResource(R.string.language), stringResource(languageLabel(language))) { pickLanguage = true }
-        ThemeRows(vm)
-        VoiceChoice.languages.forEach { (lang, langName) ->
-            NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
-        }
-        if (nodes.any { !it.guest }) {
-            val on = listOf(PhonePrefs.mirror(ctx), PhonePrefs.battery(ctx), PhonePrefs.location(ctx)).count { it }
-            NavRow(stringResource(R.string.phone_title), stringResource(R.string.phone_summary, on), openPhone)
+        val offer by vm.stableOffer.collectAsState()
+        val upToDate by vm.upToDate.collectAsState()
+        val shown = offer
+        if (shown != null) {
+            Text(stringResource(R.string.update_available, shown.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        } else if (upToDate == true) {
+            Text(stringResource(R.string.up_to_date_now, vm.installedName), style = MaterialTheme.typography.titleSmall)
         }
         NavRow(stringResource(R.string.app_version), "${vm.installedName} (${vm.installedCode})")
         if (nodes.isNotEmpty()) {
@@ -102,17 +98,38 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             cand?.let { c -> OutlinedButton(onClick = { vm.tryCandidate() }) { Text(stringResource(R.string.try_candidate, c.versionName)) } }
         }
 
-        Section(stringResource(R.string.nodes))
-        nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id], briefs[n.id]) { unpairId = n.id } }
-        if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
-        if (nodes.isNotEmpty()) NavRow(stringResource(R.string.status), name, openStatus)
-
+        FoldSection(stringResource(R.string.nodes), "nodes", startOpen = true) {
+            nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id], briefs[n.id]) { unpairId = n.id } }
+            if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
+            if (nodes.isNotEmpty()) NavRow(stringResource(R.string.status), name, openStatus)
+        }
+        FoldSection(stringResource(R.string.notifications), "notifications") { NotificationSettings(vm) }
+        if (nodes.any { !it.guest }) FoldSection(stringResource(R.string.energy), "energy") {
+            val on = listOf(PhonePrefs.mirror(ctx), PhonePrefs.battery(ctx), PhonePrefs.location(ctx)).count { it }
+            NavRow(stringResource(R.string.phone_title), stringResource(R.string.phone_summary, on), openPhone)
+        }
+        FoldSection(stringResource(R.string.themes), "themes") {
+            ThemeRows(vm)
+            NavRow(stringResource(R.string.language), stringResource(languageLabel(language))) { pickLanguage = true }
+            LabelSwitch(stringResource(if (counter) R.string.counter_number else R.string.counter_dot), counter) {
+                counter = it
+                UiPrefs.setChatsCount(ctx, it)
+                vm.chatsCountChanged()
+            }
+        }
+        FoldSection(stringResource(R.string.voices_reading), "voices") {
+            VoiceChoice.languages.forEach { (lang, langName) ->
+                NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
+            }
+        }
         if (current?.guest == false) {
-            Section(stringResource(R.string.automation_for, name))
-            NavRow(stringResource(R.string.heartbeats)) { openPage("heartbeats") }
-            NavRow(stringResource(R.string.scripts)) { openPage("scripts") }
-            Section(stringResource(R.string.devices_for, name))
-            NavRow(stringResource(R.string.paired_phones)) { openPage("devices") }
+            FoldSection(stringResource(R.string.automation_for, name), "automation") {
+                NavRow(stringResource(R.string.heartbeats)) { openPage("heartbeats") }
+                NavRow(stringResource(R.string.scripts)) { openPage("scripts") }
+            }
+            FoldSection(stringResource(R.string.devices_for, name), "devices") {
+                NavRow(stringResource(R.string.paired_phones)) { openPage("devices") }
+            }
         }
     }
 
@@ -198,14 +215,24 @@ fun SettingsPage(vm: AppViewModel, route: String, close: () -> Unit) {
     WebContent(vm, holder, allowSwitch = false, pageBack = false)
 }
 
+/** A heading that folds its [content] on a tap; the open state is saved under [id]. [sub] is the smaller, undivided form. */
 @Composable
-private fun Section(title: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        HorizontalDivider()
-        Text(
-            title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(top = 8.dp).semantics { heading() }
-        )
+internal fun FoldSection(title: String, id: String, startOpen: Boolean = false, sub: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    var open by rememberSaveable(key = id) { mutableStateOf(startOpen) }
+    Column(Modifier.fillMaxWidth().padding(top = if (sub) 0.dp else 12.dp)) {
+        if (!sub) HorizontalDivider()
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { open = !open }.semantics { heading() },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title, modifier = Modifier.weight(1f),
+                style = if (sub) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.rotate(if (open) 180f else 0f))
+        }
+        if (open) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
 

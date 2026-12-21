@@ -79,13 +79,17 @@
     <string name="pair_in_settings">Vincula un servidor en Ajustes para enviar esto a un asistente.</string>
     <string name="new_note">Nota nueva</string>
     <string name="try_new_version">Probar la versión nueva</string>
+    <string name="up_to_date_now">Al día (%1$s)</string>
     <string name="update_available">Actualización disponible</string>
     <string name="update_text">Versión %1$s (%2$s) desde %3$s. Tienes la %4$s.</string>
     <string name="update_candidate_text">Es una versión candidata que todavía no está confirmada. Se instala encima de esta app y conserva tus notas y servidores. Si falla al abrirse dos veces, la app arranca en modo seguro y se puede instalar encima la versión estable.</string>
     <string name="install_candidate">Instalar la candidata</string>
     <string name="download_install">Descargar e instalar</string>
     <string name="later">Más tarde</string>
-    <string name="this_phone">Este teléfono</string>
+    <string name="update_available">Actualización disponible: %1$s</string>
+    <string name="energy">Energía</string>
+    <string name="themes">Temas</string>
+    <string name="voices_reading">Voces y lectura</string>
     <string name="nodes">Servidores</string>
     <string name="counter_number">Los mensajes nuevos muestran un número</string>
     <string name="counter_dot">Los mensajes nuevos muestran un punto</string>
@@ -126,7 +130,7 @@
     <string name="notify_work_done">Avisar cuando acabe un trabajo en segundo plano</string>
     <string name="show_running">Mostrar el trabajo en curso</string>
     <string name="alert_down">Avisar cuando un servidor o una de sus redes deje de responder</string>
-    <string name="health_alerts_for">Avisos de estado: %1$s</string>
+    <string name="health_alerts">Avisos de estado</string>
     <string name="health_sound">Sonido de los avisos de estado</string>
     <string name="muted_chats">Chats silenciados</string>
     <string name="keep_connected">Mantener la conexión con el ahorro de batería activado</string>

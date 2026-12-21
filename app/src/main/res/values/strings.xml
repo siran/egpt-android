@@ -79,13 +79,17 @@
     <string name="pair_in_settings">Pair a node in Settings to send this to a being.</string>
     <string name="new_note">New note</string>
     <string name="try_new_version">Try new version</string>
+    <string name="up_to_date_now">Up to date (%1$s)</string>
     <string name="update_available">Update available</string>
     <string name="update_text">Version %1$s (%2$s) from %3$s. You have %4$s.</string>
     <string name="update_candidate_text">This is a candidate build that has not been confirmed yet. It installs over this app and keeps your notes and nodes. If it fails to open twice, the app starts in safe mode, and the stable build can be installed over it.</string>
     <string name="install_candidate">Install candidate</string>
     <string name="download_install">Download and install</string>
     <string name="later">Later</string>
-    <string name="this_phone">This phone</string>
+    <string name="update_available">Update available: %1$s</string>
+    <string name="energy">Energy</string>
+    <string name="themes">Themes</string>
+    <string name="voices_reading">Voices and reading</string>
     <string name="nodes">Nodes</string>
     <string name="counter_number">New messages show a number</string>
     <string name="counter_dot">New messages show a dot</string>
@@ -126,7 +130,7 @@
     <string name="notify_work_done">Notify when background work finishes</string>
     <string name="show_running">Show running work</string>
     <string name="alert_down">Alert when a node or one of its networks goes down</string>
-    <string name="health_alerts_for">Health alerts: %1$s</string>
+    <string name="health_alerts">Health alerts</string>
     <string name="health_sound">Health alert sound</string>
     <string name="muted_chats">Muted chats</string>
     <string name="keep_connected">Keep connected with power saving on</string>
