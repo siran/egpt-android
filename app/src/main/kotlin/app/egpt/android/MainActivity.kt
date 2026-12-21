@@ -206,10 +206,9 @@ class MainActivity : ComponentActivity() {
      * Links go into today's Links note here, at once, not when the ViewModel is up: a crash screen, safe mode or an
      * activity closed before the gate opens cannot lose them. Returns how many were saved.
      */
-    private fun recordLinks(urls: List<String>, source: String?): Int {
+    private fun recordLinks(urls: List<String>, source: String?, now: LocalDateTime): Int {
         if (urls.isEmpty()) return 0
         return try {
-            val now = LocalDateTime.now()
             NotesStore.get(this).edit(LinksLog.noteId(now.toLocalDate())) {
                 LinksLog.appendAll(it, now.toLocalDate(), now.toLocalTime(), urls, source)
             }
@@ -234,9 +233,10 @@ class MainActivity : ComponentActivity() {
         if (uris.isNotEmpty() || !text.isNullOrBlank()) {
             val source = sourceApp(intent)
             val prepared = text?.takeIf { it.isNotBlank() }?.let { ShareText.prepare(it) }
-            val logged = recordLinks(prepared?.urls.orEmpty(), source)
+            val now = LocalDateTime.now()
+            val logged = recordLinks(prepared?.urls.orEmpty(), source, now)
             val shown = prepared?.text ?: text
-            if (!safe) withVm { it.receiveShare(Shared(shown, uris, source, logged)) }
+            if (!safe) withVm { it.receiveShare(Shared(shown, uris, source, logged, prepared?.urls.orEmpty(), now)) }
         }
         if (safe) return
         val chat = intent.getStringExtra(EXTRA_CHAT)
@@ -362,8 +362,10 @@ private fun Root(vm: AppViewModel) {
                 d != null && d.startsWith("page:") -> SettingsPage(vm, d.removePrefix("page:")) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
-                tab == Tab.Notes.name -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
-                tab == Tab.Links.name -> LinksScreen(vm)
+                tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
+                    NotesScreen(vm) { detail = "note:${it ?: ""}" }
+                }
+                tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
                 tab == Tab.Chats.name -> WebTab(vm)
                 else -> saveHolder.SaveableStateProvider("settings") {
                     SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }

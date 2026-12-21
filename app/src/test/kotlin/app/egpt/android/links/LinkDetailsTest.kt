@@ -109,4 +109,62 @@ class LinkDetailsTest {
         assertFalse(LinkDisplay.matches(e, "whatsapp")) // networks are not searched
         assertFalse(LinkDisplay.matches(e, "zzz"))
     }
+
+    @Test fun noteRoundTripsUnderItsLink() {
+        val t = LinksLog.setNote(node, LocalTime.of(23, 40), "https://b.com/", "for the talk")
+        assertEquals(node.replace("- 23:40 https://b.com/\n", "- 23:40 https://b.com/\n  - note: for the talk\n"), t)
+        val e = LinksLog.parse(id, t, utc)
+        assertEquals("for the talk", e[1].note)
+        assertNull(e[0].note)
+        assertEquals("Name of the video · Channel", e[0].title)
+        assertTrue(e[1].hasDetails)
+    }
+
+    @Test fun noteIsAddedAfterTheDetailLinesAndReplacedOnASecondSave() {
+        val one = LinksLog.setNote(node, LocalTime.of(23, 22), "https://youtube.com/watch?v=abc", "first")
+        assertTrue(one.contains("  - colour: red\n  - note: first\n- 23:40"))
+        val two = LinksLog.setNote(one, LocalTime.of(23, 22), "https://youtube.com/watch?v=abc", "second")
+        assertEquals("second", LinksLog.parse(id, two, utc)[0].note)
+        assertEquals(1, Regex("  - note:").findAll(two).count())
+        assertEquals(node, LinksLog.setNote(two, LocalTime.of(23, 22), "https://youtube.com/watch?v=abc", "  "))
+    }
+
+    @Test fun noteForAnUnknownLinkChangesNothing() {
+        assertEquals(node, LinksLog.setNote(node, LocalTime.of(1, 1), "https://zzz.com/", "x"))
+    }
+
+    @Test fun noteKeepsMarkdownCharactersAndNewlines() {
+        val raw = "# idea\n- [ ] call *Ada* \\ `x`\n\n  - title: fake\nend: 1"
+        val t = LinksLog.setNote(node, LocalTime.of(23, 40), "https://b.com/", raw)
+        assertEquals(node.lines().size + 1, t.lines().size) // one extra line: the note stays on one line
+        val e = LinksLog.parse(id, t, utc)
+        assertEquals(2, e.size)
+        assertEquals(raw, e[1].note)
+        assertNull(e[1].title)
+    }
+
+    @Test fun oldEntriesHaveNoNote() {
+        assertTrue(LinksLog.parse(id, node, utc).all { it.note == null })
+        assertNull(LinksLog.parse(id, "# Links\n- 09:05 https://a.com/\n  - note:   \n", utc)[0].note)
+    }
+
+    @Test fun mergeKeepsAPhoneNoteForALinkTheNodeHasWithoutOne() {
+        val phone = "# Links 2026-12-19\n- 23:22 https://youtube.com/watch?v=abc (via YouTube)\n  - note: mine\n"
+        val m = LinksLog.merge(node, phone)
+        assertEquals("mine", LinksLog.parse(id, m, utc)[0].note)
+        assertEquals("Name of the video · Channel", LinksLog.parse(id, m, utc)[0].title)
+        assertEquals(m, LinksLog.merge(m, phone))
+        val noted = node.replace("  - colour: red", "  - note: node's\n  - colour: red")
+        assertEquals("node's", LinksLog.parse(id, LinksLog.merge(noted, phone), utc)[0].note)
+    }
+
+    @Test fun notesAreSearchedAndGrouped() {
+        val t = LinksLog.setNote(node, LocalTime.of(23, 40), "https://b.com/", "Remember Inés")
+        val e = LinksLog.parse(id, t, utc)
+        assertTrue(LinkDisplay.matches(e[1], "ines remember"))
+        assertFalse(LinkDisplay.matches(e[0], "remember"))
+        val g = groupLinks(e).first { it.url.contains("b.com") }
+        assertEquals(listOf("Remember Inés"), g.notes)
+        assertTrue(LinkDisplay.matches(g, "INES"))
+    }
 }

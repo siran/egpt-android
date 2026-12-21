@@ -43,6 +43,7 @@ import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
+import app.egpt.android.links.LinksLog
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
@@ -621,6 +622,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A share from another app. Its links were cleaned and written to Links by the activity before this runs. */
     fun receiveShare(s: Shared) { shared.value = s }
 
+    /** Adds [note] under the links this share wrote to today's Links note; a blank note changes nothing. */
+    fun saveLinkNote(s: Shared, note: String) {
+        val at = s.at ?: return
+        if (s.logged <= 0 || note.isBlank()) return
+        try {
+            notes.edit(LinksLog.noteId(at.toLocalDate())) { body ->
+                s.urls.fold(body.orEmpty()) { b, u -> LinksLog.setNote(b, at.toLocalTime(), u, note) }
+            }
+        } catch (e: Exception) {
+            Diag.error(ctx, "save link note", e)
+        }
+    }
+
     fun copyText(text: String) {
         ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("link", text))
         info.value = str(R.string.copied)
@@ -679,7 +693,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 data class Transfer(val label: String, val fraction: Float)
 /** [logged] is how many of its links were saved to the Links note. */
-data class Shared(val text: String?, val uris: List<Uri>, val source: String? = null, val logged: Int = 0)
+/** [urls] and [at] say which Links entries this share wrote, so a note typed in the dialog can be added to them. */
+data class Shared(
+    val text: String?, val uris: List<Uri>, val source: String? = null, val logged: Int = 0,
+    val urls: List<String> = emptyList(), val at: java.time.LocalDateTime? = null
+)
 
 const val EXTRA_WINDOW = "egpt_window"
 const val EXTRA_WINDOW_NODE = "egpt_window_node"
