@@ -13,6 +13,9 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** The chats known from the last successful /app/chats, per node, for the offline screen. */
 object ChatCache {
@@ -65,15 +68,18 @@ object OutboxSender {
                 return@withLock
             }
         }
+        var notesSent = false
         VoiceQueue.drain(
             voice, node.id,
             send = { v ->
                 val f = VoiceStore.audio(ctx, v)
-                api.upload(v.chatId, v.fileName, v.mime, f.length(), "", v.clientId, { f.inputStream() }, voice = true) {}
+                if (v.isNotes) sendToNotes(ctx, api, v, f)
+                else api.upload(v.chatId, v.fileName, v.mime, f.length(), "", v.clientId, { f.inputStream() }, voice = true) {}
             },
             onSent = { v ->
                 VoiceStore.delete(ctx, v)
-                Notifier.outboxSent(ctx, v.clientId, v.label, Lang.str(ctx, R.string.voice_note))
+                if (v.isNotes) notesSent = true
+                else Notifier.outboxSent(ctx, v.clientId, v.label, Lang.str(ctx, R.string.voice_note))
                 Diag.log(ctx, "outbox: sent voice note to ${v.label} on ${v.nodeName}")
             },
             onRefused = { v, e -> Diag.log(ctx, "outbox: ${v.label} refused voice note: ${e.message}") },
@@ -83,6 +89,35 @@ object OutboxSender {
                 Diag.log(ctx, "outbox: voice note to ${v.label} permanently refused: $why")
             }
         ).also { if (it.stoppedOnIo) Diag.log(ctx, "outbox: ${node.nodeName} not answering, will retry voice") }
+        if (notesSent) try { NotesSync.syncAll(ctx) } catch (_: Exception) {}
         Unit
+    }
+
+    /**
+     * A voice note for the Notes. Steps, each kept in the sidecar once done so a retry repeats none: the node's
+     * transcription (a refusal, as 501 or a failed whisper, is not fatal: the note says "(no transcription)"); the
+     * note put on the node under the item's client id; its audio attached. The phone's own copy comes by NotesSync,
+     * which pulls the note (it is not saved here first, so no conflict between the local and the node's copy).
+     */
+    private suspend fun sendToNotes(ctx: Context, api: NodeApi, item: VoiceItem, f: java.io.File) {
+        var v = item
+        if (v.noteBody.isEmpty()) {
+            val heard = try {
+                api.transcribe(v.fileName, v.mime, f.length()) { f.inputStream() }
+            } catch (e: ApiException) {
+                if (e.code == 401) throw e
+                Diag.log(ctx, "outbox: transcription refused: ${e.message}")
+                ""
+            }
+            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(v.createdAt))
+            v = v.copy(noteBody = stamp + "\n\n" + heard.ifEmpty { Lang.str(ctx, R.string.note_no_transcription) })
+            VoiceStore.update(ctx, v)
+        }
+        if (!v.noted) {
+            api.putNote(v.clientId, v.noteBody, 0, null)
+            v = v.copy(noted = true)
+            VoiceStore.update(ctx, v)
+        }
+        api.noteFile(v.clientId, v.fileName, v.mime, f.length()) { f.inputStream() }
     }
 }

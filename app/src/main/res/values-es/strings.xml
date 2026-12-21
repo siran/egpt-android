@@ -263,6 +263,9 @@
     <string name="widget_busy">Ocupado: se está grabando otra nota</string>
     <string name="widget_tap_record">Toca para grabar</string>
     <string name="widget_which">¿Nota de voz para qué chat?</string>
+    <string name="widget_notes">Notas</string>
+    <string name="widget_notes_sub">Transcrita y guardada como nota, con el audio</string>
+    <string name="note_no_transcription">(sin transcripción)</string>
     <string name="widget_open_once">Abre eGPT una vez con conexión para que se conozca la lista de chats.</string>
     <string name="sync_never">Todavía sin sincronizar</string>
     <string name="sync_local">Las notas solo están en este teléfono: no hay ningún servidor vinculado</string>

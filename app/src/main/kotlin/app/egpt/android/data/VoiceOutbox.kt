@@ -13,13 +13,22 @@ data class VoiceItem(
     /** Stopped by the 10 minute limit: waits for the user to say Send or Delete. */
     val held: Boolean = false,
     /** Permanently refused by the node: short reason, empty while the item is still sendable. */
-    val failed: String = ""
+    val failed: String = "",
+    /** Notes kind only: the note's text once built (date-time line, transcription), so a retry never transcribes again. */
+    val noteBody: String = "",
+    /** Notes kind only: the node already has the note, so a retry goes straight to its audio file. */
+    val noted: Boolean = false
 ) {
+    /** A voice note to the Notes: transcribed by the node, saved as a note with the audio attached, posted to no chat. */
+    val isNotes: Boolean get() = chatId == NOTES_CHAT
     /** What drain may send: not held, not permanently refused. */
     val sendable: Boolean get() = !held && failed.isEmpty()
     val ext: String get() = if (mime.contains("ogg")) "ogg" else "m4a"
     val fileName: String get() = "voice-$createdAt.$ext"
 }
+
+/** The chat id that stands for "save to Notes" in a [VoiceItem] and in a widget's target. */
+const val NOTES_CHAT = "@notes"
 
 /** The queue rules, free of Android so they can be tested: which notes go, when to stop, what is deleted. */
 object VoiceQueue {
@@ -89,7 +98,7 @@ object VoiceStore {
     private fun writeSidecar(c: Context, v: VoiceItem) {
         val j = JSONObject().put("nodeId", v.nodeId).put("chatId", v.chatId).put("label", v.label)
             .put("clientId", v.clientId).put("mime", v.mime).put("createdAt", v.createdAt).put("nodeName", v.nodeName)
-            .put("held", v.held).put("failed", v.failed)
+            .put("held", v.held).put("failed", v.failed).put("noteBody", v.noteBody).put("noted", v.noted)
         val tmp = File(dir(c), "${v.clientId}.json.tmp")
         tmp.writeText(j.toString())
         if (!tmp.renameTo(sidecar(c, v.clientId))) { sidecar(c, v.clientId).writeText(j.toString()); tmp.delete() }
@@ -100,6 +109,9 @@ object VoiceStore {
     fun release(c: Context, clientId: String): VoiceItem? =
         find(c, clientId)?.copy(held = false)?.also { writeSidecar(c, it) }
 
+    /** Keeps the progress of a Notes item (its built body, the note put on the node) across retries. */
+    fun update(c: Context, v: VoiceItem) = writeSidecar(c, v)
+
     fun markFailed(c: Context, v: VoiceItem, reason: String) = writeSidecar(c, v.copy(failed = reason.ifEmpty { "refused" }))
 
     fun pending(c: Context): List<VoiceItem> =
@@ -109,7 +121,7 @@ object VoiceStore {
                 val v = VoiceItem(
                     o.getString("nodeId"), o.getString("chatId"), o.optString("label"), o.getString("clientId"),
                     o.optString("mime", "audio/ogg"), o.optLong("createdAt"), o.optString("nodeName"),
-                    o.optBoolean("held", false), o.optString("failed", "")
+                    o.optBoolean("held", false), o.optString("failed", ""), o.optString("noteBody", ""), o.optBoolean("noted", false)
                 )
                 if (audio(c, v).exists()) v else null
             } catch (e: Exception) {

@@ -72,7 +72,7 @@ object NotesSync {
     private fun remoteHash(r: RemoteNote) = if (r.deleted) DEL else hashOf(r.body, (r.outbox?.optLong("sent_ts") ?: 0L) > 0)
 
     /** Nodes the notes are replicated across: the home node first, then every other operator node. */
-    private fun syncNodes(ctx: Context): List<Pairing> =
+    fun syncNodes(ctx: Context): List<Pairing> =
         PairingStore(ctx).all().filter { !it.guest && (it.home || it.role.equals("operator", ignoreCase = true)) }.sortedByDescending { it.home }
 
     suspend fun syncAll(ctx: Context): Boolean = lock.withLock {
