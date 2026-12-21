@@ -87,7 +87,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
         val upToDate by vm.upToDate.collectAsState()
         val shown = offer
         if (shown != null) {
-            Text(stringResource(R.string.update_available, shown.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.update_available_x, shown.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         } else if (upToDate == true) {
             Text(stringResource(R.string.up_to_date_now, vm.installedName), style = MaterialTheme.typography.titleSmall)
         }

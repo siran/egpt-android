@@ -86,7 +86,7 @@
     <string name="install_candidate">Install candidate</string>
     <string name="download_install">Download and install</string>
     <string name="later">Later</string>
-    <string name="update_available">Update available: %1$s</string>
+    <string name="update_available_x">Update available: %1$s</string>
     <string name="energy">Energy</string>
     <string name="themes">Themes</string>
     <string name="voices_reading">Voices and reading</string>

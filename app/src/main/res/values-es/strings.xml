@@ -86,7 +86,7 @@
     <string name="install_candidate">Instalar la candidata</string>
     <string name="download_install">Descargar e instalar</string>
     <string name="later">Más tarde</string>
-    <string name="update_available">Actualización disponible: %1$s</string>
+    <string name="update_available_x">Actualización disponible: %1$s</string>
     <string name="energy">Energía</string>
     <string name="themes">Temas</string>
     <string name="voices_reading">Voces y lectura</string>
