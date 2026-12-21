@@ -32,6 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import app.egpt.android.data.Pairing
@@ -104,7 +108,7 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
 }
 
 @Composable
-fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
+fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close: () -> Unit) {
     var noteId by remember { mutableStateOf(id) }
     var text by remember { mutableStateOf(id?.let { vm.notes.get(it)?.text } ?: "") }
     var menu by remember { mutableStateOf(false) }
@@ -113,15 +117,23 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
     val recipients by vm.recipients.collectAsState()
     val busy by vm.busy.collectAsState()
 
+    var deleted by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
+
     fun persist() { if (text.isNotBlank()) noteId = vm.notes.save(noteId, text) }
 
+    // Quick mode (widget): keyboard up on a new note, saved whenever the screen stops (back, home, swipe away).
+    if (quick) {
+        LaunchedEffect(Unit) { focus.requestFocus() }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!deleted) persist() }
+    }
 
     Header(stringResource(R.string.note), onBack = { persist(); close() }) {
         TextButton(onClick = { persist() }) { Text(stringResource(R.string.save)) }
         TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
+        OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) })
         if (pairing != null) {
             Row {
                 OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text(stringResource(R.string.send_to_being)) }
@@ -139,7 +151,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, close: () -> Unit) {
         onDismissRequest = { confirmDelete = false },
         title = { Text(stringResource(R.string.delete_note_q)) },
         confirmButton = {
-            TextButton(onClick = { noteId?.let { vm.notes.delete(it) }; confirmDelete = false; close() }) { Text(stringResource(R.string.delete)) }
+            TextButton(onClick = { deleted = true; noteId?.let { vm.notes.delete(it) }; confirmDelete = false; close() }) { Text(stringResource(R.string.delete)) }
         },
         dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(stringResource(R.string.cancel)) } }
     )
