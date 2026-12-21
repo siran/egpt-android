@@ -99,9 +99,8 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
         }
 
         FoldSection(stringResource(R.string.nodes), "nodes", startOpen = true) {
-            nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id], briefs[n.id]) { unpairId = n.id } }
+            nodes.sortedByDescending { it.home }.forEach { n -> NodeCard(vm, n, reach[n.id], briefs[n.id], { vm.selectNode(n.id); openStatus() }) { unpairId = n.id } }
             if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
-            if (nodes.isNotEmpty()) NavRow(stringResource(R.string.status), name, openStatus)
         }
         FoldSection(stringResource(R.string.notifications), "notifications") { NotificationSettings(vm) }
         if (nodes.any { !it.guest }) FoldSection(stringResource(R.string.energy), "energy") {
