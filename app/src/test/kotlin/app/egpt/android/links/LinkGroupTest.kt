@@ -114,8 +114,8 @@ class LinkGroupTest {
     @Test fun searchFindsAGroupByAnyShare() {
         val v = groups()[1]
         assertTrue(LinkDisplay.matches(v, "channel")) // title of an older share
-        assertTrue(LinkDisplay.matches(v, "dando"))   // mark of an older share
-        assertTrue(LinkDisplay.matches(v, "ana club"))
+        assertTrue(LinkDisplay.matches(v, "dario"))   // mark of an older share
+        assertTrue(LinkDisplay.matches(v, "ada cora"))
         assertTrue(LinkDisplay.matches(v, "youtube.com"))
         assertTrue(LinkDisplay.matches(v, ""))
         assertFalse(LinkDisplay.matches(v, "whatsapp"))

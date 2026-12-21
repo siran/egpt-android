@@ -100,11 +100,11 @@ class LinkDetailsTest {
     }
 
     @Test fun searchIgnoresCaseAndAccents() {
-        val e = LinksLog.parse(id, node.replace("Dario", "José"), utc)[0]
-        assertTrue(LinkDisplay.matches(e, "jose"))
+        val e = LinksLog.parse(id, node.replace("Dario", "Inés"), utc)[0]
+        assertTrue(LinkDisplay.matches(e, "ines"))
         assertTrue(LinkDisplay.matches(e, "CHANNEL video"))
         assertTrue(LinkDisplay.matches(e, "youtube.com"))
-        assertTrue(LinkDisplay.matches(e, "ana"))
+        assertTrue(LinkDisplay.matches(e, "ada"))
         assertTrue(LinkDisplay.matches(e, ""))
         assertFalse(LinkDisplay.matches(e, "whatsapp")) // networks are not searched
         assertFalse(LinkDisplay.matches(e, "zzz"))
