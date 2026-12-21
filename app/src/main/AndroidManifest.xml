@@ -102,6 +102,22 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/voice_widget_info" />
         </receiver>
+        <activity
+            android:name=".notes.NoteQuickActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Egpt"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+        <receiver
+            android:name=".notes.NoteWidgetProvider"
+            android:label="@string/note_widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/note_widget_info" />
+        </receiver>
         <receiver android:name=".voice.VoiceActionReceiver" android:exported="false" />
         <receiver android:name=".notify.NotifyReceiver" android:exported="false" />
         <receiver android:name=".notify.BootReceiver" android:exported="true">

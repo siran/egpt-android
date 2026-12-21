@@ -279,6 +279,10 @@
     <string name="file_too_big">%1$s pesa %2$d MB; el servidor admite como máximo 50 MB</string>
     <string name="cannot_read">No se puede leer %1$s</string>
     <string name="voice_widget_desc">Toca para grabar una nota de voz y vuelve a tocar para enviarla a un chat</string>
+    <string name="note_widget_label">Nota rápida</string>
+    <string name="note_widget_title">Nota rápida</string>
+    <string name="note_widget_sub">Toca para escribir</string>
+    <string name="note_widget_desc">Abre una nota nueva en blanco con el teclado listo</string>
     <string name="mirror_service_label">Espejo de notificaciones de eGPT</string>
     <plurals name="shared_files">
         <item quantity="one">Compartido %d archivo</item>
