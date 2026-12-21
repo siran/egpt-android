@@ -73,6 +73,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
@@ -291,6 +292,7 @@ private fun Root(vm: AppViewModel) {
     }
     val pluginName = PluginLogic.pluginOf(tab)
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
+    val saveHolder = rememberSaveableStateHolder()
     val snack = remember { SnackbarHostState() }
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
@@ -363,7 +365,9 @@ private fun Root(vm: AppViewModel) {
                 tab == Tab.Notes.name -> NotesScreen(vm) { detail = "note:${it ?: ""}" }
                 tab == Tab.Links.name -> LinksScreen(vm)
                 tab == Tab.Chats.name -> WebTab(vm)
-                else -> SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
+                else -> saveHolder.SaveableStateProvider("settings") {
+                    SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
+                }
             }
         }
     }

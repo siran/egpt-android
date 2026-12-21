@@ -567,11 +567,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun tryCandidate() { candidate.value?.let { update.value = it } }
 
-    /** Asks the home node first; if it does not answer, the other operator nodes. Installs stable only. */
-    fun checkUpdate() = run {
+    /** Null until a check has answered; then whether the installed build is the stable one. */
+    val upToDate = MutableStateFlow<Boolean?>(null)
+    val stableOffer = MutableStateFlow<UpdateInfo?>(null)
+
+    /** Asks the home node first; if it does not answer, the other operator nodes. Installs stable only. [quiet] only fills [upToDate]. */
+    fun checkUpdate(quiet: Boolean = false) = run {
         val eligible = _nodes.value.filter { !it.guest }
         val home = eligible.firstOrNull { it.home } ?: eligible.firstOrNull()
-        if (home == null) { info.value = str(R.string.updates_operator_only); return@run }
+        if (home == null) { if (!quiet) info.value = str(R.string.updates_operator_only); return@run }
         val candidates = listOf(home) + eligible.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
         var lastError: Exception? = null
         for (n in candidates) {
@@ -580,7 +584,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 updateNodeId = n.id
                 updateFrom.value = n.nodeName
                 candidate.value = cand?.takeIf { it.versionCode > installedCode }
-                when {
+                stableOffer.value = stable?.takeIf { it.versionCode > installedCode }
+                upToDate.value = stable == null || stable.versionCode <= installedCode
+                if (!quiet) when {
                     stable == null -> info.value = str(R.string.no_stable_update, n.nodeName.ifBlank { str(R.string.node_the_cap) })
                     stable.versionCode <= installedCode -> info.value = str(R.string.up_to_date, installedName)
                     else -> update.value = stable
@@ -591,7 +597,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 Log.w("egpt", "update check failed on ${n.nodeName}", e)
             }
         }
-        throw lastError ?: IOException("No node to ask")
+        if (!quiet) throw lastError ?: IOException("No node to ask")
     }
 
     fun installUpdate(u: UpdateInfo) = run {

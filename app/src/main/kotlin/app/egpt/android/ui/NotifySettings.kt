@@ -127,7 +127,9 @@ fun NotificationSettings(vm: AppViewModel) {
             if (health) {
                 nodes.filter { it.notify }.forEach { n ->
                     var on by remember(n.id) { mutableStateOf(!prefs.isMuted(healthMuteKey(n.id))) }
-                    LabelSwitch(stringResource(R.string.health_alerts_for, n.nodeName.ifBlank { n.url }), on) { on = it; prefs.setMuted(healthMuteKey(n.id), !it) }
+                    FoldSection(n.nodeName.ifBlank { n.url }, "health-${n.id}", sub = true) {
+                        LabelSwitch(stringResource(R.string.health_alerts), on) { on = it; prefs.setMuted(healthMuteKey(n.id), !it) }
+                    }
                 }
                 OutlinedButton(onClick = {
                     try {
