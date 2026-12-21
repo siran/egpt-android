@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,7 +80,8 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
     val sync by NotesSync.status.collectAsState()
     Text(sync.ifEmpty { stringResource(R.string.sync_never) }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
     if (notes.isEmpty()) Text(stringResource(R.string.no_notes), modifier = pad)
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(notes, key = { it.id }) { n ->
             val o = n.outbox
             Column(Modifier.fillMaxWidth().clickable { open(n.id) }.padding(16.dp)) {

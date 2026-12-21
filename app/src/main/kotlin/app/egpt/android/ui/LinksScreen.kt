@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.HorizontalDivider
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -46,8 +48,8 @@ fun LinksScreen(vm: AppViewModel) {
     val links = remember(notes) {
         groupLinks(LinksLog.allEntries(notes.filter { LinksLog.isLinksNote(it.id) }.map { it.id to it.text }))
     }
-    var query by remember { mutableStateOf("") }
-    var open by remember { mutableStateOf<String?>(null) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
     val shown = remember(links, query) { links.filter { LinkDisplay.matches(it, query) } }
     if (links.isEmpty()) Text(stringResource(R.string.no_links), modifier = Modifier.padding(16.dp))
     if (links.isNotEmpty()) OutlinedTextField(
@@ -58,7 +60,8 @@ fun LinksScreen(vm: AppViewModel) {
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(shown, key = { it.url }) { g ->
             val unfolded = open == g.url
             Column(Modifier.fillMaxWidth().clickable { open = if (unfolded) null else g.url }) {
@@ -68,6 +71,9 @@ fun LinksScreen(vm: AppViewModel) {
                             LinkDisplay.label(g), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
                             maxLines = if (unfolded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis
                         )
+                        if (!unfolded) g.notes.firstOrNull()?.let { n ->
+                            Text(n, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                         if (!unfolded) Text(
                             LinkDisplay.foldedLine(g), style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
@@ -80,6 +86,7 @@ fun LinksScreen(vm: AppViewModel) {
                 }
                 if (unfolded) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
                     Text(g.url, style = MaterialTheme.typography.bodySmall)
+                    for (n in g.notes) Text(stringResource(R.string.link_note, n), style = MaterialTheme.typography.bodyMedium)
                     for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
                     for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
                     for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)

@@ -102,11 +102,11 @@ object LinkDisplay {
     fun fold(s: String): String =
         Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
 
-    /** Every word of the query must occur in the title, URL or a name; case and accents do not matter. */
-    fun matches(e: LinkEntry, query: String): Boolean = matchesAll(listOf(e.title.orEmpty(), e.url), e.sent + e.got, query)
+    /** Every word of the query must occur in the title, URL, note or a name; case and accents do not matter. */
+    fun matches(e: LinkEntry, query: String): Boolean = matchesAll(listOfNotNull(e.title.orEmpty(), e.url, e.note), e.sent + e.got, query)
 
     /** The same over a grouped link: every title it ever had, its URL, and the names of every share. */
-    fun matches(g: LinkGroup, query: String): Boolean = matchesAll(g.titles + g.url, g.sent + g.got, query)
+    fun matches(g: LinkGroup, query: String): Boolean = matchesAll(g.titles + g.url + g.notes, g.sent + g.got, query)
 
     private fun matchesAll(texts: List<String>, marks: List<LinkMark>, query: String): Boolean {
         val words = fold(query).split(' ').filter { it.isNotEmpty() }

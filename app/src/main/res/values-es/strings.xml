@@ -163,6 +163,8 @@
     <string name="link_shared">Compartido: %1$s</string>
     <string name="link_sent">Enviado a: %1$s</string>
     <string name="link_got">Recibido de: %1$s</string>
+    <string name="link_note_hint">Nota (se guarda con el enlace)</string>
+    <string name="link_note">Nota: %1$s</string>
     <string name="crashed_last">La app se cerró con un error la última vez</string>
     <string name="crash_copy_hint">Copia el detalle del error y mándalo. Tus notas y servidores vinculados no se han tocado.</string>
     <string name="continue_">Continuar</string>
