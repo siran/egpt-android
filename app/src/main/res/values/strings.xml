@@ -27,6 +27,8 @@
     <string name="outbox_to">outbox: to %1$s on %2$s</string>
     <string name="outbox_sent">outbox: to %1$s on %2$s (sent %3$s)</string>
     <string name="note">Note</string>
+    <string name="note_edit">Edit</string>
+    <string name="note_preview">Preview</string>
     <string name="write_note">Write a note</string>
     <string name="send_to_being">Send to being</string>
     <string name="pair_to_send_notes">Pair a node to send notes to its beings.</string>
