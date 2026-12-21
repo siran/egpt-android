@@ -46,14 +46,14 @@ object LinkDisplay {
         return who + tail(net, w)
     }
 
-    /** "Dando (WhatsApp, 23:25) · HFM (WhatsApp, 23:31)", or null with nothing sent. */
+    /** "Dario (WhatsApp, 23:25) · HQX (WhatsApp, 23:31)", or null with nothing sent. */
     fun sentText(e: LinkEntry, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (e.sent.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
         return e.sent.joinToString(SEP) { sentOf(it, when_(it.at, day, zone)) }
     }
 
-    /** "Ana in HFM (Telegram, Dec 18)", or null with nothing received. */
+    /** "Ada in HQX (Telegram, Dec 18)", or null with nothing received. */
     fun gotText(e: LinkEntry, zone: ZoneId = ZoneId.systemDefault()): String? {
         if (e.got.isEmpty()) return null
         val day = Instant.ofEpochMilli(e.ts).atZone(zone).toLocalDate()
@@ -67,7 +67,7 @@ object LinkDisplay {
     fun shareLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
         g.shares.map { stamp(it.ts, zone) + (it.source?.let { s -> SEP + s } ?: "") }
 
-    /** One line per destination, with its own date and time: "Dando (WhatsApp, Dec 19, 23:25)". */
+    /** One line per destination, with its own date and time: "Dario (WhatsApp, Dec 19, 23:25)". */
     fun sentLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
         g.sent.map { sentOf(it, stamp(it.at, zone)) }
 
@@ -89,7 +89,7 @@ object LinkDisplay {
         return if (d.isEmpty()) "" else d[0] + if (d.size > 1) " +${d.size - 1}" else ""
     }
 
-    /** The folded row's muted line: "YouTube · 00:10 · ×3 · → Dando +2 · ← Ana". */
+    /** The folded row's muted line: "YouTube · 00:10 · ×3 · → Dario +2 · ← Ada". */
     fun foldedLine(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault(), today: java.time.LocalDate = java.time.LocalDate.now(zone)): String {
         val parts = mutableListOf(g.shares.firstOrNull()?.source ?: host(g.url), when_(g.ts, today, zone))
         if (g.shares.size > 1) parts += "\u00d7${g.shares.size}"

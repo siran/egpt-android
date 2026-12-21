@@ -16,9 +16,9 @@ class LinkDetailsTest {
     private val node = """# Links 2026-12-19
 - 23:22 https://youtube.com/watch?v=abc (via YouTube)
   - title: Name of the video · Channel
-  - sent: 2026-12-19 23:25 · Dando · whatsapp
-  - sent: 2026-12-19 23:31 · HFM · whatsapp
-  - got: 2026-12-18 10:02 · Ana · HFM · telegram
+  - sent: 2026-12-19 23:25 · Dario · whatsapp
+  - sent: 2026-12-19 23:31 · HQX · whatsapp
+  - got: 2026-12-18 10:02 · Ada · HQX · telegram
   - colour: red
 - 23:40 https://b.com/
 """
@@ -27,8 +27,8 @@ class LinkDetailsTest {
         val e = LinksLog.parse(id, node, utc)
         assertEquals(2, e.size)
         assertEquals("Name of the video · Channel", e[0].title)
-        assertEquals(listOf("Dando · whatsapp", "HFM · whatsapp"), e[0].sent.map { it.rest })
-        assertEquals(listOf("Ana · HFM · telegram"), e[0].got.map { it.rest })
+        assertEquals(listOf("Dario · whatsapp", "HQX · whatsapp"), e[0].sent.map { it.rest })
+        assertEquals(listOf("Ada · HQX · telegram"), e[0].got.map { it.rest })
         assertEquals(1797722700000L, e[0].sent[0].at)
         assertEquals("YouTube", e[0].source)
         assertNull(e[1].title)
@@ -91,8 +91,8 @@ class LinkDetailsTest {
 
     @Test fun displayText() {
         val e = LinksLog.parse(id, node, utc)[0]
-        assertEquals("Dando (WhatsApp, 23:25) · HFM (WhatsApp, 23:31)", LinkDisplay.sentText(e, utc))
-        assertEquals("Ana in HFM (Telegram, Dec 18)", LinkDisplay.gotText(e, utc))
+        assertEquals("Dario (WhatsApp, 23:25) · HQX (WhatsApp, 23:31)", LinkDisplay.sentText(e, utc))
+        assertEquals("Ada in HQX (Telegram, Dec 18)", LinkDisplay.gotText(e, utc))
         assertNull(LinkDisplay.sentText(LinksLog.parse(id, node, utc)[1], utc))
         assertEquals("WhatsApp", LinkDisplay.network("whatsapp"))
         assertEquals("Signal", LinkDisplay.network("SIGNAL"))
@@ -100,11 +100,11 @@ class LinkDetailsTest {
     }
 
     @Test fun searchIgnoresCaseAndAccents() {
-        val e = LinksLog.parse(id, node.replace("Dando", "José"), utc)[0]
-        assertTrue(LinkDisplay.matches(e, "jose"))
+        val e = LinksLog.parse(id, node.replace("Dario", "Inés"), utc)[0]
+        assertTrue(LinkDisplay.matches(e, "ines"))
         assertTrue(LinkDisplay.matches(e, "CHANNEL video"))
         assertTrue(LinkDisplay.matches(e, "youtube.com"))
-        assertTrue(LinkDisplay.matches(e, "ana"))
+        assertTrue(LinkDisplay.matches(e, "ada"))
         assertTrue(LinkDisplay.matches(e, ""))
         assertFalse(LinkDisplay.matches(e, "whatsapp")) // networks are not searched
         assertFalse(LinkDisplay.matches(e, "zzz"))
