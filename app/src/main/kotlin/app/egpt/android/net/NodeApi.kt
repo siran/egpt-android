@@ -60,6 +60,22 @@ data class UpdateInfo(
 data class PutResult(val note: app.egpt.android.data.RemoteNote, val conflict: Boolean)
 data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "", val you: String = "")
 
+/** The node's GET /app/diary/<day> answer as the timeline items. */
+fun parseDiary(raw: String): List<app.egpt.android.notes.DiaryItem> {
+    val a = JSONArray(raw)
+    return (0 until a.length()).map {
+        val o = a.getJSONObject(it)
+        app.egpt.android.notes.DiaryItem(
+            ts = o.optLong("ts"),
+            kind = o.optString("kind"),
+            title = o.optString("title").ifBlank { o.optString("name") },
+            chatTitle = o.optJSONObject("chat")?.optString("title")?.ifBlank { null },
+            url = o.optString("url").ifBlank { null },
+            note = o.optString("note").ifBlank { null }
+        )
+    }
+}
+
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
 fun parseMessage(o: JSONObject) = Message(
@@ -392,6 +408,9 @@ class NodeApi(baseUrl: String, private val token: String?) {
         val o = JSONObject(call(req("/app/notes/${enc(id)}").put(b.toString().toRequestBody(JSON))))
         return PutResult(remoteNote(o.getJSONObject("note")), o.optBoolean("conflict", false))
     }
+
+    /** The day's timeline, raw JSON (see [parseDiary]); [tzMin]: minutes east of UTC where the day is kept. */
+    suspend fun diary(day: String, tzMin: Int): String = call(req("/app/diary/${enc(day)}?tz=$tzMin"))
 
     suspend fun deleteNote(id: String, baseRev: Int): PutResult {
         val b = JSONObject().put("base_rev", baseRev)

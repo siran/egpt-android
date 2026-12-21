@@ -79,6 +79,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import app.egpt.android.ui.DiaryScreen
 import app.egpt.android.ui.LinksScreen
 import app.egpt.android.ui.WebTab
 import app.egpt.android.ui.SettingsPage
@@ -359,11 +360,12 @@ private fun Root(vm: AppViewModel) {
             when {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
+                d == "diary" -> DiaryScreen(vm, { detail = "note:$it" }) { detail = null }
                 d != null && d.startsWith("page:") -> SettingsPage(vm, d.removePrefix("page:")) { detail = null }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
                 tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
-                    NotesScreen(vm) { detail = "note:${it ?: ""}" }
+                    NotesScreen(vm, { detail = "diary" }) { detail = "note:${it ?: ""}" }
                 }
                 tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
                 tab == Tab.Chats.name -> WebTab(vm)

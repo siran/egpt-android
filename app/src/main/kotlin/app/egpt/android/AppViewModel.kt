@@ -549,6 +549,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         view(dest, f.mime)
     }
 
+    /** The saved timeline of [date], if the phone has one. */
+    fun diaryCached(date: java.time.LocalDate): List<app.egpt.android.notes.DiaryItem>? = app.egpt.android.data.DiaryCache.load(ctx, date)
+
+    /** The day's timeline from the home operator node, kept for offline; when it does not answer, the saved copy (not fresh). */
+    suspend fun diaryTimeline(date: java.time.LocalDate): app.egpt.android.notes.DiaryResult {
+        val n = homeNode()?.takeIf { !it.guest } ?: return app.egpt.android.notes.DiaryResult(diaryCached(date), false)
+        return try {
+            val raw = NodeApi(n.url, n.token).diary(date.toString(), app.egpt.android.notes.DiaryLogic.tzMinutes(date))
+            val items = app.egpt.android.net.parseDiary(raw)
+            app.egpt.android.data.DiaryCache.save(ctx, date, raw)
+            app.egpt.android.notes.DiaryResult(items, true)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            app.egpt.android.notes.DiaryResult(diaryCached(date), false)
+        }
+    }
+
+    /** A timeline line's target: a link in the browser, a file downloaded from the home node and shown by the phone's viewer. */
+    fun openDiaryItem(i: app.egpt.android.notes.DiaryItem) {
+        val u = i.url ?: return
+        if (i.kind == "link") { openUrl(u); return }
+        val node = homeNode() ?: return
+        openFile(FileInfo(Uri.decode(u.substringAfterLast('/')), i.title, 0, ""), node.id)
+    }
+
     private fun view(file: File, mime: String) {
         val isApk = file.name.endsWith(".apk", true) || mime == APK_MIME
         if (isApk && !ctx.packageManager.canRequestPackageInstalls()) {

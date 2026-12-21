@@ -1,0 +1,67 @@
+package app.egpt.android.notes
+
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+
+/** One line of a day's timeline, as the node's GET /app/diary/<day> gives it. [kind]: media, voice, link or note. */
+data class DiaryItem(
+    val ts: Long,
+    val kind: String,
+    val title: String,
+    val chatTitle: String? = null,
+    /** A link's address, or a file's path on the node (/app/files/<id>). */
+    val url: String? = null,
+    /** The id of the note, for kind note. */
+    val note: String? = null
+)
+
+/** What the screen has of a timeline: [items] null when there is none to show; [fresh] false when it is the saved copy. */
+data class DiaryResult(val items: List<DiaryItem>?, val fresh: Boolean)
+
+/** The day's diary note: one per local date, its id fixed by the date so every device lands on the same note. */
+object DiaryLogic {
+    const val ID_PREFIX = "diary-"
+
+    fun noteId(date: LocalDate) = "$ID_PREFIX$date"
+
+    /** The date of a diary note's id; also of a conflict copy (diary-2026-12-21-conflict-...). */
+    fun dateOfId(id: String): LocalDate? =
+        if (!id.startsWith(ID_PREFIX) || id.length < ID_PREFIX.length + 10) null
+        else try { LocalDate.parse(id.substring(ID_PREFIX.length, ID_PREFIX.length + 10)) } catch (_: Exception) { null }
+
+    fun newBody(date: LocalDate) = "# $date\n"
+
+    /** Minutes east of UTC at the start of [date], for the node's ?tz=. */
+    fun tzMinutes(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Int =
+        zone.rules.getOffset(date.atStartOfDay(zone).toInstant()).totalSeconds / 60
+
+    /** The line break kinds a section's text is cut at, so the section keeps to its own lines. */
+    private val lineBreaks = Regex("\\r\\n|[\\r\\u0085\\u2028\\u2029]")
+
+    /**
+     * [text] added at the end of the day's note as a section `## HH:mm`, under the `# date` heading (the note is made if there is none).
+     * The same section already there (a retry of the same entry) is not added again.
+     */
+    fun appendSection(existing: String?, date: LocalDate, time: LocalTime, text: String): String {
+        val full = (existing?.takeIf { it.isNotBlank() }?.trimEnd('\n') ?: newBody(date).trimEnd('\n')) + "\n"
+        val clean = text.replace(lineBreaks, "\n").trim()
+        if (clean.isEmpty()) return full
+        val block = "## %02d:%02d\n%s\n".format(java.util.Locale.ROOT, time.hour, time.minute, clean)
+        var from = 0
+        while (true) {
+            val at = full.indexOf(block, from)
+            if (at < 0) break
+            val end = at + block.length
+            if ((at == 0 || full[at - 1] == '\n') && (end >= full.length || full[end] == '\n')) return full
+            from = at + 1
+        }
+        return full + "\n" + block
+    }
+
+    /** The timeline newest first, whatever order it came in. */
+    fun newestFirst(items: List<DiaryItem>): List<DiaryItem> = items.sortedByDescending { it.ts }
+
+    /** The day before or after, by [step] days. */
+    fun shift(date: LocalDate, step: Long): LocalDate = date.plusDays(step)
+}

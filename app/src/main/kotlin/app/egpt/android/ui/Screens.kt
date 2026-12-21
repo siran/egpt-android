@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Edit
+import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.MarkdownParse
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -81,7 +82,7 @@ private fun fmtTime(ms: Long): String =
     if (ms <= 0) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
 
 @Composable
-fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
+fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit) {
     val notes by vm.notes.notes.collectAsState()
     Header(stringResource(R.string.tab_notes)) { Button(onClick = { open(null) }) { Text(stringResource(R.string.new_)) } }
     val sync by NotesSync.status.collectAsState()
@@ -89,6 +90,13 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
     if (notes.isEmpty()) Text(stringResource(R.string.no_notes), modifier = pad)
     val listState = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
+        item(key = "diary") {
+            Column(Modifier.fillMaxWidth().clickable(onClick = openDiary).padding(16.dp)) {
+                Text("\uD83D\uDCD3 " + stringResource(R.string.diary), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date()), style = MaterialTheme.typography.bodySmall)
+            }
+            HorizontalDivider()
+        }
         items(notes, key = { it.id }) { n ->
             val o = n.outbox
             Column(Modifier.fillMaxWidth().clickable { open(n.id) }.padding(16.dp)) {
@@ -124,7 +132,16 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     var deleted by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
-    fun persist() { if (text.isNotBlank()) noteId = vm.notes.save(noteId, text) }
+    fun persist() {
+        if (text.isBlank()) return
+        if (quick && noteId == null) {
+            // The widget's note is an entry of today's diary, not a note of its own.
+            val now = java.time.LocalDateTime.now()
+            val entry = text
+            text = ""
+            vm.notes.edit(DiaryLogic.noteId(now.toLocalDate())) { DiaryLogic.appendSection(it, now.toLocalDate(), now.toLocalTime(), entry) }
+        } else noteId = vm.notes.save(noteId, text)
+    }
 
     // Quick mode (widget): keyboard up on a new note, saved whenever the screen stops (back, home, swipe away).
     if (quick) {
