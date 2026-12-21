@@ -302,4 +302,11 @@
         <item quantity="one">Saved to Links.</item>
         <item quantity="other">Saved %d links to Links.</item>
     </plurals>
+    <string name="diary">Diary</string>
+    <string name="diary_timeline">Timeline</string>
+    <string name="diary_nothing">Nothing on the timeline for this day.</string>
+    <string name="diary_offline_none">Offline: no timeline saved for this day.</string>
+    <string name="diary_offline_stale">Offline: the last timeline fetched.</string>
+    <string name="diary_prev_day">Previous day</string>
+    <string name="diary_next_day">Next day</string>
 </resources>

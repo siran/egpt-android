@@ -4,6 +4,7 @@ import app.egpt.android.ui.Lang
 import app.egpt.android.R
 import android.content.Context
 import app.egpt.android.net.ApiException
+import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.net.ChatInfo
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
@@ -13,9 +14,6 @@ import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /** The chats known from the last successful /app/chats, per node, for the offline screen. */
 object ChatCache {
@@ -94,13 +92,15 @@ object OutboxSender {
     }
 
     /**
-     * A voice note for the Notes. Steps, each kept in the sidecar once done so a retry repeats none: the node's
-     * transcription (a refusal, as 501 or a failed whisper, is not fatal: the note says "(no transcription)"); the
-     * note put on the node under the item's client id; its audio attached. The phone's own copy comes by NotesSync,
-     * which pulls the note (it is not saved here first, so no conflict between the local and the node's copy).
+     * A voice note for the Notes: a section of that day's diary note, with the audio attached. Steps, each kept in the sidecar once
+     * done so a retry repeats none: the node's transcription (a refusal, as 501 or a failed whisper, is not fatal: the section says
+     * "(no transcription)"); the section added to the day's note here and the note synced to the nodes; the audio attached to that note
+     * (the node adds its link at the end of the note). The phone's own copy of the link comes by NotesSync.
      */
     private suspend fun sendToNotes(ctx: Context, api: NodeApi, item: VoiceItem, f: java.io.File) {
         var v = item
+        val at = java.time.Instant.ofEpochMilli(v.createdAt).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        val noteId = DiaryLogic.noteId(at.toLocalDate())
         if (v.noteBody.isEmpty()) {
             val heard = try {
                 api.transcribe(v.fileName, v.mime, f.length()) { f.inputStream() }
@@ -109,15 +109,16 @@ object OutboxSender {
                 Diag.log(ctx, "outbox: transcription refused: ${e.message}")
                 ""
             }
-            val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(v.createdAt))
-            v = v.copy(noteBody = stamp + "\n\n" + heard.ifEmpty { Lang.str(ctx, R.string.note_no_transcription) })
+            v = v.copy(noteBody = heard.ifEmpty { Lang.str(ctx, R.string.note_no_transcription) })
             VoiceStore.update(ctx, v)
         }
         if (!v.noted) {
-            api.putNote(v.clientId, v.noteBody, 0, null)
+            NotesStore.get(ctx).edit(noteId) { DiaryLogic.appendSection(it, at.toLocalDate(), at.toLocalTime(), v.noteBody) }
+            // The node must hold the note before the audio can be attached to it.
+            if (!NotesSync.syncAll(ctx)) throw IOException("the note is not on the node yet")
             v = v.copy(noted = true)
             VoiceStore.update(ctx, v)
         }
-        api.noteFile(v.clientId, v.fileName, v.mime, f.length()) { f.inputStream() }
+        api.noteFile(noteId, v.fileName, v.mime, f.length()) { f.inputStream() }
     }
 }

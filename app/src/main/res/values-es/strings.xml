@@ -302,4 +302,11 @@
         <item quantity="one">Guardado en Enlaces.</item>
         <item quantity="other">Guardados %d enlaces en Enlaces.</item>
     </plurals>
+    <string name="diary">Diario</string>
+    <string name="diary_timeline">Línea de tiempo</string>
+    <string name="diary_nothing">Nada en la línea de tiempo de este día.</string>
+    <string name="diary_offline_none">Sin conexión: no hay línea de tiempo guardada de este día.</string>
+    <string name="diary_offline_stale">Sin conexión: la última línea de tiempo recibida.</string>
+    <string name="diary_prev_day">Día anterior</string>
+    <string name="diary_next_day">Día siguiente</string>
 </resources>
