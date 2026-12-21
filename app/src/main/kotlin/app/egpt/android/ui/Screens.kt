@@ -159,7 +159,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
 
 /** One node in two lines: state, name and role; whether it answers, its version and health, its address. The rest is in its menu. */
 @Composable
-internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?, onUnpair: () -> Unit) {
+internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?, onOpen: () -> Unit, onUnpair: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val seen = r?.lastSeen ?: 0L
     val marks = listOfNotNull(
@@ -173,7 +173,7 @@ internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?
         null -> stringResource(R.string.checking)
     }
     val colors = if (n.home) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
-    Card(Modifier.fillMaxWidth(), colors = colors) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), colors = colors) {
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -270,7 +270,10 @@ fun StatusScreen(vm: AppViewModel, back: () -> Unit) {
         if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_head, s.head)) }
         if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_uptime, fmtUptime(s.uptimeS))) }
         if (s.health.isNotEmpty()) item { Text(stringResource(R.string.status_health), style = MaterialTheme.typography.titleSmall) }
-        items(s.health.entries.toList()) { Text("${it.key}: ${it.value}") }
+        items(NodeLine.healthRows(s.health)) {
+            if (NodeLine.isOk(it.value)) Text("${it.key}: ${it.value}")
+            else Text("\u26A0 ${it.key}: ${it.value}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleSmall)
+        }
         item { Text(stringResource(R.string.status_beings), style = MaterialTheme.typography.titleSmall) }
         items(s.beings) { Text("${it.emoji} ${it.name} (${it.handle})") }
         if (s.head.isNotBlank()) item { Text(stringResource(R.string.status_background), style = MaterialTheme.typography.titleSmall) }
