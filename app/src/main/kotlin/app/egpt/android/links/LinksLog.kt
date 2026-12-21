@@ -15,9 +15,11 @@ data class LinkEntry(
     val source: String?,
     val title: String? = null,
     val sent: List<LinkMark> = emptyList(),
-    val got: List<LinkMark> = emptyList()
+    val got: List<LinkMark> = emptyList(),
+    /** The note the user typed when sharing the link (`  - note: ...`), newlines restored. */
+    val note: String? = null
 ) {
-    val hasDetails: Boolean get() = title != null || sent.isNotEmpty() || got.isNotEmpty()
+    val hasDetails: Boolean get() = title != null || note != null || sent.isNotEmpty() || got.isNotEmpty()
 }
 
 /** The daily "Links YYYY-MM-DD" note: one markdown line per shared link, `- HH:mm <url> (via <app>)`. */
@@ -60,11 +62,53 @@ object LinksLog {
         return body ?: "# Links $date\n"
     }
 
+    /** A note is one line in the file: `\` becomes `\\` and a line break `\n`. */
+    private val oneBreak = Regex("\\r\\n|[\\r\\n\\u0085\\u2028\\u2029]")
+
+    private fun escapeNote(n: String) = n.trim().replace("\\", "\\\\").replace(oneBreak) { "\\n" }
+
+    private fun unescapeNote(v: String): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i < v.length) {
+            val c = v[i]
+            if (c == '\\' && i + 1 < v.length && (v[i + 1] == 'n' || v[i + 1] == '\\')) {
+                sb.append(if (v[i + 1] == 'n') '\n' else '\\'); i += 2
+            } else { sb.append(c); i++ }
+        }
+        return sb.toString()
+    }
+
+    private val noteLineRe = Regex("^ {2,}- note:")
+
+    /**
+     * Sets (or, with a blank [note], removes) the note under the link written for [time] and [url]. A note already there is
+     * replaced; other detail lines stay. A note without that link is returned unchanged.
+     */
+    fun setNote(existing: String?, time: LocalTime, url: String, note: String): String {
+        val body = existing ?: return ""
+        val h = head(time, url)
+        val lines = body.split("\n").toMutableList()
+        val at = lines.indexOfFirst { it == h || it.startsWith("$h (via ") }
+        if (at < 0) return body
+        var end = at + 1
+        while (end < lines.size && lines[end].startsWith(" ") && lines[end].isNotBlank()) end++
+        val old = (at + 1 until end).firstOrNull { noteLineRe.containsMatchIn(lines[it]) }
+        val line = escapeNote(note).takeIf { it.isNotEmpty() }?.let { "  - note: $it" }
+        when {
+            old != null && line != null -> lines[old] = line
+            old != null -> lines.removeAt(old)
+            line != null -> lines.add(end, line)
+        }
+        return lines.joinToString("\n")
+    }
+
     private class Draft(val url: String, val ts: Long, val source: String?) {
         var title: String? = null
+        var note: String? = null
         val sent = mutableListOf<LinkMark>()
         val got = mutableListOf<LinkMark>()
-        fun done() = LinkEntry(url, ts, source, title, sent, got)
+        fun done() = LinkEntry(url, ts, source, title, sent, got, note)
     }
 
     private fun mark(value: String, zone: ZoneId): LinkMark? {
@@ -95,6 +139,7 @@ object LinksLog {
             val (key, value) = dm.destructured
             when (key.lowercase(Locale.ROOT)) {
                 "title" -> if (value.isNotBlank() && d.title == null) d.title = value
+                "note" -> if (value.isNotBlank() && d.note == null) d.note = unescapeNote(value)
                 "sent" -> mark(value, zone)?.let { d.sent += it }
                 "got" -> mark(value, zone)?.let { d.got += it }
             }
@@ -113,6 +158,7 @@ object LinksLog {
      */
     fun merge(node: String, phone: String): String {
         if (node.isBlank()) return phone
+        val withNotes = restoreNotes(node, phone)
         val have = node.lineSequence().mapNotNull { keyOf(it) }.toMutableSet()
         val add = mutableListOf<String>()
         var block = mutableListOf<String>()
@@ -131,7 +177,37 @@ object LinksLog {
             }
         }
         flush()
-        return if (add.isEmpty()) node else node.trimEnd('\n') + "\n" + add.joinToString("\n") + "\n"
+        return if (add.isEmpty()) withNotes else withNotes.trimEnd('\n') + "\n" + add.joinToString("\n") + "\n"
+    }
+
+    /** The phone's note for a link the node has without one is put under the node's line. */
+    private fun restoreNotes(node: String, phone: String): String {
+        val phoneNotes = mutableMapOf<String, String>()
+        var key: String? = null
+        for (l in phone.lineSequence()) {
+            val k = keyOf(l)
+            if (k != null) key = k
+            else if (key != null && noteLineRe.containsMatchIn(l)) { phoneNotes.putIfAbsent(key, l); }
+            else if (!l.startsWith(" ")) key = null
+        }
+        if (phoneNotes.isEmpty()) return node
+        val nodeNoted = mutableSetOf<String>()
+        key = null
+        for (l in node.lineSequence()) {
+            val k = keyOf(l)
+            if (k != null) key = k
+            else if (key != null && noteLineRe.containsMatchIn(l)) nodeNoted += key
+            else if (!l.startsWith(" ")) key = null
+        }
+        val out = mutableListOf<String>()
+        val done = mutableSetOf<String>()
+        for (l in node.split("\n")) {
+            out += l
+            val k = keyOf(l)
+            val n = k?.let { phoneNotes[it] }
+            if (k != null && n != null && k !in nodeNoted && done.add(k)) out += n
+        }
+        return out.joinToString("\n")
     }
 
     /** Entries of every links note, newest first, one per (url, time). */

@@ -163,6 +163,8 @@
     <string name="link_shared">Shared: %1$s</string>
     <string name="link_sent">Sent to: %1$s</string>
     <string name="link_got">Got from: %1$s</string>
+    <string name="link_note_hint">Note (saved with the link)</string>
+    <string name="link_note">Note: %1$s</string>
     <string name="crashed_last">The app crashed last time</string>
     <string name="crash_copy_hint">Copy the trace and send it along. Your notes and paired nodes are untouched.</string>
     <string name="continue_">Continue</string>
@@ -282,6 +284,10 @@
     <string name="file_too_big">%1$s is %2$d MB; the node accepts at most 50 MB</string>
     <string name="cannot_read">Cannot read %1$s</string>
     <string name="voice_widget_desc">Tap to record a voice note, tap again to send it to one chat</string>
+    <string name="note_widget_label">Quick note</string>
+    <string name="note_widget_title">Quick note</string>
+    <string name="note_widget_sub">Tap to write</string>
+    <string name="note_widget_desc">Opens a new blank note with the keyboard up</string>
     <string name="mirror_service_label">eGPT notification mirror</string>
     <plurals name="shared_files">
         <item quantity="one">Shared %d file</item>

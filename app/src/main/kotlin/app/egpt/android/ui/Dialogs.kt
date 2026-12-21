@@ -117,14 +117,17 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val pairing by vm.nodes.collectAsState()
     var picking by remember { mutableStateOf(false) }
     val s = shared ?: return
+    var note by remember(s) { mutableStateOf("") }
+    val noteable = s.logged > 0 && s.at != null
+    fun close() { if (noteable) vm.saveLinkNote(s, note); vm.share(null) }
     val text = s.text.orEmpty()
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
     if (picking) {
-        BeingPickerDialog(vm, { picking = false; vm.share(null) }) { r -> picking = false; vm.sendShared(r, s) }
+        BeingPickerDialog(vm, { picking = false; close() }) { r -> picking = false; if (noteable) vm.saveLinkNote(s, note); vm.sendShared(r, s) }
         return
     }
     AlertDialog(
-        onDismissRequest = { vm.share(null) },
+        onDismissRequest = { close() },
         title = { Text(if (s.uris.isNotEmpty()) pluralStringResource(R.plurals.shared_files, s.uris.size, s.uris.size) else stringResource(if (isLink) R.string.clean_link else R.string.shared_text)) },
         text = {
             Column {
@@ -138,18 +141,23 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                 }
                 if (isLink) {
                     Text(text, style = MaterialTheme.typography.bodyMedium, maxLines = 8)
+                    if (noteable) OutlinedTextField(
+                        value = note, onValueChange = { note = it },
+                        placeholder = { Text(stringResource(R.string.link_note_hint)) },
+                        maxLines = 4, modifier = Modifier.fillMaxWidth()
+                    )
                     s.source?.let { Text(stringResource(R.string.from_app, it), style = MaterialTheme.typography.labelSmall) }
-                    TextButton(onClick = { vm.copyText(text); vm.share(null) }) { Text(stringResource(R.string.copy)) }
-                    TextButton(onClick = { vm.shareText(text); vm.share(null) }) { Text(stringResource(R.string.share_again)) }
+                    TextButton(onClick = { vm.copyText(text); close() }) { Text(stringResource(R.string.copy)) }
+                    TextButton(onClick = { vm.shareText(text); close() }) { Text(stringResource(R.string.share_again)) }
                 }
                 if (pairing.isEmpty()) Text(stringResource(R.string.pair_in_settings))
                 else TextButton(onClick = { picking = true }) { Text(stringResource(R.string.send_to_being)) }
                 if (s.uris.isEmpty() && text.isNotBlank()) {
-                    TextButton(onClick = { onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
+                    TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { vm.share(null) }) { Text(stringResource(R.string.close)) } }
+        confirmButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.close)) } }
     )
 }
 

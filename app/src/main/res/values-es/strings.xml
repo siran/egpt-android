@@ -163,6 +163,8 @@
     <string name="link_shared">Compartido: %1$s</string>
     <string name="link_sent">Enviado a: %1$s</string>
     <string name="link_got">Recibido de: %1$s</string>
+    <string name="link_note_hint">Nota (se guarda con el enlace)</string>
+    <string name="link_note">Nota: %1$s</string>
     <string name="crashed_last">La app se cerró con un error la última vez</string>
     <string name="crash_copy_hint">Copia el detalle del error y mándalo. Tus notas y servidores vinculados no se han tocado.</string>
     <string name="continue_">Continuar</string>
@@ -282,6 +284,10 @@
     <string name="file_too_big">%1$s pesa %2$d MB; el servidor admite como máximo 50 MB</string>
     <string name="cannot_read">No se puede leer %1$s</string>
     <string name="voice_widget_desc">Toca para grabar una nota de voz y vuelve a tocar para enviarla a un chat</string>
+    <string name="note_widget_label">Nota rápida</string>
+    <string name="note_widget_title">Nota rápida</string>
+    <string name="note_widget_sub">Toca para escribir</string>
+    <string name="note_widget_desc">Abre una nota nueva en blanco con el teclado listo</string>
     <string name="mirror_service_label">Espejo de notificaciones de eGPT</string>
     <plurals name="shared_files">
         <item quantity="one">Compartido %d archivo</item>
