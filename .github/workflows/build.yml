@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, 'mer/**']
+    branches: [main, 'mer/**', 'n/**']
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   check:
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/mer/')
+    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/mer/') || startsWith(github.ref, 'refs/heads/n/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,9 +30,9 @@ jobs:
           gradle-version: '8.10.2'
       - name: Unit tests and debug build
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
-  # mer pushes with a deploy key, which cannot open a PR: her branch opens its own.
+  # mer and N push with deploy keys, which cannot open a PR: their branches open their own.
   pr:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/mer/')
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/mer/') || startsWith(github.ref, 'refs/heads/n/'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -51,7 +51,7 @@ jobs:
               --title "$(git log -1 --format=%s)" --body "$(git log --reverse --format='%B' origin/main..HEAD)"
           fi
   apk:
-    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/mer/')
+    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/heads/mer/') && !startsWith(github.ref, 'refs/heads/n/')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
