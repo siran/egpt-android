@@ -65,7 +65,7 @@ object LinksLog {
     /** A note is one line in the file: `\` becomes `\\` and a line break `\n`. */
     private val oneBreak = Regex("\\r\\n|[\\r\\n\\u0085\\u2028\\u2029]")
 
-    private fun escapeNote(n: String) = n.trim().replace("\\", "\\\\").replace(oneBreak, "\\n")
+    private fun escapeNote(n: String) = n.trim().replace("\\", "\\\\").replace(oneBreak) { "\\n" }
 
     private fun unescapeNote(v: String): String {
         val sb = StringBuilder()
