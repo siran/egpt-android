@@ -212,6 +212,11 @@
     <string name="ch_work_done">Background work: finished</string>
     <string name="reply">Reply</string>
     <string name="mute_chat">Mute chat</string>
+    <string name="ask_yes">Yes</string>
+    <string name="ask_no">No</string>
+    <string name="ask_answered">Answered: %1$s</string>
+    <string name="ask_gone">Already answered</string>
+    <string name="ask_failed">Answer failed: %1$s</string>
     <string name="work_done_title">✓ %1$s work done</string>
     <string name="work_running_title">⚙️ %1$s working</string>
     <string name="plugin_pending">%1$s: %2$d pending</string>

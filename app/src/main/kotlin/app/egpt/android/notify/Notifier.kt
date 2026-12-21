@@ -35,6 +35,10 @@ const val EXTRA_PLUGIN = "egpt_plugin"
 const val KEY_REPLY = "reply_text"
 const val ACTION_REPLY = "app.egpt.android.REPLY"
 const val ACTION_MUTE = "app.egpt.android.MUTE"
+const val ACTION_ANSWER = "app.egpt.android.ANSWER"
+const val EXTRA_ASK_CHAT = "egpt_ask_chat"
+const val EXTRA_ASK_ID = "egpt_ask_id"
+const val EXTRA_ASK_ANSWER = "egpt_ask_answer"
 
 data class ChatRef(
     val id: String, val title: String, val being: String, val emoji: String,
@@ -125,7 +129,16 @@ object Notifier {
         .putExtra("emoji", chat.emoji).putExtra("nodeName", chat.nodeName).putExtra("nid", id).putExtra("summary", summary)
         .setData(Uri.parse("egpt://${i.action}/$id"))
 
-    private fun builder(ctx: Context, chat: ChatRef, id: Int, summary: Boolean): NotificationCompat.Builder {
+    private fun answerAction(ctx: Context, chat: ChatRef, id: Int, ask: Ask, b: AskButton): NotificationCompat.Action {
+        val i = extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_ANSWER), chat, id, false)
+            .putExtra(EXTRA_ASK_CHAT, ask.chatId).putExtra(EXTRA_ASK_ID, ask.id).putExtra(EXTRA_ASK_ANSWER, b.answer)
+            .setData(Uri.parse("egpt://answer/$id/${Uri.encode(b.answer)}"))
+        return NotificationCompat.Action.Builder(
+            0, b.label, PendingIntent.getBroadcast(ctx, id, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        ).build()
+    }
+
+    private fun builder(ctx: Context, chat: ChatRef, id: Int, summary: Boolean, ask: Ask? = null): NotificationCompat.Builder {
         val reply = PendingIntent.getBroadcast(
             ctx, id, extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_REPLY), chat, id, summary),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -134,7 +147,10 @@ object Notifier {
             ctx, id, extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_MUTE), chat, id, summary),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return NotificationCompat.Builder(ctx, CH_MESSAGES)
+        val replyAction = NotificationCompat.Action.Builder(0, Lang.str(ctx, R.string.reply), reply)
+            .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Lang.str(ctx, R.string.reply)).build())
+            .setAllowGeneratedReplies(false).build()
+        val b = NotificationCompat.Builder(ctx, CH_MESSAGES)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentTitle(title(chat))
             .setSubText(chat.title)
@@ -142,12 +158,11 @@ object Notifier {
             .setAutoCancel(true)
             .setGroup(group(chat))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .addAction(
-                NotificationCompat.Action.Builder(0, Lang.str(ctx, R.string.reply), reply)
-                    .addRemoteInput(RemoteInput.Builder(KEY_REPLY).setLabel(Lang.str(ctx, R.string.reply)).build())
-                    .setAllowGeneratedReplies(false).build()
-            )
-            .addAction(0, Lang.str(ctx, R.string.mute_chat), mute)
+        val buttons = if (ask != null && !summary) AskButtons.of(ask, Lang.str(ctx, R.string.ask_yes), Lang.str(ctx, R.string.ask_no)) else emptyList()
+        if (ask == null || buttons.isEmpty()) return b.addAction(replyAction).addAction(0, Lang.str(ctx, R.string.mute_chat), mute)
+        buttons.forEach { b.addAction(answerAction(ctx, chat, id, ask, it)) }
+        if (AskButtons.keepsReply(buttons)) b.addAction(replyAction)
+        return b
     }
 
     private fun post(ctx: Context, id: Int, n: android.app.Notification) {
@@ -179,10 +194,10 @@ object Notifier {
     }
 
     @Synchronized
-    fun show(ctx: Context, chat: ChatRef, m: Message) {
+    fun show(ctx: Context, chat: ChatRef, m: Message, ask: Ask? = null) {
         val text = preview(chat, m)
         val id = chat.key.hashCode() * 31 + (m.seq.toInt() + 1)
-        val n = builder(ctx, chat, id, false)
+        val n = builder(ctx, chat, id, false, ask)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(if (m.ts > 0) m.ts else System.currentTimeMillis())
