@@ -242,6 +242,42 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
+    /** The node's own whisper over [open]'s audio: the text, "" when it could not. Slow audio gets a long read timeout. */
+    suspend fun transcribe(name: String, mime: String, size: Long, open: () -> InputStream): String = withContext(Dispatchers.IO) {
+        val rb = req("/app/transcribe").post(streamBody(mime, size, open)).header("X-Filename", pct(name))
+        slow.newCall(rb.build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw failure(r.code, text)
+            JSONObject(text).optString("text").trim()
+        }
+    }
+
+    /** Attaches a file to note [id] (which the node must already have): kept beside it, a link added to its body. */
+    suspend fun noteFile(id: String, name: String, mime: String, size: Long, open: () -> InputStream) = withContext(Dispatchers.IO) {
+        val rb = req("/app/notes/${enc(id)}/files").post(streamBody(mime, size, open)).header("X-Filename", pct(name))
+        bulk.newCall(rb.build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw failure(r.code, text)
+        }
+    }
+
+    private val slow = http.newBuilder().readTimeout(15, TimeUnit.MINUTES).writeTimeout(120, TimeUnit.SECONDS).build()
+
+    private fun streamBody(mime: String, size: Long, open: () -> InputStream) = object : RequestBody() {
+        override fun contentType() = mime.ifBlank { "application/octet-stream" }.toMediaTypeOrNull()
+        override fun contentLength() = size
+        override fun writeTo(sink: BufferedSink) {
+            open().use { input ->
+                val buf = ByteArray(65536)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    sink.write(buf, 0, n)
+                }
+            }
+        }
+    }
+
     suspend fun download(fileId: String, dest: File, onProgress: (Long, Long) -> Unit) = withContext(Dispatchers.IO) {
         bulk.newCall(req("/app/files/${enc(fileId)}").build()).execute().use { r ->
             if (!r.isSuccessful) throw failure(r.code, r.body?.string().orEmpty())

@@ -261,6 +261,9 @@
     <string name="widget_busy">Busy: another note is recording</string>
     <string name="widget_tap_record">Tap to record</string>
     <string name="widget_which">Voice note to which chat?</string>
+    <string name="widget_notes">Notes</string>
+    <string name="widget_notes_sub">Transcribed and saved as a note, with the audio</string>
+    <string name="note_no_transcription">(no transcription)</string>
     <string name="widget_open_once">Open eGPT once while connected so the chat list is known.</string>
     <string name="sync_never">Not synced yet</string>
     <string name="sync_local">Notes are local only: no node is paired</string>
