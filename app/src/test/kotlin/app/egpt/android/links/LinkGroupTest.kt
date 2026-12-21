@@ -17,15 +17,15 @@ class LinkGroupTest {
 
     private val day19 = """# Links 2026-12-19
 - 23:22 https://youtube.com/watch?v=abc (via YouTube)
-  - sent: 2026-12-19 23:25 · Dando · whatsapp.1234
+  - sent: 2026-12-19 23:25 · Dario · whatsapp.1234
 - 23:37 https://youtube.com/watch?v=abc&is=xyz (via Chrome)
   - title: Video · Channel
-  - sent: 2026-12-19 23:25 · Dando · whatsapp.1234
-  - got: 2026-12-19 23:40 · Ana · Club · telegram
+  - sent: 2026-12-19 23:25 · Dario · whatsapp.1234
+  - got: 2026-12-19 23:40 · Ada · Cora · telegram
 """
     private val day20 = """# Links 2026-12-20
 - 00:10 https://youtube.com/watch?v=abc (via YouTube)
-  - sent: 2026-12-20 00:10 · Club · whatsapp.1234
+  - sent: 2026-12-20 00:10 · Cora · whatsapp.1234
 - 00:20 https://other.com/page
 """
 
@@ -52,8 +52,8 @@ class LinkGroupTest {
 
     @Test fun marksAreUnitedWithoutRepeatsNewestFirst() {
         val v = groups()[1]
-        assertEquals(listOf("Club · whatsapp.1234", "Dando · whatsapp.1234"), v.sent.map { it.rest })
-        assertEquals(listOf("Ana · Club · telegram"), v.got.map { it.rest })
+        assertEquals(listOf("Cora · whatsapp.1234", "Dario · whatsapp.1234"), v.sent.map { it.rest })
+        assertEquals(listOf("Ada · Cora · telegram"), v.got.map { it.rest })
     }
 
     @Test fun differentUrlsStayApart() {
@@ -84,15 +84,15 @@ class LinkGroupTest {
     @Test fun foldedLineWithoutAppUsesTheSite() = assertEquals("example.com · 00:10", line(g(shares = listOf(LinkShare(at(20, 0, 10), null)))))
 
     @Test fun foldedLineSentGotBothNone() {
-        assertEquals("YouTube · 00:10 · → Dando", line(g(sent = listOf("Dando · whatsapp.1"))))
-        assertEquals("YouTube · 00:10 · ← Ana", line(g(got = listOf("Ana · Club · telegram"))))
-        assertEquals("YouTube · 00:10 · → Dando · ← Ana", line(g(sent = listOf("Dando · whatsapp.1"), got = listOf("Ana · Club · telegram"))))
+        assertEquals("YouTube · 00:10 · → Dario", line(g(sent = listOf("Dario · whatsapp.1"))))
+        assertEquals("YouTube · 00:10 · ← Ada", line(g(got = listOf("Ada · Cora · telegram"))))
+        assertEquals("YouTube · 00:10 · → Dario · ← Ada", line(g(sent = listOf("Dario · whatsapp.1"), got = listOf("Ada · Cora · telegram"))))
     }
 
     @Test fun foldedLineMoreThanOne() {
-        val sent = listOf("Dando · whatsapp.1", "Club · whatsapp.1", "Other · signal", "Dando · whatsapp.1")
-        assertEquals("YouTube · 00:10 · → Dando +2", line(g(sent = sent)))
-        assertEquals("YouTube · 00:10 · ← Ana +1", line(g(got = listOf("Ana · A · telegram", "Bo · A · telegram"))))
+        val sent = listOf("Dario · whatsapp.1", "Cora · whatsapp.1", "Other · signal", "Dario · whatsapp.1")
+        assertEquals("YouTube · 00:10 · → Dario +2", line(g(sent = sent)))
+        assertEquals("YouTube · 00:10 · ← Ada +1", line(g(got = listOf("Ada · A · telegram", "Bo · A · telegram"))))
     }
 
     @Test fun labelAndLines() {
@@ -100,8 +100,8 @@ class LinkGroupTest {
         assertEquals("Video · Channel", LinkDisplay.label(v))
         assertEquals("youtube.com/other", LinkDisplay.label(g(url = "https://youtube.com/other")))
         assertEquals(listOf("Dec 20, 00:10 · YouTube", "Dec 19, 23:37 · Chrome", "Dec 19, 23:22 · YouTube"), LinkDisplay.shareLines(v, utc))
-        assertEquals(listOf("Club (WhatsApp, Dec 20, 00:10)", "Dando (WhatsApp, Dec 19, 23:25)"), LinkDisplay.sentLines(v, utc))
-        assertEquals(listOf("Ana in Club (Telegram, Dec 19, 23:40)"), LinkDisplay.gotLines(v, utc))
+        assertEquals(listOf("Cora (WhatsApp, Dec 20, 00:10)", "Dario (WhatsApp, Dec 19, 23:25)"), LinkDisplay.sentLines(v, utc))
+        assertEquals(listOf("Ada in Cora (Telegram, Dec 19, 23:40)"), LinkDisplay.gotLines(v, utc))
     }
 
     @Test fun networkNameDropsTheAccount() {

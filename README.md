@@ -3,6 +3,14 @@
 Android app for managing [eGPT](https://github.com/siran/egpt) nodes, with a built-in notes app.
 With no node paired it is a plain offline notes app.
 
+## Install
+
+1. Download the APK from https://app.wildnloyal.org (latest candidate) or https://app.wildnloyal.org/stable (stable).
+2. Allow installs from your browser when Android asks, then open the APK.
+3. Open the app and pair: enter your node's URL and the 8-digit code from `/pair` in an operator chat.
+
+Requires Android 8.0 (API 26) or newer. Without a node the app still works as an offline notes app.
+
 ## What it is
 
 A native shell around your node's web UI (`/app/ui/`), plus the parts that need Android:
@@ -21,7 +29,7 @@ services, Firebase or any third-party push service. Messages show with inline re
 chat, and the connection restarts after boot and after app updates. Because it is a live connection,
 some phones need battery optimization turned off for reliable delivery ("Keep connected reliably").
 
-No Google Play services or Firebase. Requires Android 8.0 (API 26) or newer.
+No Google Play services or Firebase.
 
 ## Node API
 
@@ -30,16 +38,14 @@ over HTTPS. There are no built-in hosts; you enter your node's URL when pairing.
 
 ## Build
 
-Builds run on GitHub Actions (JDK 17, Gradle 8.10, AGP 8.7). Every push to `main` produces a
-signed release APK as the `egpt-android-apk` artifact; pushing a `v*` tag also attaches it to a
-GitHub Release. Release signing reads `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
-`KEY_PASSWORD` from repository secrets; without them the APK is unsigned.
+Builds run on GitHub Actions (JDK 17, Gradle 8.10.2, AGP 8.7.3). Pull requests, and pushes to `mer/**` and `n/**`
+branches, run the unit tests and a debug build; those branches also open their own PR. Every push to `main`, every `v*`
+tag and every manual run of the `build` workflow builds the release APK and uploads it as the `egpt-android-apk`
+artifact (with `latest.json`). Pushing a `v*` tag also creates a GitHub Release with both files.
+The APK is signed when `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` are set as repository
+secrets; without them it is unsigned.
 
 Local build with Android SDK and Gradle installed: `gradle :app:assembleRelease`.
-
-## License
-
-MIT
 
 ## Releasing
 
@@ -68,3 +74,7 @@ reports `notes_changed`. If both sides changed a note, the node keeps both and t
 ## Attribution
 
 History is not rewritten. `ef3588d` and `d2f7b8a` (plugin tabs), made on Dani's node HER, carry An as author by mistake and are Dani's. There may be others.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
