@@ -29,6 +29,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.filled.Edit
+import app.egpt.android.notes.MarkdownParse
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +114,7 @@ fun NotesScreen(vm: AppViewModel, open: (String?) -> Unit) {
 fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close: () -> Unit) {
     var noteId by remember { mutableStateOf(id) }
     var text by remember { mutableStateOf(id?.let { vm.notes.get(it)?.text } ?: "") }
+    var preview by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val pairing by vm.pairing.collectAsState()
@@ -129,11 +133,16 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     }
 
     Header(stringResource(R.string.note), onBack = { persist(); close() }) {
+        IconButton(onClick = { preview = !preview }) {
+            if (preview) Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.note_edit))
+            else Text(stringResource(R.string.note_preview))
+        }
         TextButton(onClick = { persist() }) { Text(stringResource(R.string.save)) }
         TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) })
+        if (preview) MarkdownPreview(text, { line -> text = MarkdownParse.toggleCheck(text, line); persist() }, Modifier.fillMaxWidth().weight(1f))
+        else OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) })
         if (pairing != null) {
             Row {
                 OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text(stringResource(R.string.send_to_being)) }

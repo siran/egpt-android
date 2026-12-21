@@ -27,6 +27,8 @@
     <string name="outbox_to">bandeja de salida: para %1$s en %2$s</string>
     <string name="outbox_sent">bandeja de salida: para %1$s en %2$s (enviada %3$s)</string>
     <string name="note">Nota</string>
+    <string name="note_edit">Editar</string>
+    <string name="note_preview">Vista previa</string>
     <string name="write_note">Escribe una nota</string>
     <string name="send_to_being">Enviar a un asistente</string>
     <string name="pair_to_send_notes">Vincula un servidor para enviar notas a sus asistentes.</string>
