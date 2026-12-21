@@ -141,6 +141,19 @@ open class NativeBridge(
         if (onNode()) vm.setViewing(nodeId, chatId)
     }
 
+    /** The page's offline copy is in place (its service worker is active): from now on this node's page opens with no node. */
+    @JavascriptInterface
+    fun offlineReady() {
+        if (onNode()) UiPrefs.setWebReady(appContext, nodeId)
+    }
+
+    /**
+     * A line the page could not send: held in the outbox (sent once the node answers). Returns the client id it will be
+     * sent under (the page sends under the same one, so either way it arrives once), or "" when it was not queued.
+     */
+    @JavascriptInterface
+    fun queueSend(chatId: String, text: String): String = if (onNode()) vm.queueWebSend(nodeId, chatId, text) else ""
+
     @JavascriptInterface
     fun version(): String = if (onNode()) vm.installedName else ""
 
@@ -439,7 +452,14 @@ class WebHolder(
                 pendingHash = null
                 state.value = WebState.Ready
             } catch (e: Exception) {
-                state.value = if (e is ApiException && e.code == 401) WebState.Revoked else WebState.Failed(describeError(e))
+                if (e is ApiException && e.code == 401) state.value = WebState.Revoked
+                else if (UiPrefs.webReady(appContext, nodeId)) {
+                    // The node does not answer, but the page has its own copy (service worker): load it as usual.
+                    note("node not answering, loading its offline copy")
+                    webView().loadUrl(startUrl + pendingHash.orEmpty())
+                    pendingHash = null
+                    state.value = WebState.Ready
+                } else state.value = WebState.Failed(describeError(e))
             }
         }
     }
@@ -686,6 +706,9 @@ fun WebTab(vm: AppViewModel) {
         }
     }
     val allDown = nodes.isEmpty() || nodes.all { reach[it.id]?.up == false }
+    val appContext = LocalContext.current
+    // A node whose page has its offline copy keeps showing it; the offline notes screen is for one it never loaded.
+    val hasCopy = pairing?.let { UiPrefs.webReady(appContext, it.id) } == true
     LaunchedEffect(allDown, draft.isBlank()) {
         if (allDown) vm.offlineActive.value = true else if (draft.isBlank()) vm.offlineActive.value = false
     }
@@ -698,7 +721,7 @@ fun WebTab(vm: AppViewModel) {
         if (up == true && holderState is WebState.Failed && holderState.network && draft.isBlank()) holder?.retry()
     }
 
-    if (p == null || allDown || (offlineActive && draft.isNotBlank())) {
+    if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
         OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }

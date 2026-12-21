@@ -285,6 +285,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         probeNodes()
     }
 
+    /** A line from the web page that could not be sent: kept as an outbox note (the same flush sends it); its client id, "" when not kept. */
+    fun queueWebSend(nodeId: String, chatId: String, text: String): String {
+        val node = node(nodeId) ?: return ""
+        if (text.isBlank()) return ""
+        val label = ChatCache.load(ctx, nodeId).firstOrNull { it.id == chatId }?.title.orEmpty().ifBlank { chatId }
+        val nid = notes.saveOutbox(text.trim(), Outbox(node.id, node.nodeName, chatId, label, ""))
+        probeNodes()
+        return "ob-$nid"
+    }
+
     fun leaveOffline() { offlineActive.value = false }
 
     fun clearMessages() { error.value = null; info.value = null }

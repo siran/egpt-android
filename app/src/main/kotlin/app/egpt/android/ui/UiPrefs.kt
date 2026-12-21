@@ -11,6 +11,11 @@ object UiPrefs {
 
     fun setChatsCount(c: Context, on: Boolean) = p(c).edit().putString("chatsCount", if (on) "on" else "off").apply()
 
+    /** True once the node's page has loaded and its offline copy (the page's service worker) is in place; it then opens offline. */
+    fun webReady(c: Context, nodeId: String): Boolean = p(c).getBoolean("webReady:$nodeId", false)
+
+    fun setWebReady(c: Context, nodeId: String) = p(c).edit().putBoolean("webReady:$nodeId", true).apply()
+
     /** The app's language: "" while Automatic (the phone's), else "es" or "en". */
     fun language(c: Context): String = p(c).getString("language", "")?.takeIf { it == "es" || it == "en" } ?: ""
 
