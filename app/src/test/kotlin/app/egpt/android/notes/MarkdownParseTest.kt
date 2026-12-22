@@ -78,4 +78,24 @@ class MarkdownParseTest {
         assertEquals(listOf(Span("see "), Span("\uD83D\uDDBC cat", link = "/app/files/1")), i("see ![cat](/app/files/1)"))
         assertEquals(listOf(Span("\uD83D\uDDBC image", link = "u")), i("![](u)"))
     }
+
+    @Test fun imageAloneOnItsLineIsABlock() {
+        val r = b("before\n![pic](abc12345.files/a%20b.png)\nafter")
+        assertEquals(Block.Para(listOf(Span("before"))), r[0])
+        assertEquals(Block.Image("pic", "abc12345.files/a%20b.png"), r[1])
+        assertEquals(Block.Para(listOf(Span("after"))), r[2])
+    }
+
+    @Test fun imageAmongTextStaysALink() {
+        val r = b("see ![pic](http://x/y.png) here")
+        assertEquals(listOf(Block.Para(i("see ![pic](http://x/y.png) here"))), r)
+    }
+
+    @Test fun noteImageUrlResolves() {
+        val base = "https://node.example/"
+        assertEquals("https://node.example/app/notes/diary-2026-01-02/files/a%20b.png", NoteImageUrl.resolve(base, "diary-2026-01-02.files/a%20b.png"))
+        assertEquals("https://node.example/app/notes/abc12345/files/x.png", NoteImageUrl.resolve(base, "/app/notes/abc12345/files/x.png"))
+        assertEquals("http://other/x.png", NoteImageUrl.resolve(base, "http://other/x.png"))
+        assertEquals(null, NoteImageUrl.resolve(base, "random/x.png"))
+    }
 }

@@ -237,6 +237,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
     private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
     private fun api(): NodeApi? = apiFor(null)
+    /** Client for the home node, which serves a note's images; null when unpaired. */
+    fun imageApi(): NodeApi? = homeNode()?.let { NodeApi(it.url, it.token) }
+
     private fun homeNode(): Pairing? = _nodes.value.firstOrNull { it.home } ?: _nodes.value.firstOrNull()
 
     fun node(id: String?): Pairing? = if (id == null) null else _nodes.value.firstOrNull { it.id == id }

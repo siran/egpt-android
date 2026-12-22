@@ -37,10 +37,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.egpt.android.notes.Block
 import app.egpt.android.notes.MarkdownParse
+import app.egpt.android.net.NodeApi
 import app.egpt.android.notes.Span
 
 @Composable
-fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier = Modifier, api: NodeApi? = null) {
     val blocks = MarkdownParse.blocks(source)
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) when (b) {
@@ -81,6 +82,7 @@ fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier 
                 style = MaterialTheme.typography.bodyMedium,
                 softWrap = false
             )
+            is Block.Image -> NoteImage(b.alt, b.url, api)
             Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
     }
