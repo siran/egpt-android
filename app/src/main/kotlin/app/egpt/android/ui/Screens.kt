@@ -31,6 +31,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Check
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.MarkdownParse
 import app.egpt.android.notes.PinsLogic
@@ -176,10 +178,10 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     Header(stringResource(R.string.note), onBack = { persist(); close() }) {
         IconButton(onClick = { preview = !preview }) {
             if (preview) Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.note_edit))
-            else Text(stringResource(R.string.note_preview))
+            else Icon(EyeIcon, contentDescription = stringResource(R.string.note_preview))
         }
-        TextButton(onClick = { persist() }) { Text(stringResource(R.string.save)) }
-        TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
+        IconButton(onClick = { persist() }) { Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.save)) }
+        IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f), api = imageApi)
