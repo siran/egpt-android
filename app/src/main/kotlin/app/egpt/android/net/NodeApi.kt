@@ -95,6 +95,7 @@ fun parseMessage(o: JSONObject) = Message(
 /** Client for the eGPT node `app` limb (API v0.1). `token` is null only for pairing. */
 class NodeApi(baseUrl: String, private val token: String?) {
     private val base = baseUrl.trim().trimEnd('/')
+    val baseUrl: String get() = base
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
@@ -294,6 +295,18 @@ class NodeApi(baseUrl: String, private val token: String?) {
         bulk.newCall(rb.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw failure(r.code, text)
+        }
+    }
+
+    /** The bytes at [url]; the bearer goes only to this node's own address. */
+    suspend fun fetch(url: String, maxBytes: Long = 25L * 1024 * 1024): ByteArray = withContext(Dispatchers.IO) {
+        val rb = Request.Builder().url(url)
+        if (token != null && url.startsWith("$base/")) rb.header("Authorization", "Bearer $token")
+        http.newCall(rb.build()).execute().use { r ->
+            if (!r.isSuccessful) throw failure(r.code, "")
+            val body = r.body!!
+            if (body.contentLength() > maxBytes) throw IOException("image too large")
+            body.bytes()
         }
     }
 

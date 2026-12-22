@@ -144,6 +144,8 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     val pairing by vm.pairing.collectAsState()
     val recipients by vm.recipients.collectAsState()
     val busy by vm.busy.collectAsState()
+    val nodes by vm.nodes.collectAsState()
+    val imageApi = remember(nodes) { vm.imageApi() }
 
     var deleted by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
@@ -180,7 +182,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
         TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f))
+        if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f), api = imageApi)
         else {
             OutlinedTextField(
                 st.value, { st.onChange(it) }, readOnly = image.busy,

@@ -65,6 +65,8 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     val date = remember(dayText) { LocalDate.parse(dayText) }
     val id = remember(date) { DiaryLogic.noteId(date) }
     val notes by vm.notes.notes.collectAsState()
+    val nodes by vm.nodes.collectAsState()
+    val imageApi = remember(nodes) { vm.imageApi() }
     val stored = notes.firstOrNull { it.id == id }?.text
     // `base` is the text the store had when this screen last took it or wrote it; `text` runs ahead of it while the user types.
     var base by remember(id) { mutableStateOf(stored ?: "") }
@@ -117,7 +119,7 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f))
+            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f), api = imageApi)
             else {
                 OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
                 if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)

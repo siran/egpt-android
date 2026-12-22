@@ -18,6 +18,8 @@ sealed class Block {
     data class Check(val indent: Int, val checked: Boolean, val line: Int, val spans: List<Span>) : Block()
     data class Quote(val spans: List<Span>) : Block()
     data class Code(val text: String) : Block()
+    /** An image alone on its line; [url] is the link target as written. */
+    data class Image(val alt: String, val url: String) : Block()
     object Rule : Block()
 }
 
@@ -28,6 +30,7 @@ object MarkdownParse {
     private val numbered = Regex("^(\\s*)(\\d{1,9})[.)]\\s+(.*)$")
     private val rule = Regex("^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
     private val quote = Regex("^\\s{0,3}>\\s?(.*)$")
+    private val image = Regex("^\\s*!\\[([^\\]]*)\\]\\((.+)\\)\\s*$")
     private val fence = Regex("^\\s{0,3}(```|~~~)")
 
     private fun indentOf(ws: String) = ws.replace("\t", "    ").length / 2
@@ -59,8 +62,10 @@ object MarkdownParse {
             val b = bullet.find(line)
             val n = numbered.find(line)
             val q = quote.find(line)
+            val im = image.find(line)?.takeIf { !it.groupValues[2].contains("![") }
             when {
                 line.isBlank() -> flush()
+                im != null -> { flush(); out += Block.Image(im.groupValues[1].trim(), im.groupValues[2].trim()) }
                 h != null -> { flush(); out += Block.Heading(h.groupValues[1].length, inline(h.groupValues[2])) }
                 rule.matches(line) -> { flush(); out += Block.Rule }
                 c != null -> { flush(); out += Block.Check(indentOf(c.groupValues[1]), c.groupValues[2] != " ", i, inline(c.groupValues[3])) }
