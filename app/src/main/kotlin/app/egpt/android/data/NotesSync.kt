@@ -4,6 +4,7 @@ import app.egpt.android.ui.Lang
 import app.egpt.android.R
 import android.content.Context
 import app.egpt.android.links.LinksLog
+import app.egpt.android.notes.PinsLogic
 import app.egpt.android.net.ApiException
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
@@ -190,6 +191,11 @@ object NotesSync {
                 // a links note both sides changed: the node's body plus the phone's missing links, then pushed on the fresh rev
                 LinksLog.isLinksNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> {
                     store.applyRemote(r.copy(body = LinksLog.merge(r.body, l.text)), l.outbox)
+                    st.entries[r.id] = fresh
+                }
+                // the pins note: the node's pins plus the ones only this device made
+                PinsLogic.isPinsNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> {
+                    store.applyRemote(r.copy(body = PinsLogic.merge(r.body, l.text)), l.outbox)
                     st.entries[r.id] = fresh
                 }
                 // otherwise both sides changed: the push below makes the node keep both versions

@@ -33,6 +33,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material.icons.filled.Edit
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.MarkdownParse
+import app.egpt.android.notes.PinsLogic
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,8 +85,12 @@ private fun fmtTime(ms: Long): String =
     if (ms <= 0) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(ms))
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit) {
-    val notes by vm.notes.notes.collectAsState()
+    val all by vm.notes.notes.collectAsState()
+    val pins = PinsLogic.parse(all.firstOrNull { it.id == PinsLogic.ID }?.text)
+    val notes = remember(all, pins) { PinsLogic.order(all, pins) }
+    var pinMenu by remember { mutableStateOf<String?>(null) }
     Header(stringResource(R.string.tab_notes)) { Button(onClick = { open(null) }) { Text(stringResource(R.string.new_)) } }
     val sync by NotesSync.status.collectAsState()
     Text(sync.ifEmpty { stringResource(R.string.sync_never) }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
@@ -99,9 +106,11 @@ fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit
         }
         items(notes, key = { it.id }) { n ->
             val o = n.outbox
-            Column(Modifier.fillMaxWidth().clickable { open(n.id) }.padding(16.dp)) {
+            val pinned = n.id in pins
+            Box {
+            Column(Modifier.fillMaxWidth().combinedClickable(onClick = { open(n.id) }, onLongClick = { pinMenu = n.id }).padding(16.dp)) {
                 Text(
-                    (if (n.isConflict) "\u26A0 " else "") + (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
+                    (if (pinned) "\uD83D\uDCCC " else "") + (if (n.isConflict) "\u26A0 " else "") + (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
                     style = MaterialTheme.typography.titleMedium, maxLines = 1
                 )
                 if (n.isConflict) Text(stringResource(R.string.conflict_copy), style = MaterialTheme.typography.bodySmall)
@@ -113,6 +122,13 @@ fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit
                 }
                 Text(fmtTime(n.updatedAt), style = MaterialTheme.typography.bodySmall)
             }
+            DropdownMenu(expanded = pinMenu == n.id, onDismissRequest = { pinMenu = null }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (pinned) R.string.unpin else R.string.pin)) },
+                    onClick = { pinMenu = null; vm.notes.edit(PinsLogic.ID) { PinsLogic.render(PinsLogic.toggle(PinsLogic.parse(it), n.id)) } }
+                )
+            }
+            }
             HorizontalDivider()
         }
     }
@@ -121,7 +137,7 @@ fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit
 @Composable
 fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close: () -> Unit) {
     var noteId by remember { mutableStateOf(id) }
-    var text by remember { mutableStateOf(id?.let { vm.notes.get(it)?.text } ?: "") }
+    val st = remember { EditorState(id?.let { vm.notes.get(it)?.text } ?: "") }
     var preview by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -133,14 +149,20 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     val focus = remember { FocusRequester() }
 
     fun persist() {
-        if (text.isBlank()) return
+        if (st.text.isBlank()) return
         if (quick && noteId == null) {
             // The widget's note is an entry of today's diary, not a note of its own.
             val now = java.time.LocalDateTime.now()
-            val entry = text
-            text = ""
+            val entry = st.text
+            st.reset("")
             vm.notes.edit(DiaryLogic.noteId(now.toLocalDate())) { DiaryLogic.appendSection(it, now.toLocalDate(), now.toLocalTime(), entry) }
-        } else noteId = vm.notes.save(noteId, text)
+        } else noteId = vm.notes.save(noteId, st.text)
+    }
+
+    val image = rememberImageInsert(vm, st) {
+        val cur = noteId
+        if (cur == null || vm.notes.get(cur)?.text != st.text) noteId = vm.notes.save(cur, st.text)
+        noteId
     }
 
     // Quick mode (widget): keyboard up on a new note, saved whenever the screen stops (back, home, swipe away).
@@ -158,15 +180,22 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
         TextButton(onClick = { confirmDelete = true }) { Text(stringResource(R.string.delete)) }
     }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (preview) MarkdownPreview(text, { line -> text = MarkdownParse.toggleCheck(text, line); persist() }, Modifier.fillMaxWidth().weight(1f))
-        else OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) })
+        if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f))
+        else {
+            OutlinedTextField(
+                st.value, { st.onChange(it) }, readOnly = image.busy,
+                modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) }
+            )
+            if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
+            EditorToolbar(st, if (quick) null else image.launch, image.busy)
+        }
         if (pairing != null) {
             Row {
-                OutlinedButton(onClick = { menu = true }, enabled = text.isNotBlank() && !busy) { Text(stringResource(R.string.send_to_being)) }
+                OutlinedButton(onClick = { menu = true }, enabled = st.text.isNotBlank() && !busy) { Text(stringResource(R.string.send_to_being)) }
                 if (menu) BeingPickerDialog(vm, { menu = false }) { r ->
                     menu = false
                     persist()
-                    vm.sendNote(text, r)
+                    vm.sendNote(st.text, r)
                 }
             }
         } else {

@@ -320,4 +320,20 @@
     <string name="share_which_being">%1$s: which being?</string>
     <string name="share_default_mark">(default)</string>
     <string name="share_nobody">Nobody, just post to the group</string>
+    <string name="pin">Pin to top</string>
+    <string name="unpin">Unpin</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_bold">Bold</string>
+    <string name="editor_italic">Italic</string>
+    <string name="editor_heading">Heading</string>
+    <string name="editor_bullet">Bulleted list</string>
+    <string name="editor_numbered">Numbered list</string>
+    <string name="editor_checkbox">Checkbox</string>
+    <string name="editor_link">Link</string>
+    <string name="editor_code">Code</string>
+    <string name="editor_image">Insert image</string>
+    <string name="editor_image_uploading">Uploading image…</string>
+    <string name="editor_image_failed">Could not add the image: %1$s</string>
+    <string name="editor_image_offline">The home node does not answer; the note must be synced before a picture can be added.</string>
 </resources>

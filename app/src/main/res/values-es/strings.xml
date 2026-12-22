@@ -320,4 +320,20 @@
     <string name="share_which_being">%1$s: ¿qué asistente?</string>
     <string name="share_default_mark">(por defecto)</string>
     <string name="share_nobody">Nadie, solo publicar en el grupo</string>
+    <string name="pin">Fijar arriba</string>
+    <string name="unpin">Desfijar</string>
+    <string name="editor_undo">Deshacer</string>
+    <string name="editor_redo">Rehacer</string>
+    <string name="editor_bold">Negrita</string>
+    <string name="editor_italic">Cursiva</string>
+    <string name="editor_heading">Título</string>
+    <string name="editor_bullet">Lista con viñetas</string>
+    <string name="editor_numbered">Lista numerada</string>
+    <string name="editor_checkbox">Casilla</string>
+    <string name="editor_link">Enlace</string>
+    <string name="editor_code">Código</string>
+    <string name="editor_image">Insertar imagen</string>
+    <string name="editor_image_uploading">Subiendo imagen…</string>
+    <string name="editor_image_failed">No se pudo añadir la imagen: %1$s</string>
+    <string name="editor_image_offline">El nodo principal no responde; la nota debe sincronizarse antes de añadir una imagen.</string>
 </resources>
