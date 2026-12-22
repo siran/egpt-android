@@ -309,4 +309,15 @@
     <string name="diary_offline_stale">Offline: the last timeline fetched.</string>
     <string name="diary_prev_day">Previous day</string>
     <string name="diary_next_day">Next day</string>
+    <string name="share_send_to">Send to…</string>
+    <string name="share_to">Send to</string>
+    <string name="share_links">Links</string>
+    <string name="share_notes">New note</string>
+    <string name="share_groups">Groups</string>
+    <string name="share_recent">Recent</string>
+    <string name="share_search">Search groups and beings</string>
+    <string name="share_none">Nothing matches.</string>
+    <string name="share_which_being">%1$s: which being?</string>
+    <string name="share_default_mark">(default)</string>
+    <string name="share_nobody">Nobody, just post to the group</string>
 </resources>

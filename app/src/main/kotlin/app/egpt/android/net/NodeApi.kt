@@ -48,6 +48,8 @@ val ChatInfo.isDm: Boolean get() = kind.equals("dm", true) || person.isNotBlank(
 fun ChatInfo.display(): String =
     "${emoji.ifBlank { if (isDm) "\uD83D\uDC64" else "" }} ${title.ifBlank { person.ifBlank { being } }}".trim()
 data class Conversation(val conversation: String, val title: String, val surface: String)
+/** A row of GET /app/conversations: [beings] has the conversation's default first. */
+data class ConversationInfo(val conversation: String, val title: String, val surface: String, val beings: List<Being>, val lastTs: Long)
 data class FileInfo(val id: String, val name: String, val size: Long, val mime: String)
 data class Message(
     val seq: Long, val id: String, val from: String, val text: String, val ts: Long,
@@ -184,6 +186,20 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
+    /** Every conversation with a being on it (operator devices; others get 403). */
+    suspend fun allConversations(): List<ConversationInfo> {
+        val a = JSONArray(call(req("/app/conversations")))
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            val bs = o.optJSONArray("beings") ?: JSONArray()
+            ConversationInfo(
+                str(o, "conversation"), str(o, "title"), str(o, "surface"),
+                (0 until bs.length()).map { i -> bs.getJSONObject(i).let { b -> Being(str(b, "handle"), str(b, "emoji"), "") } },
+                o.optLong("last_ts")
+            )
+        }
+    }
+
     suspend fun chats(): List<ChatInfo> {
         val a = JSONArray(call(req("/app/chats")))
         return (0 until a.length()).map { chat(a.getJSONObject(it)) }
@@ -207,6 +223,10 @@ class NodeApi(baseUrl: String, private val token: String?) {
         if (conversation != null) b.put("conversation", conversation)
         return chat(JSONObject(call(post("/app/chats", b))))
     }
+
+    /** The door already open on a conversation, else a new one with its default being. */
+    suspend fun openDoor(conversation: String): ChatInfo =
+        chat(JSONObject(call(post("/app/chats", JSONObject().put("conversation", conversation)))))
 
     suspend fun send(chatId: String, text: String, clientId: String, note: Boolean = false): Message {
         val b = JSONObject().put("text", text).put("id", clientId)
