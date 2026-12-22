@@ -733,7 +733,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rememberShareDest(ShareDests.ownKey(to))
         val api = apiFor(to.nodeId) ?: return@run
         val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
-        postShared(api, chat.id, s)
+        postShared(api, chat.id, s, to.id.takeIf { to.kind != "person" })
         to.nodeId?.let { selectNode(it); pendingChat.value = it to chat.id }
     }
 

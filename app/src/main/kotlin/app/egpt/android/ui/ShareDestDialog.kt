@@ -51,7 +51,7 @@ fun ShareDestDialog(
             ShareDest.Notes -> { vm.rememberShareDest(d.key); onNote() }
             is ShareDest.Own -> vm.sendShared(d.r, s)
             is ShareDest.Group -> if (ShareDests.needsBeing(d.g)) group = d.g
-                else vm.sendToGroup(d.g, null, s)
+                else vm.sendToGroup(d.g, ShareDests.defaultBeing(d.g)?.handle, s)
         }
     }
     @Composable fun DestRow(d: ShareDest) {
