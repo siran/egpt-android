@@ -68,16 +68,22 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     val stored = notes.firstOrNull { it.id == id }?.text
     // `base` is the text the store had when this screen last took it or wrote it; `text` runs ahead of it while the user types.
     var base by remember(id) { mutableStateOf(stored ?: "") }
-    var text by remember(id) { mutableStateOf(stored ?: "") }
+    val st = remember(id) { EditorState(stored ?: "") }
     var preview by rememberSaveable { mutableStateOf(false) }
 
     fun persist() {
-        if (text != base && text.isNotBlank()) { vm.notes.save(id, text); base = text }
+        if (st.text != base && st.text.isNotBlank()) { vm.notes.save(id, st.text); base = st.text }
+    }
+
+    val image = rememberImageInsert(vm, st) {
+        persist()
+        if (vm.notes.get(id) == null) vm.notes.edit(id) { it ?: DiaryLogic.newBody(date) }
+        id
     }
 
     // What arrives from the store (another device by sync, the widget) replaces the text unless the user is in the middle of typing.
     LaunchedEffect(stored) {
-        if (stored != null && stored != base && text == base) { text = stored; base = stored }
+        if (stored != null && stored != base && st.text == base) { st.replaceText(stored); base = stored }
     }
     // The day's note is made when its diary is first opened, today's alone; a past day waits for its first words.
     LaunchedEffect(id) {
@@ -86,7 +92,7 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             if (vm.notes.get(id) == null) vm.notes.edit(id) { it ?: DiaryLogic.newBody(date) }
         }
     }
-    LaunchedEffect(text) { delay(SAVE_DELAY_MS); persist() }
+    LaunchedEffect(st.text) { delay(SAVE_DELAY_MS); persist() }
 
     var reload by remember { mutableIntStateOf(0) }
     var result by remember(date) { mutableStateOf<DiaryResult?>(null) }
@@ -111,8 +117,12 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (preview) MarkdownPreview(text, { line -> text = MarkdownParse.toggleCheck(text, line); persist() }, Modifier.fillMaxWidth().weight(1f))
-            else OutlinedTextField(text, { text = it }, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
+            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f))
+            else {
+                OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
+                if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
+                EditorToolbar(st, image.launch, image.busy)
+            }
         }
         HorizontalDivider()
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

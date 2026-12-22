@@ -138,6 +138,16 @@ object MarkdownParse {
                     i = end + 1; continue
                 }
             }
+            if (ch == '!' && link == null && s.startsWith("![", i)) {
+                val close = s.indexOf("](", i + 2)
+                val paren = if (close > 0) s.indexOf(')', close + 2) else -1
+                if (paren > close + 2) {
+                    flush()
+                    val alt = s.substring(i + 2, close).trim().ifEmpty { "image" }
+                    out += Span("\uD83D\uDDBC " + alt, bold, italic, false, s.substring(close + 2, paren).trim())
+                    i = paren + 1; continue
+                }
+            }
             if (ch == '[' && link == null) {
                 val close = s.indexOf("](", i + 1)
                 val paren = if (close > 0) s.indexOf(')', close + 2) else -1

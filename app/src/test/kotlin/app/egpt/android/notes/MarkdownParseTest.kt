@@ -73,4 +73,9 @@ class MarkdownParseTest {
         assertEquals(listOf(Span("go "), Span("https://ex.test/a", link = "https://ex.test/a"), Span(".")), i("go https://ex.test/a."))
 
     @Test fun backslashEscapes() = assertEquals(listOf(Span("*not*")), i("\\*not\\*"))
+
+    @Test fun imageBecomesATappableLinkSpan() {
+        assertEquals(listOf(Span("see "), Span("\uD83D\uDDBC cat", link = "/app/files/1")), i("see ![cat](/app/files/1)"))
+        assertEquals(listOf(Span("\uD83D\uDDBC image", link = "u")), i("![](u)"))
+    }
 }
