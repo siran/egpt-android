@@ -199,15 +199,12 @@ fun SettingsPage(vm: AppViewModel, route: String, close: () -> Unit) {
         LaunchedEffect(Unit) { close() }
         return
     }
-    val holder = vm.webHolder(n)
+    val holder = vm.settingsHolder(n)
     val state by holder.state.collectAsState()
     DisposableEffect(holder, route) {
         holder.onSettingsClose = close
         holder.navigate("#/$route", replace = true)
-        onDispose {
-            holder.onSettingsClose = null
-            holder.navigate("#/", replace = true)
-        }
+        onDispose { holder.onSettingsClose = null }
     }
     // While the page is not up, there is no page Back: this one is the app's.
     if (state != WebState.Ready) Header(route.replaceFirstChar { it.uppercase() }, onBack = close)

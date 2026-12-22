@@ -221,12 +221,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The theme changed in Settings: every open page re-reads it, no reload. */
     fun themeChanged() {
         holders.values.forEach { it.themeChanged() }
+        settingsWeb?.themeChanged()
         window?.themeChanged()
     }
 
     /** The language changed (Settings, or the system's per-app choice): every open page loads again in it, and what the system shows is renamed. */
     fun languageChanged() {
         holders.values.forEach { it.reload() }
+        settingsWeb?.reload()
         window?.reload()
         try { Notifier.ensureChannels(ctx) } catch (_: Exception) {}
         try { VoiceWidgetProvider.refreshAll(ctx) } catch (_: Exception) {}
@@ -355,14 +357,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (NotifyPrefs(ctx).enabled) Notifications.start(ctx)
     }
 
-    private val holders = HashMap<String, WebHolder>()
+    /** Least recently shown first: past [MAX_HOLDERS] the oldest other node's page is dropped (its WebView is made again when shown). */
+    private val holders = LinkedHashMap<String, WebHolder>(8, 0.75f, true)
 
-    /** One WebView per paired node, kept across tab switches; each is bound to its node's origin and token. */
+    /** One WebView per paired node (at most [MAX_HOLDERS]), kept across tab switches; each is bound to its node's origin and token. */
     fun webHolder(node: Pairing): WebHolder {
         val url = webStartUrl(node.url)
         holders[node.id]?.takeIf { it.startUrl == url }?.let { return it }
         holders.remove(node.id)?.destroy()
-        return WebHolder(getApplication(), this, viewModelScope, url, node.id).also { holders[node.id] = it }
+        val made = WebHolder(getApplication(), this, viewModelScope, url, node.id).also { holders[node.id] = it }
+        while (holders.size > MAX_HOLDERS) {
+            val old = holders.keys.firstOrNull { it != node.id } ?: break
+            holders.remove(old)?.destroy()
+        }
+        return made
+    }
+
+    private var settingsWeb: WebHolder? = null
+
+    /** The web view for a node's Settings pages, apart from the Chats one so opening Settings never disturbs the chat list. */
+    fun settingsHolder(node: Pairing): WebHolder {
+        val url = webStartUrl(node.url)
+        settingsWeb?.takeIf { it.startUrl == url && it.nodeId == node.id }?.let { return it }
+        settingsWeb?.destroy()
+        return WebHolder(getApplication(), this, viewModelScope, url, node.id).also { settingsWeb = it }
     }
 
     private var window: WebHolder? = null
@@ -415,6 +433,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         window?.destroy()
+        settingsWeb?.destroy()
         holders.values.forEach { it.destroy() }
         holders.clear()
     }
@@ -422,6 +441,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun unpair(id: String) {
         val p = node(id) ?: return
         holders.remove(id)?.destroy()
+        if (settingsWeb?.nodeId == id) { settingsWeb?.destroy(); settingsWeb = null }
         try {
             val cm = CookieManager.getInstance()
             cm.setCookie(webStartUrl(p.url), "egpt_app=; Max-Age=0; Path=/app")
@@ -773,6 +793,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private companion object {
+        const val MAX_HOLDERS = 3
         const val MAX_UPLOAD = 50L * 1048576
         const val APK_MIME = "application/vnd.android.package-archive"
     }

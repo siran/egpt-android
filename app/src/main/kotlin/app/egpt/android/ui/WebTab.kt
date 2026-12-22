@@ -520,6 +520,14 @@ class WebHolder(
 
     fun goBack() { web?.goBack() }
 
+    private var shown = true
+
+    /** Hide the page while another tab is up, keeping its layout and state (INVISIBLE, not detached). */
+    fun setShown(on: Boolean) {
+        shown = on
+        web?.visibility = if (on) android.view.View.VISIBLE else android.view.View.INVISIBLE
+    }
+
     /** Show a chat in the web UI: set the hash if the page is up, else load with it. */
     fun navigateChat(chatId: String) =
         navigate("#/chat/" + java.net.URLEncoder.encode(chatId, "UTF-8").replace("+", "%20"))
@@ -549,6 +557,7 @@ class WebHolder(
         contextWrapper.baseContext = activity
         val w = webView()
         (w.parent as? ViewGroup)?.removeView(w)
+        w.visibility = if (shown) android.view.View.VISIBLE else android.view.View.INVISIBLE
         note("attached to view")
         return w
     }
@@ -692,7 +701,7 @@ class WebHolder(
 }
 
 @Composable
-fun WebTab(vm: AppViewModel) {
+fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val pairing by vm.pairing.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
@@ -722,13 +731,14 @@ fun WebTab(vm: AppViewModel) {
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
-        OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
+        if (active) OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
     val web = vm.webHolder(p)
     val pageHasNode by web.headerHasNode.collectAsState()
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
+    SideEffect { web.setShown(active) }
     Column(Modifier.fillMaxSize()) {
         if (nodeRowShown(pageHasNode, webState)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (nodes.size > 1) web.nodeMenu.value = true }) {
@@ -738,7 +748,7 @@ fun WebTab(vm: AppViewModel) {
         }
         // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            androidx.compose.runtime.key(p.id) { WebContent(vm, web) }
+            androidx.compose.runtime.key(p.id) { WebContent(vm, web, pageBack = active) }
             // The node list, from the row's button or the page's own selector: anchored at the page's top left.
             Box(Modifier.size(1.dp)) {
                 DropdownMenu(menu && nodes.size > 1, { web.nodeMenu.value = false }) {
