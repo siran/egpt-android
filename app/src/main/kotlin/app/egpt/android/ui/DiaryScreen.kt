@@ -112,7 +112,12 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     var preview by rememberSaveable { mutableStateOf(false) }
 
     fun persist() {
-        if (st.text != base && st.text.isNotBlank()) { vm.notes.save(id, st.text); base = st.text }
+        if (st.text != base && st.text.isNotBlank()) {
+            // Joined to what the store took in since (a quick note, a voice note, a sync) instead of written over it.
+            val now = vm.notes.saveMerged(id, base, st.text)
+            if (now != st.text) st.replaceText(now)
+            base = now
+        }
     }
 
     val image = rememberImageInsert(vm, st) {

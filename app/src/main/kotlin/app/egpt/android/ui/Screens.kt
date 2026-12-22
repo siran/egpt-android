@@ -24,6 +24,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -152,6 +154,12 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     var deleted by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
 
+    // `base`: the text the store held when this editor took it or last wrote it. A save joins the editor's changes to whatever the
+    // store took in since (a sync, the widget), and keeps the editor's text as a conflict copy when they touch the same lines.
+    val all by vm.notes.notes.collectAsState()
+    var base by remember { mutableStateOf(st.text) }
+    val stored = noteId?.let { nid -> all.firstOrNull { it.id == nid }?.text }
+
     fun persist() {
         if (st.text.isBlank()) return
         if (quick && noteId == null) {
@@ -160,20 +168,36 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
             val entry = st.text
             st.reset("")
             vm.notes.edit(DiaryLogic.noteId(now.toLocalDate())) { DiaryLogic.appendSection(it, now.toLocalDate(), now.toLocalTime(), entry) }
-        } else noteId = vm.notes.save(noteId, st.text)
+            return
+        }
+        if (st.text == base && noteId != null) return
+        val nid = noteId
+        if (nid == null) {
+            noteId = vm.notes.save(null, st.text)
+            base = st.text
+        } else {
+            val now = vm.notes.saveMerged(nid, base, st.text)
+            if (now != st.text) st.replaceText(now)
+            base = now
+        }
     }
 
     val image = rememberImageInsert(vm, st) {
-        val cur = noteId
-        if (cur == null || vm.notes.get(cur)?.text != st.text) noteId = vm.notes.save(cur, st.text)
+        persist()
         noteId
     }
 
-    // Quick mode (widget): keyboard up on a new note, saved whenever the screen stops (back, home, swipe away).
-    if (quick) {
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!deleted) persist() }
+    // What the store takes in while the editor holds no unsaved change replaces the text.
+    LaunchedEffect(stored) {
+        if (stored != null && stored != base && st.text == base) { st.replaceText(stored); base = stored }
     }
+    // Saved as the user types (not the widget's note, which is one diary entry made when the screen stops), when the screen stops,
+    // when it leaves (the system back gesture included): text typed is not held only in the editor.
+    if (!quick) LaunchedEffect(st.text) { delay(800); if (!deleted) persist() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (!deleted) persist() }
+    DisposableEffect(Unit) { onDispose { if (!deleted) persist() } }
+    BackHandler { if (!deleted) persist(); close() }
+    if (quick) LaunchedEffect(Unit) { focus.requestFocus() }
 
     Header(stringResource(R.string.note), onBack = { persist(); close() }) {
         IconButton(onClick = { preview = !preview }) {

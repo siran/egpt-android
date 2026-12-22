@@ -8,6 +8,7 @@ import app.egpt.android.notes.PinsLogic
 import app.egpt.android.net.ApiException
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -133,18 +134,29 @@ object NotesSync {
                 val lh = localHash(n)
                 val e = st.entries[n.id]
                 if (e != null && e.hash == lh) continue
+                // One note that fails never stops the others: it stays unacknowledged, so the next sync pushes it again.
                 try {
                     if (n.deleted) {
                         if (e == null) { st.entries[n.id] = Entry(0, DEL); continue }
-                        val res = api.deleteNote(n.id, e.rev)
-                        if (res.conflict) conflicts += n.id else st.entries[n.id] = Entry(res.note.rev, DEL)
+                        val res = try { api.deleteNote(n.id, e.rev) } catch (ex: ApiException) {
+                            if (ex.code != 404) throw ex
+                            null   // the node no longer has it: nothing to delete there
+                        }
+                        if (res == null) st.entries[n.id] = Entry(e.rev, DEL)
+                        else if (res.conflict) conflicts += n.id else st.entries[n.id] = Entry(res.note.rev, DEL)
                     } else {
                         val res = api.putNote(n.id, n.text, e?.rev ?: 0, outboxJson(n))
                         if (res.conflict) conflicts += n.id else st.entries[n.id] = Entry(res.note.rev, lh)
                     }
                 } catch (ex: ApiException) {
-                    if (ex.code == 401 || ex.code == 403 || ex.code == 404) throw ex
+                    if (ex.code == 401 || ex.code == 403) throw ex
                     Diag.log(ctx, "notes sync: $name refused ${n.id.take(8)}: ${ex.message}")
+                } catch (ex: CancellationException) {
+                    throw ex
+                } catch (ex: IOException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    Diag.log(ctx, "notes sync: $name failed on ${n.id.take(8)}: ${ex.javaClass.simpleName} ${ex.message}")
                 }
             }
             if (conflicts.isNotEmpty()) {
@@ -154,7 +166,6 @@ object NotesSync {
             } else {
                 st.since = now
             }
-            save(ctx, st)
             Result(true, conflicts)
         } catch (e: ApiException) {
             Diag.log(ctx, "notes sync with $name: ${e.message}")
@@ -166,6 +177,14 @@ object NotesSync {
         } catch (e: IOException) {
             Diag.log(ctx, "notes sync with $name: not reachable")
             Result(false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.log(ctx, "notes sync with $name: ${e.javaClass.simpleName} ${e.message}")
+            Result(false, error = e.message ?: e.javaClass.simpleName)
+        } finally {
+            // What the node acknowledged is remembered even when the run ends early (an error, a cancel); `since` moves only on a full run.
+            save(ctx, st)
         }
     }
 
@@ -178,25 +197,22 @@ object NotesSync {
             if (r.id !in force && e != null && e.rev == r.rev && e.hash == rh) continue
             val l = store.getRaw(r.id)
             val fresh = Entry(r.rev, rh)
+            // Each take-over re-checks, inside the store's lock, that the local note is still what was read: an edit made
+            // meanwhile is kept (and pushed by this sync) instead of being overwritten by the node's older copy.
+            fun take(act: () -> Unit) { if (store.ifUnchanged(r.id, l) { act(); st.entries[r.id] = fresh } == null) Diag.log(ctx, "notes sync: ${r.id.take(8)} edited meanwhile, kept") }
             when {
-                l == null -> {
-                    if (!r.deleted) store.applyRemote(r, outboxFrom(ctx, r, nodes))
-                    st.entries[r.id] = fresh
-                }
-                r.id in force || (e != null && localHash(l) == e.hash) -> {
+                l == null -> take { if (!r.deleted) store.applyRemote(r, outboxFrom(ctx, r, nodes)) }
+                r.id in force || (e != null && localHash(l) == e.hash) -> take {
                     if (r.deleted) store.tombstone(l.id) else store.applyRemote(r, mergeOutbox(l.outbox, outboxFrom(ctx, r, nodes)))
-                    st.entries[r.id] = fresh
                 }
                 localHash(l) == rh -> st.entries[r.id] = fresh
                 // a links note both sides changed: the node's body plus the phone's missing links, then pushed on the fresh rev
-                LinksLog.isLinksNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> {
+                LinksLog.isLinksNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> take {
                     store.applyRemote(r.copy(body = LinksLog.merge(r.body, l.text)), l.outbox)
-                    st.entries[r.id] = fresh
                 }
                 // the pins note: the node's pins plus the ones only this device made
-                PinsLogic.isPinsNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> {
+                PinsLogic.isPinsNote(r.id) && !l.isConflict && !r.deleted && !l.deleted -> take {
                     store.applyRemote(r.copy(body = PinsLogic.merge(r.body, l.text)), l.outbox)
-                    st.entries[r.id] = fresh
                 }
                 // otherwise both sides changed: the push below makes the node keep both versions
             }

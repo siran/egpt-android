@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import app.egpt.android.notes.NoteMerge
 import java.io.File
 import java.util.UUID
 
@@ -118,6 +119,30 @@ class NotesStore private constructor(private val file: File) {
         val now = System.currentTimeMillis()
         persist(raw.filter { it.id != nid } + Note(nid, text, now, old?.outbox, old?.created ?: now, false), true)
         return nid
+    }
+
+    /**
+     * Writes [mine], an editor's text that began as [base], without overwriting what the store took in meanwhile (a sync, the widget, a voice
+     * note): the two edits are joined; when they touch the same lines the store's text stays and [mine] is kept as a conflict copy of the
+     * note. Returns the text the note holds now, which the editor should show.
+     */
+    @Synchronized
+    fun saveMerged(id: String, base: String, mine: String): String {
+        val cur = get(id)?.text
+        if (cur == null || cur == base) { save(id, mine); return mine }
+        val merged = NoteMerge.merge(base, mine, cur)
+        if (merged != null) { if (merged != cur) save(id, merged); return merged }
+        save(NoteMerge.copyId(id, System.currentTimeMillis()), mine)
+        return cur
+    }
+
+    /** Runs [block] only if the note is still exactly [expected] (what a caller read earlier), so a sync never overwrites an edit made meanwhile. */
+    @Synchronized
+    fun <T> ifUnchanged(id: String, expected: Note?, block: () -> T): T? {
+        val cur = getRaw(id)
+        val same = if (cur == null || expected == null) cur == null && expected == null
+            else cur.text == expected.text && cur.updatedAt == expected.updatedAt && cur.deleted == expected.deleted && cur.outbox == expected.outbox
+        return if (same) block() else null
     }
 
     /** Rewrites one note from its current text (null if absent or deleted) under the store's lock, so a sync cannot slip in between. */
