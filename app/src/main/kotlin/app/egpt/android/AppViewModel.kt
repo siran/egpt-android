@@ -59,6 +59,7 @@ import app.egpt.android.ui.originOf
 import app.egpt.android.ui.webStartUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -783,7 +784,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
             delay(afterMs)
-            NotesSync.syncAll(ctx)
+            // Only the wait is cancelled by a newer edit; a sync under way finishes (it holds the lock, so the next one follows it),
+            // and a failure in it is logged, not thrown into the scope.
+            withContext(NonCancellable) {
+                try { NotesSync.syncAll(ctx) } catch (e: Exception) { app.egpt.android.notify.Diag.log(ctx, "notes sync: ${e.javaClass.simpleName} ${e.message}") }
+            }
         }
     }
 
