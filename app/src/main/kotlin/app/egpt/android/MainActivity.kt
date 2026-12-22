@@ -78,6 +78,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import app.egpt.android.ui.DiaryScreen
 import app.egpt.android.ui.LinksScreen
@@ -357,6 +360,15 @@ private fun Root(vm: AppViewModel) {
                 if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+            // Chats stays composed under the other tabs so its page is never rebuilt; hidden, it draws nothing and takes no input.
+            val chatsUp = tab == Tab.Chats.name && d == null && pluginName == null
+            Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
+            Box(Modifier.fillMaxSize().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
+                WebTab(vm, active = chatsUp)
+                if (!chatsUp) Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
+                })
+            }
             when {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
@@ -368,10 +380,11 @@ private fun Root(vm: AppViewModel) {
                     NotesScreen(vm, { detail = "diary" }) { detail = "note:${it ?: ""}" }
                 }
                 tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
-                tab == Tab.Chats.name -> WebTab(vm)
+                tab == Tab.Chats.name -> {}
                 else -> saveHolder.SaveableStateProvider("settings") {
                     SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
                 }
+            }
             }
         }
     }
