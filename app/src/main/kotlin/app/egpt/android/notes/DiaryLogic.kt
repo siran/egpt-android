@@ -13,7 +13,11 @@ data class DiaryItem(
     /** A link's address, or a file's path on the node (/app/files/<id>). */
     val url: String? = null,
     /** The id of the note, for kind note. */
-    val note: String? = null
+    val note: String? = null,
+    /** Media and voice: the sender's label, the message's first line, and a small image address (images only), when the node gives them. */
+    val from: String? = null,
+    val caption: String? = null,
+    val thumbUrl: String? = null
 )
 
 /** What the screen has of a timeline: [items] null when there is none to show; [fresh] false when it is the saved copy. */

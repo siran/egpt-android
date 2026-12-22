@@ -92,7 +92,7 @@ fun NoteImage(alt: String, target: String, api: NodeApi?) {
 }
 
 @Composable
-private fun FullImage(bmp: Bitmap, alt: String, close: () -> Unit) {
+fun FullImage(bmp: Bitmap, alt: String, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         var scale by remember { mutableFloatStateOf(1f) }
         var offset by remember { mutableStateOf(Offset.Zero) }
