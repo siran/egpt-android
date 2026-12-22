@@ -336,4 +336,9 @@
     <string name="editor_image_uploading">Subiendo imagen…</string>
     <string name="editor_image_failed">No se pudo añadir la imagen: %1$s</string>
     <string name="editor_image_offline">El nodo principal no responde; la nota debe sincronizarse antes de añadir una imagen.</string>
+    <string name="diary_type_photo">Foto</string>
+    <string name="diary_type_voice">Nota de voz</string>
+    <string name="diary_type_video">Video</string>
+    <string name="diary_type_document">Documento</string>
+    <string name="diary_type_from">%1$s de %2$s</string>
 </resources>
