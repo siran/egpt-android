@@ -369,6 +369,7 @@ private fun Root(vm: AppViewModel) {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                 })
             }
+            Column(Modifier.fillMaxSize()) {
             when {
                 d == "status" -> StatusScreen(vm) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
@@ -384,6 +385,7 @@ private fun Root(vm: AppViewModel) {
                 else -> saveHolder.SaveableStateProvider("settings") {
                     SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
                 }
+            }
             }
             }
         }
