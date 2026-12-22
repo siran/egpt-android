@@ -20,6 +20,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,6 +40,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.egpt.android.notes.Block
+import app.egpt.android.notes.GalleryLogic
 import app.egpt.android.notes.MarkdownParse
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notes.Span
@@ -43,6 +48,9 @@ import app.egpt.android.notes.Span
 @Composable
 fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier = Modifier, api: NodeApi? = null) {
     val blocks = MarkdownParse.blocks(source)
+    val gallery = GalleryLogic.fromBlocks(blocks)
+    var galleryAt by remember { mutableStateOf<Int?>(null) }
+    if (api != null) galleryAt?.let { ImageGallery(gallery, it, api) { galleryAt = null } }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks) when (b) {
             is Block.Heading -> Text(
@@ -82,7 +90,7 @@ fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier 
                 style = MaterialTheme.typography.bodyMedium,
                 softWrap = false
             )
-            is Block.Image -> NoteImage(b.alt, b.url, api)
+            is Block.Image -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } }
             Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
     }
