@@ -12,7 +12,7 @@ import java.security.MessageDigest
 /** Images of a note's preview: memory LRU over a disk cache in cacheDir, so images seen once show offline. Call off the main thread. */
 object NoteImages {
     private const val DISK_MAX = 64L * 1024 * 1024
-    private val mem = object : LruCache<String, Bitmap>(24 * 1024) {
+    private val mem = object : LruCache<String, Bitmap>(64 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
     }
 
@@ -21,16 +21,20 @@ object NoteImages {
     private fun key(url: String) =
         MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) }
 
-    fun cached(base: String, target: String): Bitmap? = NoteImageUrl.resolve(base, target)?.let { mem.get(it) }
+    /** Any size already in memory, the largest first. */
+    fun cached(base: String, target: String): Bitmap? = NoteImageUrl.resolve(base, target)?.let { url ->
+        mem.snapshot().filterKeys { it.substringBeforeLast('@') == url }.values.maxByOrNull { it.width }
+    }
 
     /** The image at [target] (as written in the note) scaled down to about [maxWidth] px; null when unavailable. */
     suspend fun load(ctx: Context, api: NodeApi, target: String, maxWidth: Int): Bitmap? {
         val url = NoteImageUrl.resolve(api.baseUrl, target) ?: return null
-        mem.get(url)?.let { return it }
+        val mk = "$url@$maxWidth"
+        mem.get(mk)?.let { return it }
         val file = File(dir(ctx), key(url))
         if (file.isFile) {
             val bmp = decode(file.readBytes(), maxWidth)
-            if (bmp != null) { file.setLastModified(System.currentTimeMillis()); mem.put(url, bmp); return bmp }
+            if (bmp != null) { file.setLastModified(System.currentTimeMillis()); mem.put(mk, bmp); return bmp }
             file.delete()
         }
         return try {
@@ -38,7 +42,7 @@ object NoteImages {
             val bmp = decode(bytes, maxWidth) ?: return null
             file.writeBytes(bytes)
             trim(ctx)
-            mem.put(url, bmp)
+            mem.put(mk, bmp)
             bmp
         } catch (_: Exception) {
             null

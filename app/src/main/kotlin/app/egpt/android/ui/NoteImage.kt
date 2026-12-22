@@ -130,10 +130,9 @@ private fun GalleryPage(target: String, api: NodeApi, onZoomed: (Boolean) -> Uni
     var bmp by remember(target) { mutableStateOf(NoteImages.cached(api.baseUrl, target)) }
     var failed by remember(target) { mutableStateOf(false) }
     LaunchedEffect(target) {
-        if (bmp == null) {
-            val r = withContext(Dispatchers.IO) { NoteImages.load(ctx, api, target, ctx.resources.displayMetrics.widthPixels) }
-            if (r != null) bmp = r else failed = true
-        }
+        val full = minOf(maxOf(ctx.resources.displayMetrics.widthPixels, ctx.resources.displayMetrics.heightPixels) * 2, 4096)
+        val r = withContext(Dispatchers.IO) { NoteImages.load(ctx, api, target, full) }
+        if (r != null) bmp = r else if (bmp == null) failed = true
     }
     val b = bmp
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
