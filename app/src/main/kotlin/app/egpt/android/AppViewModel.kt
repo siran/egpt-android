@@ -49,6 +49,8 @@ import app.egpt.android.notify.Notifier
 import app.egpt.android.notify.NotifyPrefs
 import app.egpt.android.notify.NotifyState
 import app.egpt.android.target.EgptNodeTarget
+import app.egpt.android.share.GroupDest
+import app.egpt.android.share.ShareDests
 import app.egpt.android.target.Recipient
 import app.egpt.android.target.Target
 import app.egpt.android.ui.WebHolder
@@ -686,18 +688,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openUrl(url: String) { intents.tryEmit(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 
+    /** The destinations step 1 of a share offers, filled node by node by [loadShareTargets]. */
+    val shareGroups = MutableStateFlow<List<GroupDest>>(emptyList())
+    val shareOwns = MutableStateFlow<List<Recipient>>(emptyList())
+    val shareRecents = MutableStateFlow<List<String>>(emptyList())
+    private val sharePrefs by lazy { ctx.getSharedPreferences("share", android.content.Context.MODE_PRIVATE) }
+
+    fun loadShareTargets() = run {
+        shareRecents.value = ShareDests.decode(sharePrefs.getString("recent", null))
+        shareGroups.value = emptyList()
+        shareOwns.value = emptyList()
+        for (n in _nodes.value) {
+            val api = NodeApi(n.url, n.token)
+            try {
+                shareOwns.value = shareOwns.value + EgptNodeTarget(api, n.nodeName, n.id).recipients()
+            } catch (e: Exception) { Log.w("egpt", "share beings of ${n.id}", e) }
+            // Guest devices get 403 here: they have no groups to offer.
+            try {
+                shareGroups.value = shareGroups.value + api.allConversations().map {
+                    GroupDest(n.id, n.nodeName.ifBlank { n.url }, it.conversation, it.title, it.surface, it.beings, it.lastTs)
+                }
+            } catch (e: Exception) { Log.w("egpt", "share groups of ${n.id}", e) }
+        }
+    }
+
+    fun rememberShareDest(key: String) {
+        shareRecents.value = ShareDests.push(ShareDests.decode(sharePrefs.getString("recent", null)), key)
+        sharePrefs.edit().putString("recent", ShareDests.encode(shareRecents.value)).apply()
+    }
+
+    /** Posts the share's text or files into chat [chatId]; [handle] (a being of a group) is put in front of the text or caption. */
+    private suspend fun postShared(api: NodeApi, chatId: String, s: Shared, handle: String? = null) {
+        val text = s.text.orEmpty()
+        if (s.uris.isEmpty()) {
+            if (text.isNotBlank()) api.send(chatId, ShareDests.addressed(handle, text), UUID.randomUUID().toString())
+        } else {
+            s.uris.forEachIndexed { i, u -> uploadUri(api, chatId, u, if (i == 0) ShareDests.addressed(handle, text) else "") }
+        }
+    }
+
     /** Send shared text or files to a being on the chosen node, then show that chat in the Chats tab. */
     fun sendShared(to: Recipient, s: Shared) = run {
         shared.value = null
+        rememberShareDest(ShareDests.ownKey(to))
         val api = apiFor(to.nodeId) ?: return@run
         val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
-        val text = s.text.orEmpty()
-        if (s.uris.isEmpty()) {
-            if (text.isNotBlank()) api.send(chat.id, text, UUID.randomUUID().toString())
-        } else {
-            s.uris.forEachIndexed { i, u -> uploadUri(api, chat.id, u, if (i == 0) text else "") }
-        }
+        postShared(api, chat.id, s)
         to.nodeId?.let { selectNode(it); pendingChat.value = it to chat.id }
+    }
+
+    /** Post a share into a group; with [handle] through that being's door, addressed to it, else to the group alone. */
+    fun sendToGroup(g: GroupDest, handle: String?, s: Shared) = run {
+        shared.value = null
+        rememberShareDest(ShareDests.groupKey(g))
+        val api = apiFor(g.nodeId) ?: return@run
+        val chat = if (handle != null) api.openChat(handle, g.conversation) else api.openDoor(g.conversation)
+        postShared(api, chat.id, s, handle)
+        selectNode(g.nodeId)
+        pendingChat.value = g.nodeId to chat.id
     }
 
     fun newNoteFromShare(text: String): String {

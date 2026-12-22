@@ -309,4 +309,15 @@
     <string name="diary_offline_stale">Sin conexión: la última línea de tiempo recibida.</string>
     <string name="diary_prev_day">Día anterior</string>
     <string name="diary_next_day">Día siguiente</string>
+    <string name="share_send_to">Enviar a…</string>
+    <string name="share_to">Enviar a</string>
+    <string name="share_links">Enlaces</string>
+    <string name="share_notes">Nota nueva</string>
+    <string name="share_groups">Grupos</string>
+    <string name="share_recent">Recientes</string>
+    <string name="share_search">Buscar grupos y asistentes</string>
+    <string name="share_none">Nada coincide.</string>
+    <string name="share_which_being">%1$s: ¿qué asistente?</string>
+    <string name="share_default_mark">(por defecto)</string>
+    <string name="share_nobody">Nadie, solo publicar en el grupo</string>
 </resources>

@@ -115,7 +115,7 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
 fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val shared by vm.shared.collectAsState()
     val pairing by vm.nodes.collectAsState()
-    var picking by remember { mutableStateOf(false) }
+    var picking by remember(shared) { mutableStateOf(false) }
     val s = shared ?: return
     var note by remember(s) { mutableStateOf("") }
     val noteable = s.logged > 0 && s.at != null
@@ -123,7 +123,12 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val text = s.text.orEmpty()
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
     if (picking) {
-        BeingPickerDialog(vm, { picking = false; close() }) { r -> picking = false; if (noteable) vm.saveLinkNote(s, note); vm.sendShared(r, s) }
+        ShareDestDialog(
+            vm, s, links = isLink || s.logged > 0, notes = s.uris.isEmpty() && text.isNotBlank(),
+            onLinks = { picking = false; close() },
+            onNote = { picking = false; onNewNote(vm.newNoteFromShare(text)) },
+            onDismiss = { picking = false }
+        )
         return
     }
     AlertDialog(
@@ -150,11 +155,12 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                     TextButton(onClick = { vm.copyText(text); close() }) { Text(stringResource(R.string.copy)) }
                     TextButton(onClick = { vm.shareText(text); close() }) { Text(stringResource(R.string.share_again)) }
                 }
-                if (pairing.isEmpty()) Text(stringResource(R.string.pair_in_settings))
-                else TextButton(onClick = { picking = true }) { Text(stringResource(R.string.send_to_being)) }
-                if (s.uris.isEmpty() && text.isNotBlank()) {
-                    TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
-                }
+                if (pairing.isEmpty()) {
+                    Text(stringResource(R.string.pair_in_settings))
+                    if (s.uris.isEmpty() && text.isNotBlank()) {
+                        TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
+                    }
+                } else TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); picking = true }) { Text(stringResource(R.string.share_send_to)) }
             }
         },
         confirmButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.close)) } }
