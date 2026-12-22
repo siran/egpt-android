@@ -11,6 +11,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -115,7 +118,10 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
         IconButton(onClick = { persist(); dayText = DiaryLogic.shift(date, 1).toString() }) {
             Text("\u203A", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = next })
         }
-        TextButton(onClick = { preview = !preview }) { Text(stringResource(if (preview) R.string.note_edit else R.string.note_preview)) }
+        IconButton(onClick = { preview = !preview }) {
+            if (preview) Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.note_edit))
+            else Icon(EyeIcon, contentDescription = stringResource(R.string.note_preview))
+        }
     }
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
