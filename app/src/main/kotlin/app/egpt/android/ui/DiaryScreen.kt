@@ -16,6 +16,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.egpt.android.data.NoteImages
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notes.DiaryLabel
+import app.egpt.android.notes.GalleryLogic
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -189,8 +190,18 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             else -> {
                 if (!r.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (rows.isEmpty()) Text(stringResource(R.string.diary_nothing), modifier = Modifier.padding(16.dp))
+                val shown = DiaryLogic.newestFirst(rows)
+                val labels = shown.map { labelOf(it) }
+                var galleryAt by remember(id) { mutableStateOf<Int?>(null) }
+                if (imageApi != null) galleryAt?.let { at ->
+                    ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
+                }
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                    items(DiaryLogic.newestFirst(rows)) { i -> TimelineRow(i, imageApi) { if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) } else vm.openDiaryItem(i) } }
+                    items(shown) { i ->
+                        TimelineRow(i, imageApi, { galleryAt = GalleryLogic.indexOfItem(shown, i) }) {
+                            if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) } else vm.openDiaryItem(i)
+                        }
+                    }
                 }
             }
         }
@@ -198,26 +209,18 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
 }
 
 @Composable
-private fun TimelineRow(i: DiaryItem, api: NodeApi?, onClick: () -> Unit) {
+private fun TimelineRow(i: DiaryItem, api: NodeApi?, openImage: () -> Unit, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val isImage = DiaryLabel.isImage(i) && i.url != null && api != null
     val thumbTarget = i.thumbUrl ?: i.url
     var thumb by remember(api?.baseUrl, thumbTarget) { mutableStateOf<Bitmap?>(null) }
-    var full by remember { mutableStateOf<Bitmap?>(null) }
-    var showFull by remember { mutableStateOf(false) }
     if (isImage && thumbTarget != null) {
         LaunchedEffect(api?.baseUrl, thumbTarget) {
             val w = if (i.thumbUrl != null) 240 else ctx.resources.displayMetrics.widthPixels
             thumb = NoteImages.cached(api!!.baseUrl, thumbTarget) ?: withContext(Dispatchers.IO) { NoteImages.load(ctx, api, thumbTarget, w) }
         }
     }
-    if (showFull) {
-        LaunchedEffect(i.url) {
-            full = withContext(Dispatchers.IO) { NoteImages.load(ctx, api!!, i.url!!, ctx.resources.displayMetrics.widthPixels) }
-        }
-        (full ?: thumb)?.let { FullImage(it, "") { showFull = false } }
-    }
-    val tap = if (isImage) ({ showFull = true }) else onClick
+    val tap = if (isImage) openImage else onClick
     Column(Modifier.fillMaxWidth().clickable(onClick = tap)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             if (isImage) {
