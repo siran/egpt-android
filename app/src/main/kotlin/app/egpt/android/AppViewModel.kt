@@ -43,6 +43,8 @@ import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
+import app.egpt.android.links.LinkNoteEdit
+import app.egpt.android.links.LinkNoteTarget
 import app.egpt.android.links.LinksLog
 import app.egpt.android.notify.Notifications
 import app.egpt.android.notify.Notifier
@@ -684,16 +686,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** A share from another app. Its links were cleaned and written to Links by the activity before this runs. */
     fun receiveShare(s: Shared) { shared.value = s }
 
-    /** Adds [note] under the links this share wrote to today's Links note; a blank note changes nothing. */
+    /** Adds [note] under the links this share wrote to today's Links note; a blank note changes nothing, and nothing is written when it is already there. */
     fun saveLinkNote(s: Shared, note: String) {
         val at = s.at ?: return
         if (s.logged <= 0 || note.isBlank()) return
         try {
-            notes.edit(LinksLog.noteId(at.toLocalDate())) { body ->
-                s.urls.fold(body.orEmpty()) { b, u -> LinksLog.setNote(b, at.toLocalTime(), u, note) }
-            }
+            val id = LinksLog.noteId(at.toLocalDate())
+            val cur = notes.get(id)?.text
+            fun withNote(body: String?) = s.urls.fold(body.orEmpty()) { b, u -> LinksLog.setNote(b, at.toLocalTime(), u, note) }
+            if (cur != null && withNote(cur) == cur) return
+            notes.edit(id) { body -> withNote(body) }
         } catch (e: Exception) {
             Diag.error(ctx, "save link note", e)
+        }
+    }
+
+    /** The entry of [url] (a cleaned address) that [setLinkNote] would write to, with its current note; null when no links note holds it. */
+    fun linkNoteTarget(url: String): LinkNoteTarget? =
+        LinkNoteEdit.target(notes.notes.value.filter { LinksLog.isLinksNote(it.id) }.map { it.id to it.text }, url)
+
+    /** Sets, changes or (blank [text]) removes the note of the link [url] in every links note that holds its line. */
+    fun setLinkNote(url: String, text: String) {
+        val t = linkNoteTarget(url) ?: return
+        try {
+            for (id in t.noteIds) {
+                val cur = notes.get(id)?.text ?: continue
+                if (LinksLog.setNote(cur, t.time, t.url, text) == cur) continue
+                notes.edit(id) { body -> if (body == null) "" else LinksLog.setNote(body, t.time, t.url, text) }
+            }
+        } catch (e: Exception) {
+            Diag.error(ctx, "set link note", e)
         }
     }
 

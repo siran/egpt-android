@@ -155,7 +155,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     val focus = remember { FocusRequester() }
 
     // `base`: the text the store held when this editor took it or last wrote it. A save joins the editor's changes to whatever the
-    // store took in since (a sync, the widget), and keeps the editor's text as a conflict copy when they touch the same lines.
+    // store took in since (a sync, the widget), and keeps the store's text as a conflict copy when they touch the same lines.
     val all by vm.notes.notes.collectAsState()
     var base by remember { mutableStateOf(st.text) }
     val stored = noteId?.let { nid -> all.firstOrNull { it.id == nid }?.text }

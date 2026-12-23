@@ -85,4 +85,64 @@ class LinksLogTest {
             java.util.Locale.setDefault(old)
         }
     }
+
+    private val h = "# Links 2026-12-17\n"
+    private val a = "- 09:05 https://a.com/ (via Chrome)\n"
+    private val b = "- 10:00 https://b.com/\n"
+
+    @Test fun mergeWithoutBaseOnlyAddsAMissingNote() {
+        val node = h + a + "  - title: A\n"
+        val phone = h + a + "  - note: mine\n"
+        assertEquals(h + a + "  - note: mine\n  - title: A\n", LinksLog.merge(node, phone))
+        // both have one: the node's stays, as before
+        assertEquals(h + a + "  - note: theirs\n", LinksLog.merge(h + a + "  - note: theirs\n", h + a + "  - note: mine\n"))
+    }
+
+    @Test fun aNoteEditedOnThePhoneSurvivesTheNodeAddingATitle() {
+        val base = h + a + "  - note: old\n"
+        val phone = h + a + "  - note: new\n"
+        val node = h + a + "  - note: old\n  - title: A\n"
+        assertEquals(h + a + "  - note: new\n  - title: A\n", LinksLog.merge(node, phone, base))
+    }
+
+    @Test fun aNoteRemovedOnThePhoneStaysRemoved() {
+        val base = h + a + "  - note: old\n"
+        val phone = h + a
+        val node = h + a + "  - note: old\n  - title: A\n"
+        assertEquals(h + a + "  - title: A\n", LinksLog.merge(node, phone, base))
+    }
+
+    @Test fun aNoteAddedOnThePhoneIsPutUnderTheLink() {
+        val base = h + a
+        val phone = h + a + "  - note: new\n"
+        val node = h + a + "  - title: A\n" + b
+        assertEquals(h + a + "  - note: new\n  - title: A\n" + b, LinksLog.merge(node, phone, base))
+    }
+
+    @Test fun whenBothChangedTheNoteTheNodesTextIsKeptBelowThePhones() {
+        val base = h + a + "  - note: old\n"
+        val phone = h + a + "  - note: phone\n"
+        val node = h + a + "  - note: node\n"
+        val m = LinksLog.merge(node, phone, base)
+        assertEquals(h + a + "  - note: phone\n  - note: node\n", m)
+        assertEquals("phone", LinksLog.parse("links-2026-12-17", m, utc)[0].note)
+    }
+
+    @Test fun aNoteTheNodeChangedAndThePhoneDidNotIsTheNodes() {
+        val base = h + a + "  - note: old\n"
+        assertEquals(h + a + "  - note: node\n", LinksLog.merge(h + a + "  - note: node\n", base, base))
+    }
+
+    @Test fun mergeWithBaseIsStable() {
+        val base = h + a + "  - note: old\n"
+        val phone = h + a + "  - note: new\n" + b
+        val node = h + a + "  - note: old\n  - title: A\n"
+        val once = LinksLog.merge(node, phone, base)
+        assertEquals(once, LinksLog.merge(once, phone, base))
+    }
+
+    @Test fun parseTimedKeepsTheClockTimeOfTheLine() {
+        val t = LinksLog.parseTimed("links-2026-12-17", h + a + b, utc)
+        assertEquals(listOf(LocalTime.of(9, 5), LocalTime.of(10, 0)), t.map { it.time })
+    }
 }

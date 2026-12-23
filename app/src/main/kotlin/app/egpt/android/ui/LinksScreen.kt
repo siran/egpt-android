@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import app.egpt.android.AppViewModel
 import app.egpt.android.links.LinkDisplay
 import app.egpt.android.links.LinksLog
@@ -50,6 +52,26 @@ fun LinksScreen(vm: AppViewModel) {
     }
     var query by rememberSaveable { mutableStateOf("") }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
+    // The link whose note is being typed and the text so far; both survive a rotation, and a tap outside the dialog does not close it.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable { mutableStateOf("") }
+    val editUrl = editing
+    if (editUrl != null) {
+        val adding = remember(editUrl) { vm.linkNoteTarget(editUrl)?.current == null }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            properties = DialogProperties(dismissOnClickOutside = false),
+            title = { Text(stringResource(if (adding) R.string.link_note_add else R.string.link_note_edit)) },
+            text = {
+                OutlinedTextField(
+                    value = draft, onValueChange = { draft = it }, minLines = 3, maxLines = 8,
+                    placeholder = { Text(stringResource(R.string.link_note_hint)) }, modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = { TextButton(onClick = { vm.setLinkNote(editUrl, draft); editing = null }) { Text(stringResource(R.string.save)) } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
     val shown = remember(links, query) { links.filter { LinkDisplay.matches(it, query) } }
     if (links.isEmpty()) Text(stringResource(R.string.no_links), modifier = Modifier.padding(16.dp))
     if (links.isNotEmpty()) OutlinedTextField(
@@ -95,6 +117,10 @@ fun LinksScreen(vm: AppViewModel) {
                         TextButton(onClick = { vm.copyText(g.url) }) { Text(stringResource(R.string.copy)) }
                         TextButton(onClick = { vm.shareText(g.url) }) { Text(stringResource(R.string.share)) }
                     }
+                    TextButton(onClick = {
+                        draft = vm.linkNoteTarget(g.url)?.current.orEmpty()
+                        editing = g.url
+                    }) { Text(stringResource(if (g.notes.isEmpty()) R.string.link_note_add else R.string.link_note_edit)) }
                 }
             }
             HorizontalDivider()

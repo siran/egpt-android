@@ -41,6 +41,25 @@ object EditorLogic {
         return Ed(new.text.substring(0, p) + marker + new.text.substring(p), p + marker.length)
     }
 
+    /**
+     * [old] with its text replaced by [text] (a sync brought another version): the selection moves with the text around it. A cursor before
+     * the part that differs stays; after it, it shifts by the change in length; inside it, it goes to the end of the new part.
+     */
+    fun carry(old: Ed, text: String): Ed {
+        val t = old.text
+        var p = 0
+        val max = minOf(t.length, text.length)
+        while (p < max && t[p] == text[p]) p++
+        var q = 0
+        while (q < max - p && t[t.length - 1 - q] == text[text.length - 1 - q]) q++
+        fun at(pos: Int): Int = when {
+            pos <= p -> pos
+            pos >= t.length - q -> pos + (text.length - t.length)
+            else -> text.length - q
+        }.coerceIn(0, text.length)
+        return Ed(text, at(old.start.coerceIn(0, t.length)), at(old.end.coerceIn(0, t.length)))
+    }
+
     /** Wraps the selection in [open]/[close]; already wrapped, it unwraps; no selection, it puts the cursor between the marks. */
     fun wrap(e: Ed, open: String, close: String = open): Ed {
         val t = e.text

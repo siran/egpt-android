@@ -10,7 +10,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -117,9 +121,12 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val pairing by vm.nodes.collectAsState()
     var picking by remember(shared) { mutableStateOf(false) }
     val s = shared ?: return
-    var note by remember(s) { mutableStateOf("") }
+    // Kept over a rotation; written when the dialog goes away, is replaced by another share, or the app stops, not only on the buttons.
+    var note by rememberSaveable(s) { mutableStateOf("") }
     val noteable = s.logged > 0 && s.at != null
     fun close() { if (noteable) vm.saveLinkNote(s, note); vm.share(null) }
+    DisposableEffect(s) { onDispose { if (noteable) vm.saveLinkNote(s, note) } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (noteable) vm.saveLinkNote(s, note) }
     val text = s.text.orEmpty()
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
     if (picking) {

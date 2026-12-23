@@ -59,6 +59,8 @@ data class UpdateInfo(
     val versionName: String, val versionCode: Long, val size: Long, val fileId: String,
     val channel: String = "stable"
 )
+/** A GET /app/notes answer; [replicas] are the other nodes that share the notes folder with this one, named as /app/status names them (absent on older nodes). */
+data class NotesPage(val notes: List<app.egpt.android.data.RemoteNote>, val now: Long, val replicas: List<String> = emptyList())
 data class PutResult(val note: app.egpt.android.data.RemoteNote, val conflict: Boolean)
 data class PairResult(val token: String, val nodeName: String, val nodeVersion: String, val role: String = "", val you: String = "")
 
@@ -432,11 +434,15 @@ class NodeApi(baseUrl: String, private val token: String?) {
         o.optBoolean("deleted"), o.optString("body"), o.optJSONObject("outbox")
     )
 
-    suspend fun notes(since: Long): Pair<List<app.egpt.android.data.RemoteNote>, Long> {
+    suspend fun notesPage(since: Long): NotesPage {
         val o = JSONObject(call(req("/app/notes?since=$since")))
         val a = o.optJSONArray("notes") ?: JSONArray()
-        return (0 until a.length()).map { remoteNote(a.getJSONObject(it)) } to o.optLong("now")
+        val r = o.optJSONArray("replicas")
+        val replicas = if (r == null) emptyList() else (0 until r.length()).mapNotNull { r.optString(it, "").takeIf { n -> n.isNotBlank() } }
+        return NotesPage((0 until a.length()).map { remoteNote(a.getJSONObject(it)) }, o.optLong("now"), replicas)
     }
+
+    suspend fun notes(since: Long): Pair<List<app.egpt.android.data.RemoteNote>, Long> = notesPage(since).let { it.notes to it.now }
 
     suspend fun putNote(id: String, body: String, baseRev: Int, outbox: JSONObject?): PutResult {
         val b = JSONObject().put("body", body).put("base_rev", baseRev)

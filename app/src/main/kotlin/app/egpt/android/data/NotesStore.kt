@@ -123,8 +123,8 @@ class NotesStore private constructor(private val file: File) {
 
     /**
      * Writes [mine], an editor's text that began as [base], without overwriting what the store took in meanwhile (a sync, the widget, a voice
-     * note): the two edits are joined; when they touch the same lines the store's text stays and [mine] is kept as a conflict copy of the
-     * note. Returns the text the note holds now, which the editor should show.
+     * note): the two edits are joined; when they touch the same lines [mine], which somebody is typing, stays and the store's
+     * text is kept as a conflict copy of the note. Returns the text the note holds now, which the editor should show.
      */
     @Synchronized
     fun saveMerged(id: String, base: String, mine: String): String {
@@ -132,8 +132,9 @@ class NotesStore private constructor(private val file: File) {
         if (cur == null || cur == base) { save(id, mine); return mine }
         val merged = NoteMerge.merge(base, mine, cur)
         if (merged != null) { if (merged != cur) save(id, merged); return merged }
-        save(NoteMerge.copyId(id, System.currentTimeMillis()), mine)
-        return cur
+        if (cur.isNotBlank() && !mine.contains(cur.trim())) save(NoteMerge.copyId(id, System.currentTimeMillis()), cur)
+        save(id, mine)
+        return mine
     }
 
     /** Runs [block] only if the note is still exactly [expected] (what a caller read earlier), so a sync never overwrites an edit made meanwhile. */
