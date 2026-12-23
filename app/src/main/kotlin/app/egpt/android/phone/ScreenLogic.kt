@@ -253,8 +253,8 @@ object ScreenLogic {
     fun recipe(setting: String): Recipe? = RECIPES.firstOrNull { it.setting == setting }
 
     /** What a failed recipe reports: where it stopped and what was on the screen, so a recipe can be corrected from one report. */
-    fun failure(setting: String, step: Int, why: String, s: Snapshot?, found: List<Element> = emptyList()): Map<String, Any?> = buildMap<String, Any?> {
-        put("setting", setting); put("step", step); put("why", why); put("pressed_nothing", true)
+    fun failure(setting: String, step: Int, why: String, s: Snapshot?, found: List<Element> = emptyList(), pressed: Boolean = false): Map<String, Any?> = buildMap<String, Any?> {
+        put("setting", setting); put("step", step); put("why", why); put("pressed_nothing", !pressed)
         if (found.isNotEmpty()) put("candidates", found.map { it.json() })
         s?.let { put("screen", it.json()) }
     }

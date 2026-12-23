@@ -16,6 +16,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import app.egpt.android.notify.NotifyState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
@@ -28,6 +30,8 @@ object ScreenControl {
     private val handler = Handler(Looper.getMainLooper())
     private var idle: Runnable? = null
     @Volatile private var last: ScreenLogic.Snapshot? = null
+    /** One action or recipe on the screen at a time. */
+    private val one = Mutex()
 
     private const val IDLE_MS = 60_000L
     private const val MAX_NODES = 2500
@@ -134,7 +138,7 @@ object ScreenControl {
         touch(ctx, node)
         val data = s.json().toMutableMap()
         data["locked"] = false
-        if (args["image"] == true) data["image"] = "not included: a picture does not fit the result path (64 KiB) and the being could not look at it; see the report"
+        if (args["image"] == true) data["image"] = "not available yet: only the text and elements of the screen are read"
         return Outcome.ok(data, log = "screen in ${s.pkg}: ${s.elements.size} elements")
     }
 
@@ -186,7 +190,9 @@ object ScreenControl {
         return Triple(e, live, null)
     }
 
-    suspend fun act(ctx: Context, node: String, args: Map<String, Any?>): Outcome {
+    suspend fun act(ctx: Context, node: String, args: Map<String, Any?>): Outcome = one.withLock { actNow(ctx, node, args) }
+
+    private suspend fun actNow(ctx: Context, node: String, args: Map<String, Any?>): Outcome {
         val (act, perr) = ScreenLogic.parseAct(args)
         if (act == null) return Outcome.err(perr.orEmpty())
         val (svc, no) = gate(ctx)
@@ -311,14 +317,18 @@ object ScreenControl {
     }
 
     /** One recipe: open, find the one switch, press only if it differs, read it back, return to where the user was. */
-    private suspend fun runRecipe(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): Ran {
+    private suspend fun runRecipe(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): Ran = one.withLock {
+        recipeSteps(ctx, svc, recipe, target)
+    }
+
+    private suspend fun recipeSteps(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): Ran {
         val origin = foreground(svc)
         var snap: ScreenLogic.Snapshot? = null
         var before: Boolean? = null
         var after: Boolean? = null
         var pressed = false
         fun fail(i: Int, why: String, found: List<ScreenLogic.Element> = emptyList()) =
-            Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, i + 1, why, snap, found))
+            Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, i + 1, why, snap, found, pressed))
         var result: Ran? = null
         try {
             for ((i, step) in recipe.steps.withIndex()) {
@@ -361,14 +371,14 @@ object ScreenControl {
                             snap = s2 ?: snap
                             after = (s2?.let { ScreenLogic.pick(it, step.labels, true) } as? ScreenLogic.Pick.One)?.e?.checked
                         } else after = before
-                        result = Ran(after == target, before, after, pressed, if (after == target) null else ScreenLogic.failure(recipe.setting, i + 1, "the switch did not read back as asked", snap))
+                        result = Ran(after == target, before, after, pressed, if (after == target) null else ScreenLogic.failure(recipe.setting, i + 1, "the switch did not read back as asked", snap, pressed = pressed))
                     }
                 }
             }
         } finally {
             back(ctx, svc, origin)
         }
-        return result ?: Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, recipe.steps.size, "the recipe ended without reading a switch", snap))
+        return result ?: Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, recipe.steps.size, "the recipe ended without reading a switch", snap, pressed = pressed))
     }
 
     private fun onOff(b: Boolean?) = when (b) { true -> "on"; false -> "off"; null -> "?" }
@@ -386,7 +396,7 @@ object ScreenControl {
                 "setting" to spec.id, "status" to "started", "before" to before, "requested" to false,
                 "for_seconds" to forSeconds,
                 "warning" to "turning ${spec.id.replace('_', ' ')} off may cut the phone's link to the node, so this answer is sent first and carries no read-back; the result is in the phone's log and in a notification" +
-                    (if (forSeconds != null) "; it turns itself back on after $forSeconds s" else "; nothing turns it back on unless you pass for_seconds")
+                    (if (forSeconds != null) "; it turns itself back on after $forSeconds s, or once the phone is unlocked if it is locked then" else "; nothing turns it back on unless you pass for_seconds")
             )
             return Outcome.ok(data, log = "${spec.id} off: started", after = {
                 suspend fun once(on: Boolean, tag: String) {
@@ -400,6 +410,8 @@ object ScreenControl {
                 once(false, "")
                 if (forSeconds != null) {
                     delay(forSeconds * 1000L)
+                    // A locked phone shows no settings page: wait for the user, for as long as the switches stay on.
+                    while (gate(ctx).first == null && PhonePrefs.control(ctx) && PhonePrefs.changes(ctx)) delay(3000)
                     if (PhonePrefs.control(ctx) && PhonePrefs.changes(ctx)) once(true, " (back on after ${forSeconds}s)")
                 }
             })
