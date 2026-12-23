@@ -118,7 +118,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
         }
         FoldSection(stringResource(R.string.notifications), "notifications") { NotificationSettings(vm) }
-        if (nodes.any { !it.guest }) NavRow(
+        if (nodes.any { !it.guest }) SectionLink(
             stringResource(R.string.phone_title), stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES), openPhone
         )
         FoldSection(stringResource(R.string.themes), "themes") {
@@ -146,6 +146,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
                 NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
             }
         }
+        FoldSection(stringResource(R.string.call_title), "call") { CallSettingsRows() }
         if (current?.guest == false) {
             FoldSection(stringResource(R.string.automation_for, name), "automation") {
                 NavRow(stringResource(R.string.heartbeats)) { openPage("heartbeats") }
@@ -234,6 +235,19 @@ fun SettingsPage(vm: AppViewModel, route: String, close: () -> Unit) {
     // While the page is not up, there is no page Back: this one is the app's.
     if (state != WebState.Ready) Header(route.replaceFirstChar { it.uppercase() }, onBack = close)
     WebContent(vm, holder, allowSwitch = false, pageBack = false)
+}
+
+/** A section that opens its own screen: it looks like the folding ones around it. */
+@Composable
+private fun SectionLink(title: String, value: String, open: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open() }.semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(value, style = MaterialTheme.typography.bodySmall)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.rotate(-90f))
+        }
+    }
 }
 
 /** A heading that folds its [content] on a tap; the open state is saved under [id]. [sub] is the smaller, undivided form. */

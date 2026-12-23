@@ -460,6 +460,16 @@ class NodeApi(baseUrl: String, private val token: String?) {
         return PutResult(remoteNote(o.getJSONObject("note")), o.optBoolean("conflict", false))
     }
 
+    /** A chat's messages past [since], as the node's raw JSON {seq, messages}. */
+    suspend fun chatMessages(chatId: String, since: Long): String = call(req("/app/chats/${enc(chatId)}/messages?since=$since"))
+
+    /** One chat's own event stream: each message as it is posted, edited, settled; resumes after [since]. */
+    fun openChatEvents(chatId: String, since: Long, listener: EventSourceListener): EventSource {
+        val rb = req("/app/chats/${enc(chatId)}/events?since=$since").header("Accept", "text/event-stream").header("Last-Event-ID", since.toString())
+        val client = http.newBuilder().readTimeout(70, TimeUnit.SECONDS).build()
+        return EventSources.createFactory(client).newEventSource(rb.build(), listener)
+    }
+
     /** Node-wide event stream for notifications; resumes after `since`. */
     fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false, health: Boolean = false): EventSource {
         val q = listOfNotNull(

@@ -23,7 +23,7 @@ data class VoiceItem(
     val isNotes: Boolean get() = chatId == NOTES_CHAT
     /** What drain may send: not held, not permanently refused. */
     val sendable: Boolean get() = !held && failed.isEmpty()
-    val ext: String get() = if (mime.contains("ogg")) "ogg" else "m4a"
+    val ext: String get() = if (mime.contains("ogg")) "ogg" else if (mime.contains("wav")) "wav" else "m4a"
     val fileName: String get() = "voice-$createdAt.$ext"
 }
 

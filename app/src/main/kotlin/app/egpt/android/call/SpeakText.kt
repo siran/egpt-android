@@ -1,0 +1,149 @@
+package app.egpt.android.call
+
+import app.egpt.android.ui.cleanBeingText
+
+/** A being's text turned into what is said aloud: no markup, links, code, tables, emoji or signature, one sentence at a time. */
+object SpeakText {
+    private val sourcesHeading = Regex("(?im)^[ \\t]*#{0,6}[ \\t]*\\**[ \\t]*(sources?|citations?|references?|fuentes?)[ \\t]*:?[ \\t]*\\**[ \\t]*$")
+    private val fence = Regex("```[\\s\\S]*?(```|$)")
+    private val image = Regex("!\\[[^\\]]*]\\([^)]*\\)")
+    private val link = Regex("\\[([^\\]]*)]\\([^)]*\\)")
+    private val openLink = Regex("]\\([^)\\n]*$")
+    private val url = Regex("(?i)\\b(?:https?://|www\\.)\\S+")
+    private val emoji = Regex("[\\x{1F000}-\\x{1FAFF}\\u2190-\\u21FF\\u2300-\\u23FF\\u25A0-\\u25FF\\u2600-\\u27BF\\u2900-\\u297F\\u2B00-\\u2BFF\\u3030\\u303D\\u3297\\u3299\\uFE0F\\u200D\\u20E3]")
+    private val inlineCode = Regex("`([^`\\n]*)`")
+    private val plainCode = Regex("^[\\p{L}\\p{N} ._-]{1,30}$")
+    private val rule = Regex("^[-*_= ]{3,}$")
+    private val tableSep = Regex("^[|\\s:\\-]+$")
+    private val bullet = Regex("^[-*+\u2022]\\s+")
+    private val numbered = Regex("^(\\d+)[.)]\\s+")
+    private val slug = Regex("\\s*\\[[^\\]]*]")
+    private val marks = Regex("[*~`#>|]+")
+    private val spaces = Regex("[ \\t\\u00A0]+")
+    private const val ENDS = ".!?\u2026:;"
+    private val abbreviations = setOf("sr", "sra", "srta", "dr", "dra", "mr", "mrs", "ms", "vs", "etc", "ej", "aprox", "num", "pág", "pag", "cf")
+
+    /**
+     * The words to say, one sentence or list item to a line. While the text is still coming ([final] false) the last line
+     * is left as it is: it may be cut mid-word, so nothing is added to it.
+     */
+    fun clean(raw: String, handle: String, final: Boolean): String {
+        var t = cleanBeingText(raw, handle)
+        sourcesHeading.find(t)?.let { t = t.substring(0, it.range.first) }
+        t = fence.replace(t, "\n")
+        t = image.replace(t, "")
+        t = link.replace(t, "$1")
+        t = openLink.replace(t, "")
+        t = url.replace(t, "")
+        t = emoji.replace(t, "")
+        t = inlineCode.replace(t) { m -> if (plainCode.matches(m.groupValues[1])) m.groupValues[1] else "" }
+        val lines = t.split("\n")
+        val out = ArrayList<String>()
+        for ((i, raw0) in lines.withIndex()) {
+            var l = raw0.trim()
+            if (l.isEmpty() || rule.matches(l)) continue
+            val terminated = i < lines.size - 1 || final
+            if (l.startsWith("|") || l.count { it == '|' } >= 2) {
+                if (tableSep.matches(l) && l.contains('-')) continue
+                l = l.trim('|').split('|').map { it.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+            } else {
+                l = l.replace(Regex("^#{1,6}\\s*"), "").replace(Regex("^>+\\s?"), "")
+                l = bullet.replace(l, "")
+                val n = numbered.find(l)
+                if (n != null) l = n.groupValues[1] + ", " + slug.replace(l.substring(n.range.last + 1), "")
+            }
+            l = marks.replace(l, "").replace('_', ' ')
+            l = spaces.replace(l, " ").trim()
+            if (l.isEmpty()) continue
+            if (terminated && l.last() !in ENDS) l += "."
+            out.add(l)
+        }
+        return out.joinToString("\n")
+    }
+
+    class Split(val complete: List<String>, val tail: String)
+
+    /** The sentences of a [clean]ed text that are over, and what is left after the last of them. */
+    fun split(clean: String): Split {
+        val done = ArrayList<String>()
+        val cur = StringBuilder()
+        var i = 0
+        fun flush() { val s = cur.toString().trim(); if (s.isNotEmpty()) done.add(s); cur.setLength(0) }
+        while (i < clean.length) {
+            val c = clean[i]
+            if (c == '\n') { flush(); i++; continue }
+            cur.append(c)
+            val next = clean.getOrNull(i + 1)
+            if (c in ".!?\u2026" && next != null) {
+                var j = i + 1
+                while (j < clean.length && clean[j] in "\"')]\u00BB\u201D\u2019") { cur.append(clean[j]); j++ }
+                val after = clean.getOrNull(j)
+                if (after == null) { i = j; continue }
+                if (after.isWhitespace() && !(c == '.' && abbreviated(cur.toString()))) { flush(); i = j; continue }
+                i = j
+                continue
+            }
+            if (c in ",;:" && next == ' ' && cur.length >= 200) flush()
+            i++
+        }
+        return Split(done, cur.toString().trim())
+    }
+
+    private fun abbreviated(sofar: String): Boolean {
+        val word = Regex("([\\p{L}]+)\\.$").find(sofar.trimEnd())?.groupValues?.get(1)?.lowercase() ?: return false
+        return word.length == 1 || word in abbreviations
+    }
+
+    /** What compares two sentences: letters and digits only, folded. */
+    fun key(s: String): String = s.lowercase().filter { it.isLetterOrDigit() }
+
+    private val esWords = ("el la los las de que y en un una es por con para se su al lo como más pero sus ya este porque esta entre cuando muy sin sobre también hasta " +
+        "hay donde desde todo nos todos uno les ni contra otros ese eso ante antes qué yo otro tanto estos mucho nada cual poco ella estar algo mi mis tu te ti tus " +
+        "estoy está están voy vas va puedo puedes hola gracias bien sí claro vale ahora aquí así quiero tengo tienes tiene hacer hecho cómo cuál dónde quién").split(" ").toSet()
+    private val enWords = ("the and is are was were to of in that it for you with this have not but what your can will just be do does from they there which would " +
+        "about when how if or an on at by as my we she his her yes okay hello thanks please here now then also more some all one get got let it's i'm don't i " +
+        "you're that's what's there's can't").split(" ").toSet()
+    private val words = Regex("[\\p{L}']+")
+
+    /** "es" or "en" for a sentence that shows it, null when it does not (a name, a number, one word both share). */
+    fun lang(sentence: String): String? {
+        var es = 0
+        var en = 0
+        for (m in words.findAll(sentence.lowercase())) {
+            val w = m.value
+            if (w in esWords) es++
+            if (w in enWords) en++
+        }
+        for (ch in sentence) if (ch in "\u00F1\u00BF\u00A1\u00E1\u00E9\u00ED\u00F3\u00FA\u00FC\u00D1\u00C1\u00C9\u00CD\u00D3\u00DA") es += 2
+        return when {
+            es > en -> "es"
+            en > es -> "en"
+            else -> null
+        }
+    }
+}
+
+/**
+ * One message of the being, as it grows: [update] is told the whole text each time and hands back only the sentences that
+ * are over and were not handed out before. Sentences are counted by place, so an edit never makes the earlier ones come
+ * again; one that moved is not said twice (same words, three or more).
+ */
+class SpeechPlanner(private val handle: String) {
+    private var handed = 0
+    private val said = HashSet<String>()
+
+    fun update(raw: String, final: Boolean): List<String> {
+        val s = SpeakText.split(SpeakText.clean(raw, handle, final))
+        val all = if (final && s.tail.isNotEmpty()) s.complete + s.tail else s.complete
+        val out = ArrayList<String>()
+        while (handed < all.size) {
+            val sentence = all[handed++]
+            val key = SpeakText.key(sentence)
+            if (key.isEmpty()) continue
+            val long = sentence.split(' ').size >= 3
+            if (long && !said.add(key)) continue
+            out.add(sentence)
+        }
+        return out
+    }
+}

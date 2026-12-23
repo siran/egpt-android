@@ -39,6 +39,7 @@ internal fun PhoneFullControl(vm: AppViewModel, tick: Int, control: Boolean, set
     var confirm by remember { mutableStateOf(false) }
     val enabled = remember(tick, control) { serviceEnabled(ctx) }
     SwitchRow(stringResource(R.string.control_title), control) { on -> if (on) confirm = true else setControl(false) }
+    if (control && !enabled) Text(stringResource(R.string.control_not_ready), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
     Text(stringResource(R.string.control_text), style = MaterialTheme.typography.bodySmall)
     Text(
         stringResource(R.string.control_service, stringResource(if (enabled) R.string.cc_on else R.string.cc_off)),

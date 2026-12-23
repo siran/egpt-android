@@ -26,6 +26,11 @@ class VoiceStartActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        if (app.egpt.android.call.CallHub.active) {
+            Toast.makeText(this, getString(R.string.call_active_no_record), Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         if (VoiceState.recording) {
             Toast.makeText(this, getString(R.string.already_recording), Toast.LENGTH_SHORT).show()
             finish()
