@@ -38,6 +38,7 @@ object PhoneRequests {
         var ok = false
         var data: JSONObject? = null
         var error: String? = null
+        var outcome: Outcome? = null
         try {
             when (cap) {
                 "battery" -> if (!PhonePrefs.battery(ctx)) error = DISABLED else { data = battery(ctx); ok = true }
@@ -50,16 +51,64 @@ object PhoneRequests {
                     data = JSONObject().put("app_version", versionName(ctx)).put("caps_enabled", JSONArray(PhonePrefs.enabledCaps(ctx)))
                     ok = true
                 }
-                else -> error = "unknown capability: $cap"
+                else -> if (cap in MANAGED) {
+                    val o = withContext(Dispatchers.IO) { managed(ctx, node, name, cap, PhoneJson.toMap(req.optJSONObject("args"))) }
+                    outcome = o
+                    ok = o.ok
+                    error = o.error
+                    if (o.ok && o.data != null) {
+                        if (JsonText.bytes(o.data) > RESULT_MAX) { ok = false; error = "the answer is too large for the result path (limit 64 KiB)" }
+                        else data = PhoneJson.toJson(o.data)
+                    }
+                } else error = "unknown capability: $cap"
             }
         } catch (e: Exception) {
             error = describeError(e)
         }
-        PhoneLog.add(ctx, cap.ifBlank { "?" }, ok, if (ok) "answered" else error.orEmpty(), name)
+        val logOk = ok && outcome?.logFailed != true
+        PhoneLog.add(ctx, cap.ifBlank { "?" }, logOk, outcome?.log ?: if (ok) "answered" else error.orEmpty(), name)
         try {
             api.postPhoneResult(id, ok, data, error)
         } catch (e: Exception) {
             PhoneLog.add(ctx, cap.ifBlank { "?" }, false, "could not send the answer: ${describeError(e)}", name)
+        }
+        outcome?.notice?.let { try { PhoneNotices.changed(ctx, name, it) } catch (_: Exception) {} }
+        try { outcome?.after?.invoke() } catch (e: Exception) { PhoneLog.add(ctx, cap, false, "${describeError(e)}", name) }
+    }
+
+    /** The node's result body is limited to 64 KiB; an answer stays under this. */
+    private const val RESULT_MAX = 60_000
+
+    private val MANAGED = setOf("checkup", "apps", "settings", "set", "ring", "open", "alarm", "screen", "act")
+
+    /** The capabilities of the phone manager. Each has its own switch; only an operator node may ask. */
+    private suspend fun managed(ctx: Context, node: Pairing, name: String, cap: String, args: Map<String, Any?>): Outcome {
+        if (!PhoneNode.isOperator(node)) return Outcome.err("only an operator node may ask the phone")
+        return when (cap) {
+            "checkup", "apps", "settings" -> when {
+                !PhonePrefs.diagnostics(ctx) -> Outcome.err(DISABLED)
+                cap == "checkup" -> {
+                    val r = Checkup.run(ctx, withCamera = PhonePrefs.camera(ctx))
+                    Outcome.ok(Checkup.json(r, cameraSwitchOff = !PhonePrefs.camera(ctx)))
+                }
+                cap == "apps" -> AppsInfo.answer(ctx, args).let { (d, e) -> if (d != null) Outcome.ok(d) else Outcome.err(e.orEmpty()) }
+                else -> Outcome.ok(PhoneSettings.describeAll(ctx))
+            }
+            "set", "ring", "open", "alarm" -> when {
+                !PhonePrefs.changes(ctx) -> Outcome.err(DISABLED)
+                cap == "set" -> PhoneSettings.set(ctx, name, args)
+                cap == "ring" -> {
+                    val (secs, err) = PhoneControls.ringSeconds(args)
+                    if (secs == null) Outcome.err(err.orEmpty()) else Ring.start(ctx, name, secs)
+                }
+                cap == "open" -> PhoneOpen.open(ctx, name, args)
+                else -> PhoneOpen.alarm(ctx, name, args)
+            }
+            else -> when {
+                !PhonePrefs.control(ctx) -> Outcome.err(DISABLED)
+                cap == "screen" -> ScreenControl.screen(ctx, name, args)
+                else -> ScreenControl.act(ctx, name, args)
+            }
         }
     }
 

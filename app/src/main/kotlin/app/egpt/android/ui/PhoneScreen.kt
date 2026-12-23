@@ -34,10 +34,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -45,6 +47,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import app.egpt.android.AppViewModel
 import app.egpt.android.phone.CameraCheck
 import app.egpt.android.phone.CameraDiagnosis
@@ -74,6 +78,12 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
     var battery by remember { mutableStateOf(PhonePrefs.battery(ctx)) }
     var location by remember { mutableStateOf(PhonePrefs.location(ctx)) }
     var camera by remember { mutableStateOf(PhonePrefs.camera(ctx)) }
+    var diagnostics by remember { mutableStateOf(PhonePrefs.diagnostics(ctx)) }
+    var changes by remember { mutableStateOf(PhonePrefs.changes(ctx)) }
+    var control by remember { mutableStateOf(PhonePrefs.control(ctx)) }
+    // Counts up when the user comes back from a Settings page, so access states and live values are read again.
+    var tick by remember { mutableIntStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { tick++; control = PhonePrefs.control(ctx) }
     var report by remember { mutableStateOf<CameraDiagnosis.Report?>(null) }
     val scope = rememberCoroutineScope()
     val cameraPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
@@ -82,6 +92,7 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
         if (!r.values.all { it }) vm.info.value = ctx.getString(R.string.camera_perms_partial)
     }
     var picker by remember { mutableStateOf(false) }
+    var excludedPicker by remember { mutableStateOf(false) }
     var granted by remember { mutableStateOf(listenerGranted(ctx)) }
     var queued by remember { mutableStateOf(PhoneQueue.size(ctx)) }
     LaunchedEffect(log) { granted = listenerGranted(ctx); queued = PhoneQueue.size(ctx) }
@@ -110,14 +121,32 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
             style = MaterialTheme.typography.bodySmall
         )
 
+        PhoneCheckupSection(vm)
+        PhoneControlsSection(vm, tick)
+        PhoneAppsSection(vm, tick)
+
+        FoldSection(stringResource(R.string.phone_chat_access), "phone_chat_access", startOpen = true) {
         Button(
             onClick = {
                 PhonePrefs.stopAll(ctx)
                 mirror = false; battery = false; location = false; camera = false
+                diagnostics = false; changes = false; control = false
             },
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
         ) { Text(stringResource(R.string.stop_all), style = MaterialTheme.typography.titleLarge) }
+
+        SwitchRow(stringResource(R.string.diagnostics_title), diagnostics) { on ->
+            diagnostics = on
+            PhonePrefs.setDiagnostics(ctx, on)
+        }
+        Text(stringResource(R.string.diagnostics_text), style = MaterialTheme.typography.bodySmall)
+        SwitchRow(stringResource(R.string.changes_title), changes) { on ->
+            changes = on
+            PhonePrefs.setChanges(ctx, on)
+        }
+        Text(stringResource(R.string.changes_text), style = MaterialTheme.typography.bodySmall)
+        PhoneFullControl(vm, tick, control, { on -> control = on; PhonePrefs.setControl(ctx, on) }, { excludedPicker = true })
 
         SwitchRow(stringResource(R.string.mirror_title), mirror) { on ->
             mirror = on
@@ -165,9 +194,9 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
             Text(stringResource(R.string.camera_check_now))
         }
         report?.let { CameraReportView(it) }
+        }
 
-        HorizontalDivider()
-        Text(stringResource(R.string.log_last, log.size), style = MaterialTheme.typography.titleSmall)
+        FoldSection(stringResource(R.string.log_last, log.size), "phone_log") {
         if (log.isEmpty()) Text(stringResource(R.string.nothing_yet), style = MaterialTheme.typography.bodySmall)
         log.asReversed().forEach {
             Text(
@@ -175,12 +204,20 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
                 color = if (it.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error
             )
         }
+        }
     }
-    if (picker) AppPicker(onClose = { picker = false })
+    if (picker) AppPicker(
+        stringResource(R.string.apps_to_mirror), { PhonePrefs.allowed(ctx) }, { pkg, on -> PhonePrefs.setAllowed(ctx, pkg, on) },
+        denyMirrorExclusions = true, onClose = { picker = false }
+    )
+    if (excludedPicker) AppPicker(
+        stringResource(R.string.control_excluded_title), { PhonePrefs.excluded(ctx) }, { pkg, on -> PhonePrefs.setExcluded(ctx, pkg, on) },
+        denyMirrorExclusions = false, onClose = { excludedPicker = false }
+    )
 }
 
 @Composable
-private fun CameraReportView(r: CameraDiagnosis.Report) {
+internal fun CameraReportView(r: CameraDiagnosis.Report) {
     val yes = stringResource(R.string.cc_yes)
     val no = stringResource(R.string.cc_no)
     val unknown = stringResource(R.string.cc_unknown)
@@ -206,7 +243,7 @@ private fun CameraReportView(r: CameraDiagnosis.Report) {
     Text(stringResource(R.string.cc_not_readable), style = body)
 }
 
-private fun verdictText(v: CameraDiagnosis.Verdict) = when (v) {
+internal fun verdictText(v: CameraDiagnosis.Verdict) = when (v) {
     CameraDiagnosis.Verdict.LOCATION_OFF -> R.string.cc_v_location_off
     CameraDiagnosis.Verdict.NO_CAMERA_APP -> R.string.cc_v_no_camera_app
     CameraDiagnosis.Verdict.CAMERA_NO_PERMISSION -> R.string.cc_v_camera_no_permission
@@ -221,31 +258,31 @@ private fun listenerGranted(ctx: android.content.Context) =
     NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 
-/** Installed apps with a launcher entry, minus the ones that may never be mirrored. */
+/** Installed apps with a launcher entry; [denyMirrorExclusions]: minus the ones that may never be mirrored. [chosen] and [onSet] are the list it edits. */
 @Composable
-private fun AppPicker(onClose: () -> Unit) {
+private fun AppPicker(title: String, chosen: () -> Set<String>, onSet: (String, Boolean) -> Unit, denyMirrorExclusions: Boolean, onClose: () -> Unit) {
     val ctx = LocalContext.current
     val apps = remember {
         val pm = ctx.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         pm.queryIntentActivities(launcher, 0)
             .map { AppRow(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
-            .filter { it.pkg != ctx.packageName && !MirrorFilter.deniedPackage(it.pkg) }
+            .filter { it.pkg != ctx.packageName && (!denyMirrorExclusions || !MirrorFilter.deniedPackage(it.pkg)) }
             .distinctBy { it.pkg }
             .sortedBy { it.label.lowercase() }
     }
-    var allowed by remember { mutableStateOf(PhonePrefs.allowed(ctx)) }
+    var allowed by remember { mutableStateOf(chosen()) }
     var query by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.apps_to_mirror)) },
+        title = { Text(title) },
         text = {
             Column {
                 OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.search)) }, modifier = Modifier.fillMaxWidth())
@@ -253,8 +290,8 @@ private fun AppPicker(onClose: () -> Unit) {
                     items(apps.filter { query.isBlank() || it.label.contains(query, true) }, key = { it.pkg }) { a ->
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = a.pkg in allowed, onCheckedChange = {
-                                PhonePrefs.setAllowed(ctx, a.pkg, it)
-                                allowed = PhonePrefs.allowed(ctx)
+                                onSet(a.pkg, it)
+                                allowed = chosen()
                             })
                             Text(a.label, maxLines = 1)
                         }

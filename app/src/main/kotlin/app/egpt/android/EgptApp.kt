@@ -11,6 +11,8 @@ class EgptApp : Application() {
         app.egpt.android.ui.ThemeState.applyNightMode(this)
         // A process that died mid-recording leaves a red widget behind; redraw from the (reset) state.
         try { app.egpt.android.voice.VoiceWidgetProvider.refreshAll(this) } catch (_: Exception) {}
+        // A process that died while the phone was ringing left the alarm volume up.
+        try { app.egpt.android.phone.Ring.restoreIfInterrupted(this) } catch (_: Exception) {}
         // A held (10 min) or refused voice note whose notification was swiped away gets it back: Send/Delete live only there.
         try {
             val waiting = app.egpt.android.data.VoiceStore.pending(this).filter { !it.sendable }
