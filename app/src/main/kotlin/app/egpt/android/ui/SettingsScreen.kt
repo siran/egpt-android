@@ -237,7 +237,6 @@ fun SettingsPage(vm: AppViewModel, route: String, close: () -> Unit) {
     WebContent(vm, holder, allowSwitch = false, pageBack = false)
 }
 
-/** A heading that folds its [content] on a tap; the open state is saved under [id]. [sub] is the smaller, undivided form. */
 /** A section that opens its own screen: it looks like the folding ones around it. */
 @Composable
 private fun SectionLink(title: String, value: String, open: () -> Unit) {
@@ -251,6 +250,7 @@ private fun SectionLink(title: String, value: String, open: () -> Unit) {
     }
 }
 
+/** A heading that folds its [content] on a tap; the open state is saved under [id]. [sub] is the smaller, undivided form. */
 @Composable
 internal fun FoldSection(title: String, id: String, startOpen: Boolean = false, sub: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable(key = id) { mutableStateOf(startOpen) }
