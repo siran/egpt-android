@@ -103,12 +103,15 @@ object LinksLog {
         return lines.joinToString("\n")
     }
 
-    private class Draft(val url: String, val ts: Long, val source: String?) {
+    /** An entry with the clock time of its line, the key [setNote] finds it by (independent of the time zone). */
+    class Timed(val time: LocalTime, val entry: LinkEntry)
+
+    private class Draft(val url: String, val ts: Long, val source: String?, val time: LocalTime) {
         var title: String? = null
         var note: String? = null
         val sent = mutableListOf<LinkMark>()
         val got = mutableListOf<LinkMark>()
-        fun done() = LinkEntry(url, ts, source, title, sent, got, note)
+        fun done() = Timed(time, LinkEntry(url, ts, source, title, sent, got, note))
     }
 
     private fun mark(value: String, zone: ZoneId): LinkMark? {
@@ -119,9 +122,11 @@ object LinksLog {
         return LinkMark(t.atZone(zone).toInstant().toEpochMilli(), rest.trim())
     }
 
-    fun parse(id: String, body: String, zone: ZoneId = ZoneId.systemDefault()): List<LinkEntry> {
+    fun parse(id: String, body: String, zone: ZoneId = ZoneId.systemDefault()): List<LinkEntry> = parseTimed(id, body, zone).map { it.entry }
+
+    fun parseTimed(id: String, body: String, zone: ZoneId = ZoneId.systemDefault()): List<Timed> {
         val date = dateOfId(id) ?: return emptyList()
-        val out = mutableListOf<LinkEntry>()
+        val out = mutableListOf<Timed>()
         var cur: Draft? = null
         for (l in body.lineSequence()) {
             val m = lineRe.find(l)
@@ -130,7 +135,7 @@ object LinksLog {
                 cur = null
                 val (h, mi, url, src) = m.destructured
                 val t = try { LocalTime.of(h.toInt(), mi.toInt()) } catch (_: Exception) { continue }
-                cur = Draft(url, LocalDateTime.of(date, t).atZone(zone).toInstant().toEpochMilli(), src.ifBlank { null })
+                cur = Draft(url, LocalDateTime.of(date, t).atZone(zone).toInstant().toEpochMilli(), src.ifBlank { null }, t)
                 continue
             }
             val d = cur ?: continue
@@ -154,11 +159,12 @@ object LinksLog {
     /**
      * Merge for a links note both the node and the phone changed: the node's body as it is (its detail lines
      * included), then, at the end, each of the phone's links that is not in it yet, with the phone's own detail lines.
-     * Same input again gives the same output.
+     * [base] is the text last agreed with the node: with it, a note the phone edited or removed on a link keeps that edit
+     * over the node's older line. Same input again gives the same output.
      */
-    fun merge(node: String, phone: String): String {
+    fun merge(node: String, phone: String, base: String? = null): String {
         if (node.isBlank()) return phone
-        val withNotes = restoreNotes(node, phone)
+        val withNotes = restoreNotes(node, phone, base)
         val have = node.lineSequence().mapNotNull { keyOf(it) }.toMutableSet()
         val add = mutableListOf<String>()
         var block = mutableListOf<String>()
@@ -180,32 +186,79 @@ object LinksLog {
         return if (add.isEmpty()) withNotes else withNotes.trimEnd('\n') + "\n" + add.joinToString("\n") + "\n"
     }
 
-    /** The phone's note for a link the node has without one is put under the node's line. */
-    private fun restoreNotes(node: String, phone: String): String {
-        val phoneNotes = mutableMapOf<String, String>()
+    /** The first `- note:` line under each link of [body], by link key; a link with no note is absent. */
+    private fun noteLines(body: String): Map<String, String> {
+        val out = mutableMapOf<String, String>()
         var key: String? = null
-        for (l in phone.lineSequence()) {
+        for (l in body.lineSequence()) {
             val k = keyOf(l)
             if (k != null) key = k
-            else if (key != null && noteLineRe.containsMatchIn(l)) { phoneNotes.putIfAbsent(key, l); }
+            else if (key != null && noteLineRe.containsMatchIn(l)) out.putIfAbsent(key, l.trimEnd())
             else if (!l.startsWith(" ")) key = null
         }
-        if (phoneNotes.isEmpty()) return node
-        val nodeNoted = mutableSetOf<String>()
-        key = null
-        for (l in node.lineSequence()) {
-            val k = keyOf(l)
-            if (k != null) key = k
-            else if (key != null && noteLineRe.containsMatchIn(l)) nodeNoted += key
-            else if (!l.startsWith(" ")) key = null
+        return out
+    }
+
+    private fun linkKeys(body: String): Set<String> = body.lineSequence().mapNotNull { keyOf(it) }.toSet()
+
+    private enum class NoteAct { KEEP, ADD, REPLACE, REMOVE, BEFORE }
+
+    /**
+     * The phone's notes against the node's lines. Without a base, the phone's note is put under a link the node has without one.
+     * With it: a note the phone changed since then replaces the node's line when the node did not change it, is added when the node
+     * has none, and is put above the node's line when both changed it (so neither text is dropped); a note the phone removed
+     * removes the node's line only when the node did not change it.
+     */
+    private fun restoreNotes(node: String, phone: String, base: String?): String {
+        val phoneNotes = noteLines(phone)
+        val phoneKeys = linkKeys(phone)
+        val baseNotes = base?.let { noteLines(it) }
+        val nodeNotes = noteLines(node)
+        val acts = mutableMapOf<String, NoteAct>()
+        for (k in nodeNotes.keys + phoneNotes.keys) {
+            val p = phoneNotes[k]
+            val n = nodeNotes[k]
+            if (k !in phoneKeys) continue
+            val act = if (baseNotes == null) {
+                if (n == null && p != null) NoteAct.ADD else NoteAct.KEEP
+            } else {
+                val b = baseNotes[k]
+                when {
+                    p == b || p == n -> NoteAct.KEEP
+                    n == b -> if (p == null) NoteAct.REMOVE else if (n == null) NoteAct.ADD else NoteAct.REPLACE
+                    p != null -> if (n == null) NoteAct.ADD else NoteAct.BEFORE
+                    else -> NoteAct.KEEP
+                }
+            }
+            if (act != NoteAct.KEEP) acts[k] = act
         }
+        if (acts.isEmpty()) return node
         val out = mutableListOf<String>()
         val done = mutableSetOf<String>()
+        val seenNote = mutableSetOf<String>()
+        var key: String? = null
         for (l in node.split("\n")) {
-            out += l
             val k = keyOf(l)
-            val n = k?.let { phoneNotes[it] }
-            if (k != null && n != null && k !in nodeNoted && done.add(k)) out += n
+            if (k != null) {
+                key = k
+                out += l
+                if (acts[k] == NoteAct.ADD && k !in nodeNotes && done.add(k)) out += phoneNotes.getValue(k)
+                continue
+            }
+            val cur = key
+            if (cur != null && noteLineRe.containsMatchIn(l)) {
+                if (seenNote.add(cur) && done.add(cur)) {
+                    when (acts[cur]) {
+                        NoteAct.REPLACE -> out += phoneNotes.getValue(cur)
+                        NoteAct.REMOVE -> {}
+                        NoteAct.BEFORE -> { out += phoneNotes.getValue(cur); out += l }
+                        else -> out += l
+                    }
+                } else out += l
+                continue
+            }
+            if (!l.startsWith(" ")) key = null
+            out += l
         }
         return out.joinToString("\n")
     }

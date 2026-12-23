@@ -30,6 +30,12 @@ object PinsLogic {
         return pinned + shown.filter { it.id !in set }
     }
 
-    /** Both sides changed the pins: the node's order, then what only this device pinned. */
-    fun merge(remote: String, local: String): String = render((parse(remote) + parse(local)).distinct())
+    /**
+     * Both sides changed the pins: the node's order, then what only this device pinned. With the [base] last agreed, a pin this device
+     * removed stays removed (it is not brought back by the node's older list).
+     */
+    fun merge(remote: String, local: String, base: String? = null): String {
+        val unpinned = if (base == null) emptySet() else parse(base).toSet() - parse(local).toSet()
+        return render((parse(remote) + parse(local)).distinct().filter { it !in unpinned })
+    }
 }

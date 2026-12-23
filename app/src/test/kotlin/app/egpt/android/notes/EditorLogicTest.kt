@@ -109,4 +109,22 @@ class EditorLogicTest {
     @Test fun headingReplacesListMarker() {
         assertEquals("# a|", show(EditorLogic.heading(ed("- a|"))))
     }
+
+    @Test fun carryKeepsACursorBeforeTheChangeAndShiftsOneAfterIt() {
+        val old = Ed("hello world", 2)
+        assertEquals(Ed("hello brave world", 2), EditorLogic.carry(old, "hello brave world"))
+        val after = Ed("hello world", 11)
+        assertEquals(Ed("hello brave world", 17), EditorLogic.carry(after, "hello brave world"))
+        assertEquals(Ed("say hello world", 15), EditorLogic.carry(after, "say hello world"))
+    }
+
+    @Test fun carryPutsACursorInsideTheChangeAtItsEnd() {
+        val inside = Ed("one two three", 6)
+        assertEquals(Ed("one 2 three", 5), EditorLogic.carry(inside, "one 2 three"))
+    }
+
+    @Test fun carryKeepsASelectionAndNeverLeavesTheText() {
+        assertEquals(Ed("ab", 1, 2), EditorLogic.carry(Ed("abc", 1, 3), "ab"))
+        assertEquals(Ed("", 0, 0), EditorLogic.carry(Ed("abc", 3), ""))
+    }
 }

@@ -42,4 +42,12 @@ class PinsLogicTest {
         val l = PinsLogic.render(listOf("c", "a"))
         assertEquals(listOf("a", "b", "c"), PinsLogic.parse(PinsLogic.merge(r, l)))
     }
+
+    @Test fun aPinRemovedHereStaysRemovedWithTheBase() {
+        val base = PinsLogic.render(listOf("a", "b"))
+        val remote = PinsLogic.render(listOf("a", "b", "c"))
+        val local = PinsLogic.render(listOf("a"))
+        assertEquals(listOf("a", "c"), PinsLogic.parse(PinsLogic.merge(remote, local, base)))
+        assertEquals(listOf("a", "b", "c"), PinsLogic.parse(PinsLogic.merge(remote, local)))
+    }
 }

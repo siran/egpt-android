@@ -44,6 +44,9 @@ class NoteMergeTest {
         assertTrue(c.length <= 64)
         assertTrue(Regex("^[A-Za-z0-9_-]{8,64}$").matches(c))
         assertTrue(Regex("-conflict-[A-Za-z0-9_-]{1,16}-\\d+$").containsMatchIn(c))
+        assertTrue(NoteMerge.isCopyOf(c, id))
+        assertTrue(!NoteMerge.isCopyOf(id, id))
+        assertTrue(!NoteMerge.isCopyOf(c, "8" + id.drop(1)))
         assertEquals("diary-2026-12-21-conflict-local-5", NoteMerge.copyId("diary-2026-12-21", 5))
     }
 }

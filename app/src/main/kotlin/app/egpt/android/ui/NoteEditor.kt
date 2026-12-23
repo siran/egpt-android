@@ -81,7 +81,7 @@ class EditorState(initial: String = "") {
     /** A new text as one undoable step (the preview ticked a box, a sync brought the node's link). */
     fun replaceText(s: String) {
         if (s == text) return
-        apply { Ed(s, it.start.coerceAtMost(s.length), it.end.coerceAtMost(s.length)) }
+        apply { EditorLogic.carry(it, s) }
     }
 
     /** A new text with no history, as when the note is loaded or cleared. */
