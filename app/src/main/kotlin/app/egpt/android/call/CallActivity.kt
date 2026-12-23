@@ -55,6 +55,8 @@ import kotlinx.coroutines.delay
  */
 class CallActivity : ComponentActivity() {
     private var target: CallTarget? = null
+    /** The service was asked to start: only then is a call that never comes up a reason to close (a permission question may take long). */
+    private var asking by mutableStateOf(false)
     private val asked = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { go() }
 
     override fun attachBaseContext(base: Context) {
@@ -65,8 +67,8 @@ class CallActivity : ComponentActivity() {
         super.onCreate(b)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         target = CallTarget.from(intent)
-        if (b == null && !CallHub.active) begin()
-        setContent { EgptTheme { CallScreen { finish() } } }
+        if (b == null && !CallHub.active) begin() else asking = true
+        setContent { EgptTheme { CallScreen(asking) { finish() } } }
     }
 
     private fun begin() {
@@ -87,6 +89,7 @@ class CallActivity : ComponentActivity() {
         if (!granted(Manifest.permission.RECORD_AUDIO)) { Toast.makeText(this, R.string.mic_needed, Toast.LENGTH_LONG).show(); finish(); return }
         if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) { Toast.makeText(this, R.string.call_no_notifications, Toast.LENGTH_LONG).show(); finish(); return }
         CallService.start(this, t)
+        asking = true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -96,12 +99,12 @@ class CallActivity : ComponentActivity() {
 }
 
 @Composable
-private fun CallScreen(close: () -> Unit) {
+private fun CallScreen(asking: Boolean, close: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val ui by CallHub.ui.collectAsState()
     var seen by remember { mutableStateOf(false) }
     LaunchedEffect(ui.active) { if (ui.active) seen = true else if (seen) close() }
-    LaunchedEffect(Unit) { delay(6000); if (!CallHub.active) close() }
+    LaunchedEffect(asking) { if (asking) { delay(6000); if (!CallHub.active) close() } }
     val run = { action: String -> CallService.command(ctx, action) }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {

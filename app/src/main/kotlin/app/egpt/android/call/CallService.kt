@@ -170,7 +170,7 @@ class CallService : Service() {
         }
         scope.launch {
             try {
-                val f = ChatFeed(api!!, t.chatId, scope, this::onLine) { up -> linked(up) }
+                val f = ChatFeed(api!!, t.chatId, scope, { l -> onLine(l) }) { up -> linked(up) }
                 feed = f
                 f.begin()
             } catch (e: Exception) {

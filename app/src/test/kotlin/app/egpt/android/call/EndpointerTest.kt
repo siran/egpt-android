@@ -77,6 +77,17 @@ class EndpointerTest {
         assertEquals(1, run(ep, -15f, 1000).count { it == Signal.Started })
     }
 
+    @Test fun aLongSentenceWithNoPauseIsKept() {
+        val ep = Endpointer()
+        run(ep, -65f, 1000)
+        val s = ArrayList<Signal>()
+        // 25 s that go up and down but never fall silent.
+        for (i in 0 until 25_000 / 20) s += ep.feed(if (i / 10 % 2 == 0) -18f else -36f)
+        assertEquals(1, s.count { it == Signal.Started })
+        assertTrue(s.none { it == Signal.Discarded || it == Signal.Ended })
+        assertEquals(1, run(ep, -65f, 1500).count { it == Signal.Ended })
+    }
+
     @Test fun veryQuietSoundsAreNotSpeechWhateverTheFloor() {
         val ep = Endpointer()
         run(ep, -90f, 500)

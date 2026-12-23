@@ -393,6 +393,9 @@ class WebHolder(
 
     @Volatile private var autoAttempts = 0
 
+    /** The node answers again: the next try is a quick one. */
+    fun nodeIsBack() { autoAttempts = 0 }
+
     /** The next automatic try after its wait (3, 6, 12, 24, 30 s...); the count starts again once a page has loaded. */
     suspend fun autoRetry() {
         kotlinx.coroutines.delay(WebRetry.delayMs(autoAttempts++))
@@ -726,6 +729,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val up = p?.let { reach[it.id]?.up }
     // A node that came back gets its page again by itself, but never while the user is typing offline.
     // Never in a tight loop (a node that is up but still answering 502): each try waits longer, and none while the tab is hidden.
+    LaunchedEffect(up) { if (up == true) holder?.nodeIsBack() }
     LaunchedEffect(up, holderState, active) {
         if (active && holderState is WebState.Failed && holderState.network && draft.isBlank()) holder?.autoRetry()
     }

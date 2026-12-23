@@ -44,8 +44,9 @@ data class EndpointConfig(
     val initialFloorDb: Float = -62f,
     /** While calibrating, the floor follows fast and nothing can start. */
     val calibrateMs: Int = 300,
-    /** Louder than the threshold for this long with no dip of [dipMs] is a noise (a fan), not a voice. */
+    /** Louder than the threshold for this long with no dip of [dipMs], and flat (within [flatDb]), is a noise (a fan), not a voice. */
     val noiseRunMs: Int = 10_000,
+    val flatDb: Float = 10f,
     val dipMs: Int = 200
 )
 
@@ -79,6 +80,8 @@ class Endpointer(private val cfg: EndpointConfig = EndpointConfig()) {
     private var aboveRun = 0
     private var silenceRun = 0
     private var loudRun = 0
+    private var runMin = 0f
+    private var runMax = Levels.FLOOR_DB
 
     fun threshold(): Float = maxOf(floorDb + cfg.marginDb, cfg.minAbsDb) + extraMarginDb
 
@@ -101,7 +104,7 @@ class Endpointer(private val cfg: EndpointConfig = EndpointConfig()) {
             aboveRun += cfg.frameMs
             if (aboveRun < cfg.startMs) return Signal.None
             speaking = true
-            voicedMs = aboveRun; lengthMs = aboveRun; peakDb = db; silenceRun = 0; loudRun = aboveRun
+            voicedMs = aboveRun; lengthMs = aboveRun; peakDb = db; silenceRun = 0; newRun(aboveRun)
             return Signal.Started
         }
         lengthMs += cfg.frameMs
@@ -110,7 +113,11 @@ class Endpointer(private val cfg: EndpointConfig = EndpointConfig()) {
             voicedMs += cfg.frameMs
             silenceRun = 0
             loudRun += cfg.frameMs
-            if (loudRun > cfg.noiseRunMs) {
+            if (db < runMin) runMin = db
+            if (db > runMax) runMax = db
+            // A voice goes up and down: only a flat run is a noise; otherwise what he says goes on.
+            if (loudRun > cfg.noiseRunMs && runMax - runMin > cfg.flatDb) newRun(0)
+            else if (loudRun > cfg.noiseRunMs) {
                 // Flat and loud for too long: a noise. The floor takes it in.
                 floorDb = (db - cfg.marginDb / 2).coerceIn(Levels.FLOOR_DB, -20f)
                 finish()
@@ -118,7 +125,7 @@ class Endpointer(private val cfg: EndpointConfig = EndpointConfig()) {
             }
         } else {
             silenceRun += cfg.frameMs
-            if (silenceRun >= cfg.dipMs) loudRun = 0
+            if (silenceRun >= cfg.dipMs) newRun(0)
         }
         if (lengthMs >= cfg.maxUtteranceMs) { tailMs = silenceRun; finish(); return Signal.Cut }
         if (silenceRun >= cfg.silenceMs) {
@@ -129,6 +136,8 @@ class Endpointer(private val cfg: EndpointConfig = EndpointConfig()) {
         }
         return Signal.None
     }
+
+    private fun newRun(ms: Int) { loudRun = ms; runMin = 0f; runMax = Levels.FLOOR_DB }
 
     private fun finish() { speaking = false; aboveRun = 0; silenceRun = 0; loudRun = 0 }
 }
