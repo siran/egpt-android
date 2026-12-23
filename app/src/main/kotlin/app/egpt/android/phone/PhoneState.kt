@@ -18,6 +18,12 @@ object PhonePrefs {
     fun mirror(c: Context) = p(c).getBoolean("mirror", false)
     fun battery(c: Context) = p(c).getBoolean("battery", false)
     fun location(c: Context) = p(c).getBoolean("location", false)
+    fun camera(c: Context) = p(c).getBoolean("camera", false)
+
+    fun setCamera(c: Context, on: Boolean) {
+        p(c).edit().putBoolean("camera", on).apply()
+        PhoneLog.add(c, "switch", true, "camera check ${if (on) "on" else "off"}", "")
+    }
 
     fun setMirror(c: Context, on: Boolean) {
         p(c).edit().putBoolean("mirror", on).apply()
@@ -45,13 +51,13 @@ object PhonePrefs {
 
     /** Every switch off, and whatever was waiting to be uploaded is discarded. */
     fun stopAll(c: Context) {
-        p(c).edit().putBoolean("mirror", false).putBoolean("battery", false).putBoolean("location", false).apply()
+        p(c).edit().putBoolean("mirror", false).putBoolean("battery", false).putBoolean("location", false).putBoolean("camera", false).apply()
         PhoneQueue.clear(c)
         PhoneLog.add(c, "stop all", true, "every capability switched off, upload queue cleared", "")
     }
 
     fun enabledCaps(c: Context): List<String> =
-        listOfNotNull(if (mirror(c)) "notifications" else null, if (battery(c)) "battery" else null, if (location(c)) "location" else null)
+        listOfNotNull(if (mirror(c)) "notifications" else null, if (battery(c)) "battery" else null, if (location(c)) "location" else null, if (camera(c)) "camera" else null)
 }
 
 /** The node the phone talks to: the home node, or the first operator node if home is a guest node. Never a guest. */

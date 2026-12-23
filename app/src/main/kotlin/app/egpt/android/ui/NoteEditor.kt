@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.data.NotesSync
+import app.egpt.android.media.PhotoOriginal
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notes.Ed
 import app.egpt.android.notes.EditHistory
@@ -172,9 +173,24 @@ private suspend fun uploadNoteImage(ctx: Context, noteId: String, uri: Uri) {
             if (!c.isNull(1)) size = c.getLong(1)
         }
     }
+    val column = size
     if (name.isBlank()) name = "image-${System.currentTimeMillis()}.${mime.substringAfter('/', "jpg")}"
+    // The original (with its location) may differ in length from the redacted copy: its size is counted from that very stream.
+    var src = PhotoOriginal.resolve(ctx, uri)
+    if (src != uri) {
+        size = try {
+            ctx.contentResolver.openInputStream(src)?.use { s ->
+                var n = 0L
+                val b = ByteArray(65536)
+                while (true) { val r = s.read(b); if (r < 0) break; n += r }
+                n
+            } ?: -1L
+        } catch (e: Exception) { -1L }
+        if (size < 0) { src = uri; size = column }
+    }
+    val sent = src
     NodeApi(node.url, node.token).noteFile(noteId, name, mime, size) {
-        ctx.contentResolver.openInputStream(uri) ?: throw IOException("cannot read the picture")
+        ctx.contentResolver.openInputStream(sent) ?: throw IOException("cannot read the picture")
     }
     NotesSync.syncAll(ctx)
 }

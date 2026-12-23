@@ -16,6 +16,11 @@ object UiPrefs {
 
     fun setWebReady(c: Context, nodeId: String) = p(c).edit().putBoolean("webReady:$nodeId", true).apply()
 
+    /** Keep the GPS in photos that are sent (needs ACCESS_MEDIA_LOCATION); off until the user turns it on. */
+    fun keepPhotoLocation(c: Context): Boolean = p(c).getBoolean("keepPhotoLocation", false)
+
+    fun setKeepPhotoLocation(c: Context, on: Boolean) = p(c).edit().putBoolean("keepPhotoLocation", on).apply()
+
     /** The app's language: "" while Automatic (the phone's), else "es" or "en". */
     fun language(c: Context): String = p(c).getString("language", "")?.takeIf { it == "es" || it == "en" } ?: ""
 

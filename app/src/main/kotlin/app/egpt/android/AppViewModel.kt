@@ -17,6 +17,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.egpt.android.data.ApkVerify
+import app.egpt.android.media.PhotoOriginal
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -536,22 +537,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (si >= 0 && !c.isNull(si)) size = c.getLong(si)
             }
         }
-        if (size < 0) size = withContext(Dispatchers.IO) {
-            cr.openInputStream(uri)?.use { s ->
+        // The original (with its location) may differ in length from the redacted copy: its size is counted from that very stream.
+        var src = withContext(Dispatchers.IO) { PhotoOriginal.resolve(ctx, uri) }
+        suspend fun count(u: Uri): Long = withContext(Dispatchers.IO) {
+            cr.openInputStream(u)?.use { s ->
                 var n = 0L
                 val b = ByteArray(65536)
                 while (true) { val r = s.read(b); if (r < 0) break; n += r }
                 n
             } ?: -1L
         }
+        val column = size
+        if (src != uri) {
+            size = try { count(src) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { -1L }
+            if (size < 0) { src = uri; size = column }
+        }
+        if (size < 0) size = count(src)
         if (size > MAX_UPLOAD) throw IOException(str(R.string.file_too_big, name, size / 1048576))
         val mime = cr.getType(uri) ?: "application/octet-stream"
+        val sent = src
         val report = progress(str(R.string.uploading, name))
         transfer.value = Transfer(str(R.string.uploading, name), 0f)
         try {
             api.upload(
                 chatId, name, mime, size, caption, UUID.randomUUID().toString(),
-                { cr.openInputStream(uri) ?: throw IOException(str(R.string.cannot_read, name)) }
+                { cr.openInputStream(sent) ?: throw IOException(str(R.string.cannot_read, name)) }
             ) { report(it, size) }
         } finally {
             transfer.value = null
