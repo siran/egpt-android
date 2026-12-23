@@ -10,10 +10,7 @@ import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
-import android.os.Build
 import android.speech.tts.TextToSpeech
-import android.view.textclassifier.TextClassificationManager
-import android.view.textclassifier.TextLanguage
 import java.util.Locale
 import android.speech.tts.UtteranceProgressListener
 import android.Manifest
@@ -250,36 +247,14 @@ open class NativeBridge(
         }
     }
 
-    /** The voice chosen in Settings for the language now set, when the engine still has it. */
-    private fun pickedVoice(t: TextToSpeech): android.speech.tts.Voice? = try {
-        val name = t.voice?.locale?.language?.let { UiPrefs.voice(appContext, it) }
-        if (name == null) null else t.voices?.firstOrNull { it.name == name }
-    } catch (e: Exception) {
-        null
-    }
+    private fun pickedVoice(t: TextToSpeech) = pickedVoiceFor(appContext, t)
 
     private fun failed(token: String) {
         if (current == token) { current = null; lastId = null }
         spoken(token, false)
     }
 
-    private fun detectLocale(text: String): Locale? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return try {
-            val tc = appContext.getSystemService(TextClassificationManager::class.java)?.textClassifier ?: return null
-            val lang = tc.detectLanguage(TextLanguage.Request.Builder(text.take(1000)).build())
-            var best: Locale? = null
-            var score = 0f
-            for (i in 0 until lang.localeHypothesisCount) {
-                val l = lang.getLocale(i)
-                val c = lang.getConfidenceScore(l)
-                if (c > score) { score = c; best = l.toLocale() }
-            }
-            if (score >= 0.5f) best else null
-        } catch (e: Exception) {
-            null
-        }
-    }
+    private fun detectLocale(text: String): Locale? = detectTextLocale(appContext, text)
 
     private fun spoken(token: String, ok: Boolean) =
         evalJs("window.egptSpoken && window.egptSpoken(" + org.json.JSONObject.quote(token) + (if (ok) "" else ", false") + ")")
@@ -318,6 +293,12 @@ class MainBridge(
     @JavascriptInterface
     fun openWindow(url: String) {
         if (onNode()) vm.openWindow(nodeId, url)
+    }
+
+    /** A call with the chat's being: the call screen opens (the page shows its button only where this exists). */
+    @JavascriptInterface
+    fun startCall(chatId: String, label: String, being: String, emoji: String, door: Boolean) {
+        if (onNode()) vm.startCall(nodeId, chatId, label, being, emoji, door)
     }
 
     @JavascriptInterface
@@ -408,6 +389,14 @@ class WebHolder(
         if (started) return
         started = true
         if (exchangeFirst) exchange() else { webView().loadUrl(startUrl); state.value = WebState.Ready }
+    }
+
+    @Volatile private var autoAttempts = 0
+
+    /** The next automatic try after its wait (3, 6, 12, 24, 30 s...); the count starts again once a page has loaded. */
+    suspend fun autoRetry() {
+        kotlinx.coroutines.delay(WebRetry.delayMs(autoAttempts++))
+        retry()
     }
 
     fun retry() {
@@ -577,7 +566,7 @@ class WebHolder(
         return WebState.Failed(message, network)
     }
 
-    private fun isNetwork(e: Throwable) = e is java.io.IOException && e !is ApiException
+    private fun isNetwork(e: Throwable) = e is java.io.IOException && (e !is ApiException || WebRetry.retryable(e.code))
 
     fun noteSize(width: Int, height: Int) = note("view size ${width}x$height")
 
@@ -636,7 +625,7 @@ class WebHolder(
                 note("page finished $url (view ${view.width}x${view.height})")
                 bridge.pageUrl = url
                 _canBack.value = view.canGoBack()
-                if (!failed) { retried = false; pageLoaded = true }
+                if (!failed) { retried = false; pageLoaded = true; autoAttempts = 0 }
                 if (pageLoaded) pendingHash?.let { pendingHash = null; navigate(it, replace = true) }   // asked for while it loaded
             }
 
@@ -651,7 +640,7 @@ class WebHolder(
                 } else if (pageLoaded) {
                     vm.error.value = "HTTP ${resp.statusCode} from ${request.url}"
                 } else {
-                    state.value = failState("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}", false)
+                    state.value = failState("HTTP ${resp.statusCode} ${resp.reasonPhrase.orEmpty()} from ${request.url}", WebRetry.retryable(resp.statusCode))
                 }
             }
 
@@ -736,8 +725,9 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val holderState = holder?.state?.collectAsState()?.value
     val up = p?.let { reach[it.id]?.up }
     // A node that came back gets its page again by itself, but never while the user is typing offline.
-    LaunchedEffect(up, holderState) {
-        if (up == true && holderState is WebState.Failed && holderState.network && draft.isBlank()) holder?.retry()
+    // Never in a tight loop (a node that is up but still answering 502): each try waits longer, and none while the tab is hidden.
+    LaunchedEffect(up, holderState, active) {
+        if (active && holderState is WebState.Failed && holderState.network && draft.isBlank()) holder?.autoRetry()
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {

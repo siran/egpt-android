@@ -425,6 +425,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (id != null) Notifier.cancelChat(ctx, "$nodeId|$id")
     }
 
+    /** A call to [chatId] of this node (the chat's page asks): the call screen opens; it asks for the microphone itself. */
+    fun startCall(nodeId: String, chatId: String, label: String, being: String, emoji: String, door: Boolean) {
+        if (node(nodeId) == null || chatId.isBlank() || being.isBlank()) return
+        intents.tryEmit(app.egpt.android.call.CallTarget(nodeId, chatId, label, being, emoji, door).into(Intent(ctx, app.egpt.android.call.CallActivity::class.java)))
+    }
+
     fun openWindow(nodeId: String, url: String) {
         val p = node(nodeId) ?: return
         if (!isWindowUrl(url, originOf(p.url))) { error.value = "Blocked window URL"; return }

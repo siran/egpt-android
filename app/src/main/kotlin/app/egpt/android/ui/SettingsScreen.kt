@@ -146,6 +146,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
                 NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
             }
         }
+        FoldSection(stringResource(R.string.call_title), "call") { CallSettingsRows() }
         if (current?.guest == false) {
             FoldSection(stringResource(R.string.automation_for, name), "automation") {
                 NavRow(stringResource(R.string.heartbeats)) { openPage("heartbeats") }
