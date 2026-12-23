@@ -118,7 +118,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
         }
         FoldSection(stringResource(R.string.notifications), "notifications") { NotificationSettings(vm) }
-        if (nodes.any { !it.guest }) NavRow(
+        if (nodes.any { !it.guest }) SectionLink(
             stringResource(R.string.phone_title), stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES), openPhone
         )
         FoldSection(stringResource(R.string.themes), "themes") {
@@ -238,6 +238,19 @@ fun SettingsPage(vm: AppViewModel, route: String, close: () -> Unit) {
 }
 
 /** A heading that folds its [content] on a tap; the open state is saved under [id]. [sub] is the smaller, undivided form. */
+/** A section that opens its own screen: it looks like the folding ones around it. */
+@Composable
+private fun SectionLink(title: String, value: String, open: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        HorizontalDivider()
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { open() }.semantics { heading() }, verticalAlignment = Alignment.CenterVertically) {
+            Text(title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(value, style = MaterialTheme.typography.bodySmall)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = null, modifier = Modifier.rotate(-90f))
+        }
+    }
+}
+
 @Composable
 internal fun FoldSection(title: String, id: String, startOpen: Boolean = false, sub: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     var open by rememberSaveable(key = id) { mutableStateOf(startOpen) }

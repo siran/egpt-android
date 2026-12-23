@@ -444,6 +444,7 @@
     <string name="control_title">Full control from the chat</string>
     <string name="control_text">This lets the node, and the AI model that answers in the chat, see what is on this phone\'s screen whenever they are asked to look, and tap, type and swipe on it. They get the text and buttons of whatever app is in front. Password fields are not read, the lock screen is never passed, and the apps listed below are never touched. While it is in use a notification shows it, with a Stop button. It also lets the chat turn Wi-Fi, Bluetooth, location, mobile data and airplane mode on and off, if Changes from the chat is on too.</string>
     <string name="control_service">Accessibility service: %1$s</string>
+    <string name="control_not_ready">Not working yet: this switch is on, but Android\'s Accessibility service for eGPT is off. The steps are below.</string>
     <string name="control_steps">To turn the service on for an app installed from outside the Play Store: 1) open this app\'s info, tap the menu at the top right and choose \"Allow restricted settings\" (Android 13 and later; if you do not see it, try turning the service on once first). 2) open Accessibility, find eGPT among the installed or downloaded apps, and turn it on.</string>
     <string name="control_open_appinfo">App info</string>
     <string name="control_open_accessibility">Accessibility</string>

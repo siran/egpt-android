@@ -444,6 +444,7 @@
     <string name="control_title">Control total desde el chat</string>
     <string name="control_text">Esto permite que el servidor, y el modelo de IA que responde en el chat, vean lo que hay en la pantalla de este teléfono cuando se les pida mirar, y que toquen, escriban y deslicen en ella. Reciben el texto y los botones de la app que esté al frente. No se leen los campos de contraseña, nunca se pasa de la pantalla de bloqueo y nunca se tocan las apps de la lista de abajo. Mientras se usa, una notificación lo muestra, con un botón Parar. También permite que el chat active y desactive Wi-Fi, Bluetooth, ubicación, datos móviles y modo avión, si Cambios desde el chat también está activado.</string>
     <string name="control_service">Servicio de accesibilidad: %1$s</string>
+    <string name="control_not_ready">Todavía no funciona: este interruptor está activado, pero el servicio de Accesibilidad de Android para eGPT está apagado. Los pasos están abajo.</string>
     <string name="control_steps">Para activar el servicio en una app instalada fuera de Play Store: 1) abre la información de esta app, toca el menú de arriba a la derecha y elige «Permitir ajustes restringidos» (Android 13 o posterior; si no lo ves, intenta activar el servicio una vez). 2) abre Accesibilidad, busca eGPT entre las apps instaladas o descargadas y actívalo.</string>
     <string name="control_open_appinfo">Información de la app</string>
     <string name="control_open_accessibility">Accesibilidad</string>
