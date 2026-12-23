@@ -118,10 +118,9 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             if (nodes.isEmpty() || adding) PairForm(vm, busy) else OutlinedButton(onClick = { adding = true }) { Text(stringResource(R.string.add_node)) }
         }
         FoldSection(stringResource(R.string.notifications), "notifications") { NotificationSettings(vm) }
-        if (nodes.any { !it.guest }) FoldSection(stringResource(R.string.energy), "energy") {
-            val on = listOf(PhonePrefs.mirror(ctx), PhonePrefs.battery(ctx), PhonePrefs.location(ctx)).count { it }
-            NavRow(stringResource(R.string.phone_title), stringResource(R.string.phone_summary, on), openPhone)
-        }
+        if (nodes.any { !it.guest }) NavRow(
+            stringResource(R.string.phone_title), stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES), openPhone
+        )
         FoldSection(stringResource(R.string.themes), "themes") {
             ThemeRows(vm)
             NavRow(stringResource(R.string.language), stringResource(languageLabel(language))) { pickLanguage = true }

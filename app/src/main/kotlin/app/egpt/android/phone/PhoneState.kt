@@ -20,6 +20,46 @@ object PhonePrefs {
     fun location(c: Context) = p(c).getBoolean("location", false)
     fun camera(c: Context) = p(c).getBoolean("camera", false)
 
+    /** checkup, apps, settings. */
+    fun diagnostics(c: Context) = p(c).getBoolean("diagnostics", false)
+
+    /** set, ring, open, alarm. */
+    fun changes(c: Context) = p(c).getBoolean("changes", false)
+
+    /** screen, act (and the switches of `set` that are done on the phone's screen). */
+    fun control(c: Context) = p(c).getBoolean("control", false)
+
+    const val SWITCHES = 7
+
+    /** How many of the [SWITCHES] are on. */
+    fun onCount(c: Context) = listOf(mirror(c), battery(c), location(c), camera(c), diagnostics(c), changes(c), control(c)).count { it }
+
+    fun setDiagnostics(c: Context, on: Boolean) {
+        p(c).edit().putBoolean("diagnostics", on).apply()
+        PhoneLog.add(c, "switch", true, "diagnostics from the chat ${if (on) "on" else "off"}", "")
+    }
+
+    fun setChanges(c: Context, on: Boolean) {
+        p(c).edit().putBoolean("changes", on).apply()
+        if (!on) Ring.stop(c)
+        PhoneLog.add(c, "switch", true, "changes from the chat ${if (on) "on" else "off"}", "")
+    }
+
+    fun setControl(c: Context, on: Boolean) {
+        p(c).edit().putBoolean("control", on).apply()
+        if (!on) ScreenControl.ended(c)
+        PhoneLog.add(c, "switch", true, "full control from the chat ${if (on) "on" else "off"}", "")
+    }
+
+    /** Apps the screen capabilities refuse to look at or touch, besides this app itself. */
+    fun excluded(c: Context): Set<String> = p(c).getStringSet("excluded", emptySet()) ?: emptySet()
+
+    fun setExcluded(c: Context, pkg: String, on: Boolean) {
+        val s = excluded(c).toMutableSet()
+        if (on) s.add(pkg) else s.remove(pkg)
+        p(c).edit().putStringSet("excluded", s).apply()
+    }
+
     fun setCamera(c: Context, on: Boolean) {
         p(c).edit().putBoolean("camera", on).apply()
         PhoneLog.add(c, "switch", true, "camera check ${if (on) "on" else "off"}", "")
@@ -51,13 +91,19 @@ object PhonePrefs {
 
     /** Every switch off, and whatever was waiting to be uploaded is discarded. */
     fun stopAll(c: Context) {
-        p(c).edit().putBoolean("mirror", false).putBoolean("battery", false).putBoolean("location", false).putBoolean("camera", false).apply()
+        p(c).edit().putBoolean("mirror", false).putBoolean("battery", false).putBoolean("location", false).putBoolean("camera", false)
+            .putBoolean("diagnostics", false).putBoolean("changes", false).putBoolean("control", false).apply()
+        Ring.stop(c)
+        ScreenControl.ended(c)
         PhoneQueue.clear(c)
         PhoneLog.add(c, "stop all", true, "every capability switched off, upload queue cleared", "")
     }
 
     fun enabledCaps(c: Context): List<String> =
-        listOfNotNull(if (mirror(c)) "notifications" else null, if (battery(c)) "battery" else null, if (location(c)) "location" else null, if (camera(c)) "camera" else null)
+        listOfNotNull(if (mirror(c)) "notifications" else null, if (battery(c)) "battery" else null, if (location(c)) "location" else null, if (camera(c)) "camera" else null) +
+            (if (diagnostics(c)) listOf("checkup", "apps", "settings") else emptyList()) +
+            (if (changes(c)) listOf("set", "ring", "open", "alarm") else emptyList()) +
+            (if (control(c)) listOf("screen", "act") else emptyList())
 }
 
 /** The node the phone talks to: the home node, or the first operator node if home is a guest node. Never a guest. */
