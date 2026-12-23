@@ -37,6 +37,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import app.egpt.android.media.PhotoOriginal
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -77,6 +78,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URI
 
 private fun portOf(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("https", true)) 443 else 80
@@ -476,7 +478,15 @@ class WebHolder(
                 cb.onReceiveValue(null)
             } else {
                 Diag.log(appContext, "file chooser: ${files.size} files")
-                cb.onReceiveValue(files)
+                if (PhotoOriginal.active(appContext)) {
+                    // The page opens these itself, so it gets copies of the originals; any failure keeps the Uri as picked.
+                    scope.launch {
+                        val out = try {
+                            withContext(Dispatchers.IO) { files.map { PhotoOriginal.forChooser(appContext, it) }.toTypedArray() }
+                        } catch (e: Exception) { files }
+                        try { cb.onReceiveValue(out) } catch (_: Throwable) {}
+                    }
+                } else cb.onReceiveValue(files)
             }
         } catch (t: Throwable) {
             Diag.log(appContext, "file chooser: error ${t.javaClass.simpleName}: ${t.message}")

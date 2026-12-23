@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,11 +46,19 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.egpt.android.AppViewModel
+import app.egpt.android.phone.CameraCheck
+import app.egpt.android.phone.CameraDiagnosis
 import app.egpt.android.phone.MirrorFilter
 import app.egpt.android.phone.PhoneLog
 import app.egpt.android.phone.PhoneNode
 import app.egpt.android.phone.PhonePrefs
 import app.egpt.android.phone.PhoneQueue
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class AppRow(val pkg: String, val label: String)
 
@@ -64,6 +73,14 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
     var mirror by remember { mutableStateOf(PhonePrefs.mirror(ctx)) }
     var battery by remember { mutableStateOf(PhonePrefs.battery(ctx)) }
     var location by remember { mutableStateOf(PhonePrefs.location(ctx)) }
+    var camera by remember { mutableStateOf(PhonePrefs.camera(ctx)) }
+    var report by remember { mutableStateOf<CameraDiagnosis.Report?>(null) }
+    val scope = rememberCoroutineScope()
+    val cameraPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { r ->
+        camera = true
+        PhonePrefs.setCamera(ctx, true)
+        if (!r.values.all { it }) vm.info.value = ctx.getString(R.string.camera_perms_partial)
+    }
     var picker by remember { mutableStateOf(false) }
     var granted by remember { mutableStateOf(listenerGranted(ctx)) }
     var queued by remember { mutableStateOf(PhoneQueue.size(ctx)) }
@@ -96,7 +113,7 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
         Button(
             onClick = {
                 PhonePrefs.stopAll(ctx)
-                mirror = false; battery = false; location = false
+                mirror = false; battery = false; location = false; camera = false
             },
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp)
@@ -135,6 +152,20 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
             style = MaterialTheme.typography.bodySmall
         )
 
+        SwitchRow(stringResource(R.string.camera_title), camera) { on ->
+            if (!on) {
+                camera = false
+                PhonePrefs.setCamera(ctx, false)
+            } else {
+                cameraPerms.launch(CameraCheck.permissions())
+            }
+        }
+        Text(stringResource(R.string.camera_text), style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { scope.launch { report = withContext(Dispatchers.IO) { CameraCheck.run(ctx) } } }) {
+            Text(stringResource(R.string.camera_check_now))
+        }
+        report?.let { CameraReportView(it) }
+
         HorizontalDivider()
         Text(stringResource(R.string.log_last, log.size), style = MaterialTheme.typography.titleSmall)
         if (log.isEmpty()) Text(stringResource(R.string.nothing_yet), style = MaterialTheme.typography.bodySmall)
@@ -146,6 +177,44 @@ fun PhoneScreen(vm: AppViewModel, back: () -> Unit) {
         }
     }
     if (picker) AppPicker(onClose = { picker = false })
+}
+
+@Composable
+private fun CameraReportView(r: CameraDiagnosis.Report) {
+    val yes = stringResource(R.string.cc_yes)
+    val no = stringResource(R.string.cc_no)
+    val unknown = stringResource(R.string.cc_unknown)
+    fun gps(g: CameraDiagnosis.Gps) = when (g) { CameraDiagnosis.Gps.YES -> yes; CameraDiagnosis.Gps.NO -> no; CameraDiagnosis.Gps.UNKNOWN -> unknown }
+    val verdict = CameraDiagnosis.verdict(r)
+    val body = MaterialTheme.typography.bodySmall
+    Text(stringResource(verdictText(verdict)), style = MaterialTheme.typography.bodyMedium)
+    Text(stringResource(R.string.cc_location, stringResource(if (r.locationOn) R.string.cc_on else R.string.cc_off)), style = body)
+    if (r.cameras.isEmpty()) Text(stringResource(R.string.cc_camera_none), style = body)
+    else if (r.defaultKnown) r.cameras.forEach {
+        Text(stringResource(R.string.cc_camera, "${it.label} (${it.pkg})", if (it.fine || it.coarse) yes else no), style = body)
+    } else Text(stringResource(R.string.cc_camera_ask, r.cameras.joinToString { it.label }), style = body)
+    val access = stringResource(when (r.imageAccess) {
+        CameraDiagnosis.Access.FULL -> R.string.cc_access_full
+        CameraDiagnosis.Access.PARTIAL -> R.string.cc_access_partial
+        CameraDiagnosis.Access.NONE -> R.string.cc_access_none
+    })
+    Text(stringResource(R.string.cc_access, access, if (r.mediaLocation) yes else no), style = body)
+    r.photos.forEach {
+        val whenTaken = if (it.taken > 0) SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(it.taken)) else "?"
+        Text(stringResource(R.string.cc_photo, whenTaken, listOf(it.make, it.model).filter { s -> s.isNotBlank() }.joinToString(" ").ifBlank { "?" }, gps(it.gps)), style = body)
+    }
+    Text(stringResource(R.string.cc_not_readable), style = body)
+}
+
+private fun verdictText(v: CameraDiagnosis.Verdict) = when (v) {
+    CameraDiagnosis.Verdict.LOCATION_OFF -> R.string.cc_v_location_off
+    CameraDiagnosis.Verdict.NO_CAMERA_APP -> R.string.cc_v_no_camera_app
+    CameraDiagnosis.Verdict.CAMERA_NO_PERMISSION -> R.string.cc_v_camera_no_permission
+    CameraDiagnosis.Verdict.NO_PHOTO_ACCESS -> R.string.cc_v_no_photo_access
+    CameraDiagnosis.Verdict.NO_PHOTOS -> R.string.cc_v_no_photos
+    CameraDiagnosis.Verdict.ORIGINALS_UNREADABLE -> R.string.cc_v_originals_unreadable
+    CameraDiagnosis.Verdict.LAST_PHOTO_NO_GPS -> R.string.cc_v_last_photo_no_gps
+    CameraDiagnosis.Verdict.PHOTOS_HAVE_GPS -> R.string.cc_v_photos_have_gps
 }
 
 private fun listenerGranted(ctx: android.content.Context) =

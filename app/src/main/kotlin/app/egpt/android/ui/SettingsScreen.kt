@@ -2,7 +2,12 @@ package app.egpt.android.ui
 
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
+import android.Manifest
 import android.app.Activity
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import app.egpt.android.media.PhotoOriginal
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.clickable
@@ -76,6 +81,16 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
     var counter by remember { mutableStateOf(UiPrefs.chatsCount(ctx) != "off") }
     var language by remember { mutableStateOf(UiPrefs.language(ctx)) }
     var pickLanguage by remember { mutableStateOf(false) }
+    var keepLocation by remember {
+        // A permission taken away later counts as off, and the stored choice is cleared with it.
+        if (UiPrefs.keepPhotoLocation(ctx) && !PhotoOriginal.permitted(ctx)) UiPrefs.setKeepPhotoLocation(ctx, false)
+        mutableStateOf(UiPrefs.keepPhotoLocation(ctx))
+    }
+    val locationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        keepLocation = granted
+        UiPrefs.setKeepPhotoLocation(ctx, granted)
+        if (!granted) vm.info.value = ctx.getString(R.string.photo_location_denied)
+    }
     val name = current?.nodeName.orEmpty().ifBlank { stringResource(R.string.node_default) }
 
     Header(stringResource(R.string.tab_settings)) { if (nodes.size > 1) NodeSwitch(vm, name) }
@@ -115,6 +130,17 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
                 UiPrefs.setChatsCount(ctx, it)
                 vm.chatsCountChanged()
             }
+        }
+        FoldSection(stringResource(R.string.photos), "photos") {
+            LabelSwitch(stringResource(R.string.keep_photo_location), keepLocation) { on ->
+                if (!on || Build.VERSION.SDK_INT < 29 || PhotoOriginal.permitted(ctx)) {
+                    keepLocation = on
+                    UiPrefs.setKeepPhotoLocation(ctx, on)
+                } else {
+                    locationPermission.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
+                }
+            }
+            Text(stringResource(R.string.keep_photo_location_text), style = MaterialTheme.typography.bodySmall)
         }
         FoldSection(stringResource(R.string.voices_reading), "voices") {
             VoiceChoice.languages.forEach { (lang, langName) ->

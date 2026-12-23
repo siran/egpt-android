@@ -17,7 +17,9 @@ import app.egpt.android.data.Pairing
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.describeError
 import app.egpt.android.notify.NotifyState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -40,6 +42,10 @@ object PhoneRequests {
             when (cap) {
                 "battery" -> if (!PhonePrefs.battery(ctx)) error = DISABLED else { data = battery(ctx); ok = true }
                 "location" -> if (!PhonePrefs.location(ctx)) error = DISABLED else { data = location(ctx); ok = true }
+                "camera" -> if (!PhonePrefs.camera(ctx)) error = DISABLED else {
+                    data = withContext(Dispatchers.IO) { CameraCheck.json(CameraCheck.run(ctx)) }
+                    ok = true
+                }
                 "ping" -> {
                     data = JSONObject().put("app_version", versionName(ctx)).put("caps_enabled", JSONArray(PhonePrefs.enabledCaps(ctx)))
                     ok = true
