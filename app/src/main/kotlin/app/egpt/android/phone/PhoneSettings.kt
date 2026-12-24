@@ -49,7 +49,7 @@ object PhoneSettings {
             "location" -> LocationManagerCompat.isLocationEnabled(app.getSystemService(LocationManager::class.java))
             "mobile_data" -> globalInt(app, "mobile_data")?.let { it == 1 }
             "airplane" -> globalInt(app, Settings.Global.AIRPLANE_MODE_ON)?.let { it == 1 }
-            else -> null
+            else -> AppSettings.read(app, id)
         }
     } catch (_: Exception) {
         null
@@ -76,7 +76,7 @@ object PhoneSettings {
         val rows = PhoneControls.ALL.map { s ->
             val miss = missing(ctx, s)
             PhoneControls.describe(s) + buildMap<String, Any?> {
-                put("value", read(ctx, s.id))
+                put("value", if (s.id == "call_models") AppSettings.models(ctx.applicationContext) else read(ctx, s.id))
                 put("access", if (miss == null) "ok" else "missing: $miss")
                 fixPage(miss)?.let { put("fix_page", it) }
             }
@@ -114,6 +114,7 @@ object PhoneSettings {
                 }
             )
         }
+        if (spec.id == "call_models") return AppSettings.download(app)
         if (spec in PhoneControls.SCREEN_SPECS) return ScreenControl.setSwitch(app, node, spec, (p.target as PhoneControls.Target.Flag).v, p.forSeconds)
 
         val before = read(app, spec.id)
@@ -157,6 +158,8 @@ object PhoneSettings {
         is PhoneControls.Target.Flag -> t.v
     }
 
+    private val APP_IDS = PhoneControls.APP_SPECS.map { it.id }.toSet()
+
     private suspend fun apply(ctx: Context, spec: PhoneControls.Spec, t: PhoneControls.Target) {
         val cr = ctx.contentResolver
         when (spec.id) {
@@ -171,6 +174,7 @@ object PhoneSettings {
                 if ((t as PhoneControls.Target.Flag).v) Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC else Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)) { "the system did not store the value" }
             "screen_timeout" -> check(Settings.System.putInt(cr, Settings.System.SCREEN_OFF_TIMEOUT, (t as PhoneControls.Target.Secs).v * 1000)) { "the system did not store the value" }
             "auto_rotate" -> check(Settings.System.putInt(cr, Settings.System.ACCELEROMETER_ROTATION, if ((t as PhoneControls.Target.Flag).v) 1 else 0)) { "the system did not store the value" }
+            in APP_IDS -> AppSettings.apply(ctx, spec.id, t)
             "torch" -> { val (_, err) = Torch.set(ctx, (t as PhoneControls.Target.Flag).v); if (err != null) throw IllegalStateException(err) }
         }
     }

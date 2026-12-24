@@ -41,7 +41,15 @@ object PhoneControls {
     val SCREEN_SPECS: List<Spec> = listOf("wifi", "bluetooth", "location", "mobile_data", "airplane", "camera_location_tags")
         .map { Spec(it, Kind.SWITCH, need = Need.FULL_CONTROL, note = "done on the phone's screen by the accessibility service") }
 
-    val ALL: List<Spec> = SPECS + SCREEN_SPECS
+    /** This app's own settings (AppSettings). What a chat may do on the phone is never here: only the user changes that, on the phone. */
+    val APP_SPECS: List<Spec> = listOf(
+        Spec("call_speech", Kind.CHOICE, choices = listOf("node", "phone"), note = "who writes down what is said in a call; from the next call on"),
+        Spec("call_language", Kind.CHOICE, choices = listOf("auto", "es", "en"), note = "for call_speech phone"),
+        Spec("call_interrupt_by_speaking", Kind.SWITCH, note = "works only with a headset"),
+        Spec("call_models", Kind.CHOICE, choices = listOf("download"), note = "the phone's speech models for call_speech phone")
+    )
+
+    val ALL: List<Spec> = SPECS + SCREEN_SPECS + APP_SPECS
 
     /** Switches whose turning off may cut the link to the node; they take `for_seconds`. */
     val LINK_CUTTERS = setOf("wifi", "mobile_data", "airplane")
