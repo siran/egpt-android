@@ -115,7 +115,7 @@ class PhoneSttTest {
     @Test fun segmentsJoinAndTheSmallestKnownConfidenceCounts() {
         assertEquals("hola qué tal", SttJudge.join(listOf("hola", " qué ", "tal")))
         assertEquals(0.4f, SttJudge.confidence(listOf(0.9f, -1f, 0.4f, null))!!, 0.0001f)
-        assertNull(SttJudge.confidence(listOf(-1f, null)))
+        assertNull(SttJudge.confidence(listOf(-1f, 0f, null)))
     }
 
     @Test fun theStateShownFollowsWhatThePhoneHas() {

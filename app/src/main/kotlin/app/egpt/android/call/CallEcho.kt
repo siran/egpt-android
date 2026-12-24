@@ -5,8 +5,13 @@ import java.util.Locale
 
 /** When the microphone may be open while the app is talking. */
 object MicRule {
-    /** Never while the app talks, unless he may cut in ([bargeIn] and a headset); a muted or paused call is always closed. */
-    fun open(muted: Boolean, paused: Boolean, appBusy: Boolean, bargeIn: Boolean) = !muted && !paused && (!appBusy || bargeIn)
+    /**
+     * Never while a sound of the app goes out ([sounding]), unless he may cut in ([bargeIn] and a headset). An answer that only
+     * waits its turn ([waiting]) closes it too, but not while he is speaking ([hearing]): the answer waits for him, his words are kept.
+     * A muted or paused call is always closed.
+     */
+    fun open(muted: Boolean, paused: Boolean, sounding: Boolean, waiting: Boolean, hearing: Boolean, bargeIn: Boolean) =
+        !muted && !paused && (bargeIn || (!sounding && (!waiting || hearing)))
 
     /** Cutting in works only when the answer does not come out of a loudspeaker the microphone hears. */
     fun bargeInAllowed(setting: Boolean, headsetOut: Boolean) = setting && headsetOut

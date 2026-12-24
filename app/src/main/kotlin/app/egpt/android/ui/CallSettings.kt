@@ -153,7 +153,7 @@ private fun PhoneSttStatus(lang: SttLang) {
     val st = SttLangs.status(sdk, recognizer, support, failed, lang, downloading)
     // A download the recognizer only scheduled gives no news: look again now and then.
     LaunchedEffect(st.state, nonce) { if (st.state == SttState.Downloading) { delay(5000); nonce++ } }
-    val names = st.missing.joinToString(", ") { stringResource(if (it == "es") R.string.call_lang_es else R.string.call_lang_en) }
+    val names = st.missing.map { stringResource(if (it == "es") R.string.call_lang_es else R.string.call_lang_en) }.joinToString(", ")
     val text = when (st.state) {
         SttState.Checking -> stringResource(R.string.call_stt_checking)
         SttState.Available -> stringResource(R.string.call_stt_available)

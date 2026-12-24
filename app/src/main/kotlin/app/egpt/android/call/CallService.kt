@@ -329,7 +329,7 @@ class CallService : Service() {
         if (ended) return
         val talking = speaker?.active == true
         val bargeIn = bargeInNow()
-        val want = MicRule.open(muted, paused, talking, bargeIn)
+        val want = MicRule.open(muted, paused, sounding = speaker?.talking == true, waiting = talking, hearing = hearing, bargeIn = bargeIn)
         val open = mic?.isRunning == true
         if (!want && open) { mic?.stop(); mic = null; hearing = false; speaker?.hold(false) }
         if (want && !open && SystemClock.elapsedRealtime() >= micBlockedUntil) {

@@ -173,8 +173,8 @@ object SttJudge {
     /** The segments of a segmented session, one text. */
     fun join(segments: List<String>) = clean(segments.joinToString(" "))
 
-    /** The smallest confidence of the segments, ignoring the unknown (-1 or absent); null when none is known. */
-    fun confidence(scores: List<Float?>): Float? = scores.filterNotNull().filter { it in 0f..1f }.minOrNull()
+    /** The smallest confidence of the segments, ignoring the unknown (-1, 0 or absent: some recognizers fill in 0); null when none is known. */
+    fun confidence(scores: List<Float?>): Float? = scores.filterNotNull().filter { it > 0f && it <= 1f }.minOrNull()
 
     const val EARLY_MS = 1000L
 }

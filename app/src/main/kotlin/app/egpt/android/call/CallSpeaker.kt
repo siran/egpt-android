@@ -144,9 +144,11 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
     }
 
     private fun started(id: String?) {
-        if (id != running || burst) return
-        burst = true
+        if (id != running) return
+        // Each piece has its own start: the end of its sound is counted from it.
         startedAt = SystemClock.elapsedRealtime()
+        if (burst) return
+        burst = true
         events.spokeFirst()
     }
 

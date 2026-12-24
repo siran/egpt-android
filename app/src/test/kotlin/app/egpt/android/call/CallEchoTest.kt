@@ -7,11 +7,16 @@ import org.junit.Test
 
 class CallEchoTest {
     @Test fun theMicrophoneStaysClosedWhileTheAppTalksUnlessHeMayCutIn() {
-        assertTrue(MicRule.open(muted = false, paused = false, appBusy = false, bargeIn = false))
-        assertFalse(MicRule.open(false, false, appBusy = true, bargeIn = false))
-        assertTrue(MicRule.open(false, false, appBusy = true, bargeIn = true))
-        assertFalse(MicRule.open(muted = true, paused = false, appBusy = false, bargeIn = true))
-        assertFalse(MicRule.open(false, paused = true, appBusy = false, bargeIn = false))
+        fun open(muted: Boolean = false, paused: Boolean = false, sounding: Boolean = false, waiting: Boolean = false, hearing: Boolean = false, bargeIn: Boolean = false) =
+            MicRule.open(muted, paused, sounding, waiting, hearing, bargeIn)
+        assertTrue(open())
+        assertFalse(open(sounding = true, waiting = true))
+        assertFalse(open(sounding = true, waiting = true, hearing = true))   // what it hears is itself
+        assertFalse(open(waiting = true))
+        assertTrue(open(waiting = true, hearing = true))   // the answer came while he speaks: his words are not cut
+        assertTrue(open(sounding = true, waiting = true, bargeIn = true))
+        assertFalse(open(muted = true, bargeIn = true))
+        assertFalse(open(paused = true))
     }
 
     @Test fun cuttingInNeedsAHeadset() {
