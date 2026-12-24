@@ -32,11 +32,16 @@ class PcmBuffer {
  * started, up to a little after it ended) comes out as one [Events.utterance]. Nothing is kept while nobody speaks.
  * The events arrive on the main thread.
  */
-class MicCapture(private val ctx: Context, private val cfg: EndpointConfig, private val communication: Boolean, private val events: Events) {
+class MicCapture(
+    private val ctx: Context, private val cfg: EndpointConfig, private val communication: Boolean, private val events: Events,
+    /** Gets the samples of each utterance as they come, on the capture thread (the phone's recognizer); null for none. */
+    private val tap: SpeechTap? = null
+) {
     interface Events {
         fun level(db: Float, floorDb: Float, speaking: Boolean)
         fun started()
-        fun utterance(pcm: ShortArray, speechMs: Int, peakDb: Float, floorDb: Float, endedAtMs: Long, cut: Boolean)
+        /** [token] is what the tap's end returned, null without a tap. */
+        fun utterance(pcm: ShortArray, speechMs: Int, peakDb: Float, floorDb: Float, endedAtMs: Long, cut: Boolean, token: Any?)
         fun dead()
         fun failed(why: String)
     }
@@ -117,9 +122,10 @@ class MicCapture(private val ctx: Context, private val cfg: EndpointConfig, priv
                     for (f in preRoll) u.append(f, f.size)
                     u.append(copy, n)
                     utter = u
+                    tap?.begin(u.toArray())
                     main.post { events.started() }
                 }
-                else -> utter?.append(copy, n)
+                else -> if (utter != null) { utter.append(copy, n); tap?.frame(copy, n) }
             }
             if (utter == null) {
                 preRoll.addLast(copy)
@@ -130,6 +136,7 @@ class MicCapture(private val ctx: Context, private val cfg: EndpointConfig, priv
                     val u = utter
                     utter = null
                     if (u != null) {
+                        val token = tap?.end()
                         val tail = endpointer.tailMs
                         u.drop((tail - 400).coerceAtLeast(0) * WavFile.SAMPLE_RATE / 1000)
                         val pcm = u.toArray()
@@ -138,10 +145,10 @@ class MicCapture(private val ctx: Context, private val cfg: EndpointConfig, priv
                         val floor = endpointer.floorDb
                         val at = android.os.SystemClock.elapsedRealtime() - tail
                         val cut = sig == Signal.Cut
-                        main.post { events.utterance(pcm, speech, peak, floor, at, cut) }
+                        main.post { events.utterance(pcm, speech, peak, floor, at, cut, token) }
                     }
                 }
-                Signal.Discarded -> utter = null
+                Signal.Discarded -> { if (utter != null) tap?.drop(); utter = null }
                 else -> {}
             }
             if (++frames % 3 == 0) {
@@ -150,5 +157,6 @@ class MicCapture(private val ctx: Context, private val cfg: EndpointConfig, priv
                 main.post { events.level(db, floor, speaking) }
             }
         }
+        if (utter != null) tap?.drop()
     }
 }

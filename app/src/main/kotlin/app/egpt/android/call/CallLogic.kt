@@ -49,13 +49,15 @@ class CallTimings {
     var speechStart = 0L
     var audioMs = 0
     var bytes = 0L
+    /** The way: "voice note" (the node transcribes), "on the phone, es", or "voice note, phone fell back". */
     var how = "voice note"
 
     /** Each stage in seconds after the end of speech. */
     fun line(): String {
         fun at(t: Long) = if (t <= 0L || endOfSpeech <= 0L) "-" else String.format(Locale.ROOT, "%.1f", (t - endOfSpeech) / 1000.0)
         val spoken = String.format(Locale.ROOT, "%.1f", audioMs / 1000.0)
-        return "call turn ($how, ${spoken}s of speech, ${bytes / 1024} KB): end of speech 0, noticed ${at(detected)}, sent ${at(sent)}, " +
+        val size = if (bytes > 0) ", ${bytes / 1024} KB" else ""
+        return "call turn ($how, ${spoken}s of speech$size): end of speech 0, noticed ${at(detected)}, sent ${at(sent)}, " +
             "transcribed ${at(transcribed)}, first words ${at(firstWords)}, speaking ${at(speechStart)} (s)"
     }
 }
