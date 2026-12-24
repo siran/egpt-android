@@ -46,8 +46,9 @@ internal fun PhoneControlsSection(vm: AppViewModel, tick: Int) {
     var missing by remember { mutableStateOf<Map<String, String?>>(emptyMap()) }
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(tick, refresh) {
+        val shown = PhoneControls.SPECS + PhoneControls.SCREEN_SPECS
         val (v, m) = withContext(Dispatchers.IO) {
-            PhoneControls.ALL.associate { it.id to PhoneSettings.read(ctx, it.id) } to PhoneControls.ALL.associate { it.id to PhoneSettings.missing(ctx, it) }
+            shown.associate { it.id to PhoneSettings.read(ctx, it.id) } to shown.associate { it.id to PhoneSettings.missing(ctx, it) }
         }
         values = v
         missing = m

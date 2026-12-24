@@ -63,6 +63,14 @@ class PhoneControlsTest {
         assertNull(PhoneControls.spec("media_volume")?.need)
     }
 
+    @Test fun theAppsOwnSettingsNeverIncludeWhatAChatMayDo() {
+        assertEquals(listOf("call_speech", "call_language", "call_interrupt_by_speaking", "call_models"), PhoneControls.APP_SPECS.map { it.id })
+        assertEquals(PhoneControls.ALL.size, PhoneControls.ALL.map { it.id }.toSet().size)
+        assertTrue(PhoneControls.parse(mapOf("setting" to "call_speech", "value" to "phone")) is PhoneControls.Parsed.Ok)
+        assertTrue(PhoneControls.parse(mapOf("setting" to "call_speech", "value" to "cloud")) is PhoneControls.Parsed.Err)
+        assertTrue(PhoneControls.parse(mapOf("setting" to "control", "value" to "on")) is PhoneControls.Parsed.Err)
+    }
+
     @Test fun everyScreenSettingHasARecipe() {
         PhoneControls.SCREEN_SPECS.forEach { assertTrue(it.id, ScreenLogic.recipe(it.id) != null) }
     }
