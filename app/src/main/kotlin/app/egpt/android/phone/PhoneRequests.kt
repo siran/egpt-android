@@ -52,12 +52,14 @@ object PhoneRequests {
                     ok = true
                 }
                 else -> if (cap in MANAGED) {
-                    val o = withContext(Dispatchers.IO) { managed(ctx, node, name, cap, PhoneJson.toMap(req.optJSONObject("args"))) }
+                    val o = withContext(Dispatchers.IO) { managed(ctx, node, name, cap, PhoneJson.toMap(req.optJSONObject("args")), req.optInt("max_result", 0)) }
                     outcome = o
                     ok = o.ok
                     error = o.error
                     if (o.ok && o.data != null) {
-                        if (JsonText.bytes(o.data) > RESULT_MAX) { ok = false; error = "the answer is too large for the result path (limit 64 KiB)" }
+                        // A picture may use what the node says it accepts (max_result); an older node says nothing, and keeps 64 KiB.
+                        val limit = if (o.data.containsKey("image") && req.optInt("max_result", 0) > RESULT_MAX) req.optInt("max_result") - ScreenPicture.ENVELOPE else RESULT_MAX
+                        if (JsonText.bytes(o.data) > limit) { ok = false; error = "the answer is too large for the result path (limit ${limit / 1024} KiB)" }
                         else data = PhoneJson.toJson(o.data)
                     }
                 } else error = "unknown capability: $cap"
@@ -82,7 +84,7 @@ object PhoneRequests {
     private val MANAGED = setOf("checkup", "apps", "settings", "set", "ring", "open", "alarm", "screen", "act")
 
     /** The capabilities of the phone manager. Each has its own switch; only an operator node may ask. */
-    private suspend fun managed(ctx: Context, node: Pairing, name: String, cap: String, args: Map<String, Any?>): Outcome {
+    private suspend fun managed(ctx: Context, node: Pairing, name: String, cap: String, args: Map<String, Any?>, maxResult: Int): Outcome {
         if (!PhoneNode.isOperator(node)) return Outcome.err("only an operator node may ask the phone")
         return when (cap) {
             "checkup", "apps", "settings" -> when {
@@ -106,7 +108,7 @@ object PhoneRequests {
             }
             else -> when {
                 !PhonePrefs.control(ctx) -> Outcome.err(DISABLED)
-                cap == "screen" -> ScreenControl.screen(ctx, name, args)
+                cap == "screen" -> ScreenControl.screen(ctx, name, args, maxResult)
                 else -> ScreenControl.act(ctx, name, args)
             }
         }
