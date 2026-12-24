@@ -107,6 +107,15 @@ fun insideNode(url: String, origin: String): Boolean = try {
     false
 }
 
+/** The pages' own reading aloud and audio: a call stops them and none starts while it lasts (the app's voice is the call's). */
+object PageSpeech {
+    private val bridges: MutableSet<NativeBridge> = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<NativeBridge, Boolean>()))
+
+    fun add(b: NativeBridge) { bridges.add(b) }
+
+    fun haltAll() { synchronized(bridges) { bridges.toList() }.forEach { it.haltForCall() } }
+}
+
 /** The only object exposed to page JS; every call re-checks the page's origin. */
 open class NativeBridge(
     protected val vm: AppViewModel,
@@ -123,7 +132,18 @@ open class NativeBridge(
     private var current: String? = null   // token of the speech now going
     private var lastId: String? = null    // utterance id of its last chunk
 
+    init { PageSpeech.add(this) }
+
     protected fun onNode() = insideNode(pageUrl, origin)
+
+    /** A call starts: what the page reads or plays stops. */
+    @Synchronized
+    fun haltForCall() {
+        pending = null
+        current = null
+        try { tts?.stop() } catch (_: Exception) {}
+        evalJs("try{window.speechSynthesis&&window.speechSynthesis.cancel();document.querySelectorAll('audio,video').forEach(function(e){e.pause()})}catch(e){}")
+    }
 
     @JavascriptInterface
     fun download(fileId: String, name: String, mime: String) {
@@ -179,6 +199,7 @@ open class NativeBridge(
     @JavascriptInterface
     fun speak(text: String, token: String) {
         if (!onNode()) return
+        if (app.egpt.android.call.CallHub.active) return spoken(token, false)
         val locale = detectLocale(text)   // off the main thread (a binder thread), before the lock
         synchronized(this) {
             current = token

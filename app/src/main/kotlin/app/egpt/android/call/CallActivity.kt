@@ -116,7 +116,12 @@ private fun CallScreen(asking: Boolean, close: () -> Unit) {
             LinearProgressIndicator(progress = { ui.level }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).height(8.dp))
             if (ui.note.isNotBlank()) Text(ui.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                if (ui.heard.isNotBlank()) {
+                if (ui.waiting.isNotEmpty()) {
+                    Text(stringResource(R.string.call_waiting), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    ui.waiting.forEach { Text("\u2022 $it", style = MaterialTheme.typography.bodyLarge) }
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (ui.heard.isNotBlank() && (ui.waiting.isEmpty() || ui.phase == Phase.Hearing)) {
                     Text(stringResource(R.string.call_you), style = MaterialTheme.typography.labelMedium)
                     Text(ui.heard, style = MaterialTheme.typography.bodyLarge)
                     Spacer(Modifier.height(12.dp))

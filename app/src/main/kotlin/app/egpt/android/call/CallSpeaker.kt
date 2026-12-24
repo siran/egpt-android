@@ -2,6 +2,8 @@ package app.egpt.android.call
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
@@ -33,12 +35,29 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
     private var counter = 0
     private var burst = false
     private var hold = false
+    // The sound outlives the engine's "done" on some engines: what it said is counted until its audio has surely ended.
+    private var startedAt = 0L
+    private var runningLen = 0
+    private var tailing = false
+    private var tailGen = 0
+    private val audioBytes = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var rate = 0
+    @Volatile private var channels = 1
+    @Volatile private var bytesPer = 2
+    @Volatile private var audioFor: String? = null
 
-    /** True while something is being said or waits to be. */
-    val active: Boolean get() = running != null || queue.isNotEmpty()
+    /** The engine package that reads (for the log), "" when unknown. */
+    val engine: String get() = try { tts?.defaultEngine.orEmpty() } catch (_: Exception) { "" }
 
-    /** True only while a sound is going out. */
-    val talking: Boolean get() = running != null
+    /** When the last sound ended (elapsed realtime), 0 before any. */
+    var lastEndAt = 0L
+        private set
+
+    /** True while something is being said, waits to be, or its sound may still be coming out. */
+    val active: Boolean get() = running != null || queue.isNotEmpty() || tailing
+
+    /** True while a sound is going out, or may still be (see [SpeechTail]). */
+    val talking: Boolean get() = running != null || tailing
 
     init {
         tts = TextToSpeech(ctx.applicationContext) { status ->
@@ -50,6 +69,14 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
                 )
                 t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) { main.post { started(utteranceId) } }
+                    override fun onBeginSynthesis(utteranceId: String?, sampleRateInHz: Int, audioFormat: Int, channelCount: Int) {
+                        audioFor = utteranceId; audioBytes.set(0)
+                        rate = sampleRateInHz; channels = channelCount
+                        bytesPer = when (audioFormat) { AudioFormat.ENCODING_PCM_8BIT -> 1; AudioFormat.ENCODING_PCM_FLOAT -> 4; else -> 2 }
+                    }
+                    override fun onAudioAvailable(utteranceId: String?, audio: ByteArray?) {
+                        if (utteranceId == audioFor && audio != null) audioBytes.addAndGet(audio.size.toLong())
+                    }
                     override fun onDone(utteranceId: String?) { main.post { ended(utteranceId) } }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) { main.post { ended(utteranceId) } }
@@ -78,6 +105,8 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
     fun stop() {
         queue.clear()
         running = null
+        tailing = false
+        tailGen++
         burst = false
         try { tts?.stop() } catch (_: Exception) {}
     }
@@ -91,7 +120,7 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
 
     private fun pump() {
         val t = tts
-        if (t == null || !ready || hold || running != null || queue.isEmpty()) return
+        if (t == null || !ready || hold || running != null || tailing || queue.isEmpty()) return
         val lang = queue.first().second
         val max = (TextToSpeech.getMaxSpeechInputLength() - 1).coerceIn(200, 1500)
         val sb = StringBuilder()
@@ -104,6 +133,8 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
             pickedVoiceFor(ctx, t)?.let { t.setVoice(it) }
             val id = "call#${++counter}"
+            runningLen = sb.length
+            audioBytes.set(0); audioFor = null
             running = id
             if (t.speak(sb.toString(), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) { running = null; ended(null, force = true) }
         } catch (e: Exception) {
@@ -115,12 +146,28 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
     private fun started(id: String?) {
         if (id != running || burst) return
         burst = true
+        startedAt = SystemClock.elapsedRealtime()
         events.spokeFirst()
     }
 
     private fun ended(id: String?, force: Boolean = false) {
         if (!force && id != running) return
+        val now = SystemClock.elapsedRealtime()
+        val gone = if (id == audioFor) SpeechTail.audioMs(audioBytes.get(), rate, channels, bytesPer) else 0L
+        val start = if (startedAt > 0) startedAt else now
+        val until = if (force) now else SpeechTail.endsAt(start, now, gone, runningLen)
         running = null
+        if (until > now + 50) {
+            tailing = true
+            val gen = ++tailGen
+            main.postDelayed({ if (tailing && gen == tailGen) { tailing = false; finish() } }, until - now)
+        } else finish()
+    }
+
+    /** Its sound is over: the next sentence, or all is said. */
+    private fun finish() {
+        lastEndAt = SystemClock.elapsedRealtime()
+        startedAt = 0
         if (queue.isNotEmpty()) { pump(); return }
         burst = false
         events.spokeAll()

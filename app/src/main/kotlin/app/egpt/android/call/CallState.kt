@@ -31,6 +31,8 @@ data class CallUi(
     val level: Float = 0f,
     val heard: String = "",
     val answer: String = "",
+    /** What he said that the being has not answered yet, oldest first ("\u2026" for a voice note not yet transcribed). */
+    val waiting: List<String> = emptyList(),
     val muted: Boolean = false,
     val speaker: Boolean = true,
     /** A short line of what is wrong or waiting (offline, nothing sent, an error); "" when nothing. */

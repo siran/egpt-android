@@ -152,8 +152,8 @@ class NotesStore private constructor(private val file: File) {
 
     /** The client id is derived from the note id, so every device that replays the note dedupes alike. */
     @Synchronized
-    fun saveOutbox(text: String, outbox: Outbox): String {
-        val nid = UUID.randomUUID().toString()
+    fun saveOutbox(text: String, outbox: Outbox, id: String = UUID.randomUUID().toString()): String {
+        val nid = id
         val now = System.currentTimeMillis()
         persist(raw + Note(nid, text, now, outbox.copy(clientId = "ob-$nid"), now, false), true)
         return nid
