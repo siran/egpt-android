@@ -385,7 +385,7 @@
     <string name="ring_text">%1$s asked it to ring, for %2$d seconds.</string>
     <string name="control_notice">%1$s is controlling the phone</string>
     <string name="screen_service_label">eGPT phone manager</string>
-    <string name="screen_service_description">Lets the eGPT app read what is on the screen and tap, type and swipe on it. It acts only when you have turned on Full control from the chat in the app, and only while a chat of your own node asks. It is not an aid for people with disabilities.</string>
+    <string name="screen_service_description">Lets the eGPT app read what is on the screen, take pictures of it, and tap, type and swipe on it. It acts only when you have turned on Full control from the chat in the app, and only while a chat of your own node asks. It is not an aid for people with disabilities.</string>
     <string name="phone_checkup">Checkup</string>
     <string name="checkup_running">Checking…</string>
     <string name="checkup_hint">Press Check now to look at storage, battery, network, security and the state of this app.</string>
@@ -442,7 +442,7 @@
     <string name="changes_title">Changes from the chat</string>
     <string name="changes_text">Lets the node change volumes, ringer, Do Not Disturb, brightness, screen timeout, rotation and the flashlight; make the phone ring; open a settings page or an app; and set an alarm. Every change is in the log and raises a notification.</string>
     <string name="control_title">Full control from the chat</string>
-    <string name="control_text">This lets the node, and the AI model that answers in the chat, see what is on this phone\'s screen whenever they are asked to look, and tap, type and swipe on it. They get the text and buttons of whatever app is in front. Password fields are not read, the lock screen is never passed, and the apps listed below are never touched. While it is in use a notification shows it, with a Stop button. It also lets the chat turn Wi-Fi, Bluetooth, location, mobile data and airplane mode on and off, if Changes from the chat is on too.</string>
+    <string name="control_text">This lets the node, and the AI model that answers in the chat, see what is on this phone\'s screen whenever they are asked to look, and tap, type and swipe on it. They get the text and buttons of whatever app is in front, and may be sent pictures of the screen too. Password fields are not read or are blacked out in a picture, the lock screen is never passed, and the apps listed below are never touched. While it is in use a notification shows it, with a Stop button. It also lets the chat turn Wi-Fi, Bluetooth, location, mobile data and airplane mode on and off, if Changes from the chat is on too.</string>
     <string name="control_service">Accessibility service: %1$s</string>
     <string name="control_not_ready">Not working yet: this switch is on, but Android\'s Accessibility service for eGPT is off. The steps are below.</string>
     <string name="control_steps">To turn the service on for an app installed from outside the Play Store: 1) open this app\'s info, tap the menu at the top right and choose \"Allow restricted settings\" (Android 13 and later; if you do not see it, try turning the service on once first). 2) open Accessibility, find eGPT among the installed or downloaded apps, and turn it on.</string>
@@ -453,7 +453,7 @@
     <string name="control_excluded">Apps it must not touch (%1$d)</string>
     <string name="control_excluded_text">In these apps, and in this app, looking at the screen and acting are refused.</string>
     <string name="control_excluded_title">Apps it must not touch</string>
-    <string name="control_confirm">Turn on full control? The node, and the AI model that answers in the chat, will get what is on the screen while they are asked to look, and may tap and type. Password fields are not read and the lock screen is never passed. You can stop it at any moment with the Stop button of its notification or Stop all.</string>
+    <string name="control_confirm">Turn on full control? The node, and the AI model that answers in the chat, will get what is on the screen, also as pictures, while they are asked to look, and may tap and type. Password fields are not read or are blacked out in a picture and the lock screen is never passed. You can stop it at any moment with the Stop button of its notification or Stop all.</string>
     <string name="control_confirm_yes">Turn on</string>
     <string name="chk_storage_critical">Storage is almost full: %1$s free of %2$s.</string>
     <string name="chk_storage_low">Storage is getting full: %1$s free of %2$s.</string>

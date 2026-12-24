@@ -1,10 +1,15 @@
 package app.egpt.android.phone
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -12,8 +17,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Base64
+import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
+import java.io.ByteArrayOutputStream
 import app.egpt.android.notify.NotifyState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -149,7 +161,8 @@ object ScreenControl {
 
     // ---- screen ----
 
-    suspend fun screen(ctx: Context, node: String, args: Map<String, Any?>): Outcome {
+    /** [maxResult]: the body the node accepts for this answer (0: an older node, no picture). */
+    suspend fun screen(ctx: Context, node: String, args: Map<String, Any?>, maxResult: Int = 0): Outcome {
         val (svc, no) = gate(ctx)
         if (svc == null) return no!!
         val s = snapshotNow(svc) ?: return Outcome.err("no screen content is available (the app in front may not share it)")
@@ -157,8 +170,99 @@ object ScreenControl {
         touch(ctx, node)
         val data = s.json().toMutableMap()
         data["locked"] = false
-        if (args["image"] == true) data["image"] = "not available yet: only the text and elements of the screen are read"
-        return Outcome.ok(data, log = "screen in ${s.pkg}: ${s.elements.size} elements")
+        var withPicture = false
+        if (args["image"] == true) {
+            val (img, why) = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null to ScreenPicture.NEEDS_ANDROID_11
+            else if (maxResult <= 0) null to ScreenPicture.OLD_NODE
+            else one.withLock { pictureNow(ctx, svc, args, JsonText.bytes(data), maxResult) }
+            if (img != null) { data["image"] = img; withPicture = true } else data["image"] = mapOf("error" to why)
+        }
+        return Outcome.ok(data, log = "screen in ${s.pkg}: ${s.elements.size} elements${if (withPicture) " with picture" else ""}")
+    }
+
+    // ---- the picture ----
+
+    private sealed class Shot {
+        class Ok(val bitmap: Bitmap) : Shot()
+        class Fail(val code: Int) : Shot()
+    }
+
+    private fun windowsNow(svc: AccessibilityService): List<ScreenPicture.Win> = try {
+        svc.windows.map { w ->
+            val root = w.root
+            try {
+                val count = IntArray(1)
+                ScreenPicture.Win(root?.packageName?.toString(), w.type == AccessibilityWindowInfo.TYPE_APPLICATION, root?.let { copy(it, 0, count) }, count[0] >= MAX_NODES)
+            } finally { @Suppress("DEPRECATION") root?.recycle() }
+        }
+    } catch (_: Exception) { emptyList() }
+
+    /** One capture of the whole display, as a software bitmap; the hardware buffer is closed on every path. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun shootOnce(svc: AccessibilityService): Shot? = withTimeoutOrNull(5000) {
+        suspendCancellableCoroutine<Shot> { c ->
+            svc.takeScreenshot(Display.DEFAULT_DISPLAY, Dispatchers.IO.asExecutor(), object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(r: AccessibilityService.ScreenshotResult) {
+                    val hb = r.hardwareBuffer
+                    val shot: Shot = try {
+                        val hw = Bitmap.wrapHardwareBuffer(hb, r.colorSpace)
+                        val soft = try { hw?.copy(Bitmap.Config.ARGB_8888, false) } finally { hw?.recycle() }
+                        if (soft != null) Shot.Ok(soft) else Shot.Fail(1)
+                    } catch (_: Exception) { Shot.Fail(1) } finally { hb.close() }
+                    if (c.isActive) c.resume(shot) else if (shot is Shot.Ok) shot.bitmap.recycle()
+                }
+                override fun onFailure(errorCode: Int) { if (c.isActive) c.resume(Shot.Fail(errorCode)) }
+            })
+        }
+    }
+
+    /** The picture and the words about it, or null and the reason. The elements of [data] were read just before. */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun pictureNow(ctx: Context, svc: AccessibilityService, args: Map<String, Any?>, otherBytes: Int, maxResult: Int): Pair<Map<String, Any?>?, String?> {
+        if (svc.serviceInfo?.let { (it.capabilities and AccessibilityServiceInfo.CAPABILITY_CAN_TAKE_SCREENSHOT) == 0 } == true) return null to ScreenPicture.MISSING_CAPABILITY
+        val before = ScreenPicture.look(windowsNow(svc)) { excluded(ctx, it) }
+        before.refusal?.let { return null to it }
+        var shot: Shot? = try { shootOnce(svc) } catch (_: SecurityException) { return null to ScreenPicture.MISSING_CAPABILITY }
+        if (shot is Shot.Fail && shot.code == 3) { delay(400); shot = shootOnce(svc) }
+        val soft = when (shot) {
+            null -> return null to "the system gave no picture within 5 seconds"
+            is Shot.Fail -> return null to ScreenPicture.errorText(shot.code)
+            is Shot.Ok -> shot.bitmap
+        }
+        try {
+            // The screen may have changed while it was captured: what either moment forbids or hides counts.
+            val after = ScreenPicture.look(windowsNow(svc)) { excluded(ctx, it) }
+            after.refusal?.let { return null to it }
+            val masks = ScreenPicture.union(before.masks, after.masks)
+            var step: ScreenPicture.Step? = ScreenPicture.Step(ScreenPicture.sideFrom(args["max"]), ScreenPicture.FIRST_QUALITY)
+            while (step != null) {
+                val (w, h) = ScreenPicture.size(soft.width, soft.height, step.side)
+                val scale = ScreenPicture.scale(w, soft.width)
+                val jpeg = encode(soft, w, h, masks.mapNotNull { ScreenPicture.maskInPicture(it, scale, w, h) }, step.quality)
+                if (ScreenPicture.fits(jpeg.size, otherBytes, maxResult)) {
+                    return mapOf(
+                        "format" to "jpeg", "width" to w, "height" to h, "scale" to scale,
+                        "screen_width" to soft.width, "screen_height" to soft.height, "quality" to step.quality, "masked" to masks.size,
+                        "note" to ScreenPicture.MAP_NOTE, "encoding" to "base64url", "data" to Base64.encodeToString(jpeg, Base64.URL_SAFE or Base64.NO_WRAP)
+                    ) to null
+                }
+                step = ScreenPicture.next(step)
+            }
+            return null to "the picture could not be made small enough for the answer path"
+        } finally { soft.recycle() }
+    }
+
+    private fun encode(src: Bitmap, w: Int, h: Int, masks: List<List<Int>>, quality: Int): ByteArray {
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(out)
+            canvas.drawBitmap(src, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            val black = Paint().apply { color = Color.BLACK; style = Paint.Style.FILL }
+            for (m in masks) canvas.drawRect(m[0].toFloat(), m[1].toFloat(), m[2].toFloat(), m[3].toFloat(), black)
+            val bytes = ByteArrayOutputStream()
+            out.compress(Bitmap.CompressFormat.JPEG, quality, bytes)
+            return bytes.toByteArray()
+        } finally { out.recycle() }
     }
 
     // ---- act ----

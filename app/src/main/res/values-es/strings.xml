@@ -385,7 +385,7 @@
     <string name="ring_text">%1$s pidió que sonara, durante %2$d segundos.</string>
     <string name="control_notice">%1$s está controlando el teléfono</string>
     <string name="screen_service_label">Administrador del teléfono eGPT</string>
-    <string name="screen_service_description">Permite que la app eGPT lea lo que hay en la pantalla y toque, escriba y deslice en ella. Actúa solo cuando activaste Control total desde el chat en la app, y solo mientras un chat de tu propio servidor se lo pide. No es una ayuda para personas con discapacidad.</string>
+    <string name="screen_service_description">Permite que la app eGPT lea lo que hay en la pantalla, tome imágenes de ella, y toque, escriba y deslice en ella. Actúa solo cuando activaste Control total desde el chat en la app, y solo mientras un chat de tu propio servidor se lo pide. No es una ayuda para personas con discapacidad.</string>
     <string name="phone_checkup">Revisión</string>
     <string name="checkup_running">Revisando…</string>
     <string name="checkup_hint">Pulsa «Revisar ahora» para revisar el almacenamiento, la batería, la red, la seguridad y el estado de esta app.</string>
@@ -442,7 +442,7 @@
     <string name="changes_title">Cambios desde el chat</string>
     <string name="changes_text">Permite que el servidor cambie los volúmenes, el timbre, No molestar, el brillo, el tiempo de pantalla, la rotación y la linterna; haga sonar el teléfono; abra una página de ajustes o una app; y ponga una alarma. Cada cambio queda en el registro y muestra una notificación.</string>
     <string name="control_title">Control total desde el chat</string>
-    <string name="control_text">Esto permite que el servidor, y el modelo de IA que responde en el chat, vean lo que hay en la pantalla de este teléfono cuando se les pida mirar, y que toquen, escriban y deslicen en ella. Reciben el texto y los botones de la app que esté al frente. No se leen los campos de contraseña, nunca se pasa de la pantalla de bloqueo y nunca se tocan las apps de la lista de abajo. Mientras se usa, una notificación lo muestra, con un botón Parar. También permite que el chat active y desactive Wi-Fi, Bluetooth, ubicación, datos móviles y modo avión, si Cambios desde el chat también está activado.</string>
+    <string name="control_text">Esto permite que el servidor, y el modelo de IA que responde en el chat, vean lo que hay en la pantalla de este teléfono cuando se les pida mirar, y que toquen, escriban y deslicen en ella. Reciben el texto y los botones de la app que esté al frente, y también se les pueden enviar imágenes de la pantalla. No se leen los campos de contraseña ni se muestran en una imagen, nunca se pasa de la pantalla de bloqueo y nunca se tocan las apps de la lista de abajo. Mientras se usa, una notificación lo muestra, con un botón Parar. También permite que el chat active y desactive Wi-Fi, Bluetooth, ubicación, datos móviles y modo avión, si Cambios desde el chat también está activado.</string>
     <string name="control_service">Servicio de accesibilidad: %1$s</string>
     <string name="control_not_ready">Todavía no funciona: este interruptor está activado, pero el servicio de Accesibilidad de Android para eGPT está apagado. Los pasos están abajo.</string>
     <string name="control_steps">Para activar el servicio en una app instalada fuera de Play Store: 1) abre la información de esta app, toca el menú de arriba a la derecha y elige «Permitir ajustes restringidos» (Android 13 o posterior; si no lo ves, intenta activar el servicio una vez). 2) abre Accesibilidad, busca eGPT entre las apps instaladas o descargadas y actívalo.</string>
@@ -453,7 +453,7 @@
     <string name="control_excluded">Apps que no debe tocar (%1$d)</string>
     <string name="control_excluded_text">En estas apps, y en esta app, se rechaza mirar la pantalla y actuar.</string>
     <string name="control_excluded_title">Apps que no debe tocar</string>
-    <string name="control_confirm">¿Activar el control total? El servidor, y el modelo de IA que responde en el chat, recibirán lo que hay en la pantalla cuando se les pida mirar, y podrán tocar y escribir. No se leen los campos de contraseña ni se pasa de la pantalla de bloqueo. Puedes detenerlo en cualquier momento con el botón Parar de su notificación o con Parar todo.</string>
+    <string name="control_confirm">¿Activar el control total? El servidor, y el modelo de IA que responde en el chat, recibirán lo que hay en la pantalla, también como imágenes, cuando se les pida mirar, y podrán tocar y escribir. No se leen los campos de contraseña ni se muestran en una imagen, ni se pasa de la pantalla de bloqueo. Puedes detenerlo en cualquier momento con el botón Parar de su notificación o con Parar todo.</string>
     <string name="control_confirm_yes">Activar</string>
     <string name="chk_storage_critical">El almacenamiento está casi lleno: quedan %1$s de %2$s.</string>
     <string name="chk_storage_low">El almacenamiento se está llenando: quedan %1$s de %2$s.</string>
