@@ -125,7 +125,12 @@ class ScreenLogicTest {
             assertTrue(r.setting, r.steps.first() is ScreenLogic.Step.Open)
             assertTrue(r.setting, r.steps.last() is ScreenLogic.Step.Switch)
             r.steps.forEach { st ->
-                val labels = when (st) { is ScreenLogic.Step.Tap -> st.labels; is ScreenLogic.Step.Switch -> st.labels; else -> emptyList() }
+                val labels = when (st) {
+                    is ScreenLogic.Step.Tap -> st.labels
+                    is ScreenLogic.Step.Switch -> st.labels
+                    is ScreenLogic.Step.Reach -> st.titles + st.via.flatten()
+                    else -> emptyList()
+                }
                 labels.forEach { assertEquals(it.lowercase(), it) }
             }
         }

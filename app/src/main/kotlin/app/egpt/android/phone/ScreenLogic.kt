@@ -12,6 +12,8 @@ object ScreenLogic {
         val editable: Boolean = false, val scrollable: Boolean = false, val clickable: Boolean = false,
         val longClickable: Boolean = false, val password: Boolean = false, val visible: Boolean = true,
         val bounds: List<Int> = listOf(0, 0, 0, 0),
+        /** Scroll actions the view offers: forward, backward, up, down, left, right. */
+        val acts: Set<String> = emptySet(),
         val children: List<UiNode> = emptyList()
     )
 
@@ -222,33 +224,224 @@ object ScreenLogic {
         is Act.Key -> "key ${act.key} in $pkg"
     }
 
+    // ---- scrolling ----
+
+    data class Scroller(val path: List<Int>, val action: String, val known: Boolean, val bounds: List<Int>)
+
+    /** The action of [n] that scrolls towards [dir] (the specific one first), or null. */
+    fun scrollAction(n: UiNode, dir: String): String? {
+        val generic = if (dir == "down" || dir == "right") "forward" else "backward"
+        return listOf(dir, generic).firstOrNull { it in n.acts }
+    }
+
+    /** Visible scrollable views, those that offer the action first, then the deepest and smallest first. */
+    fun scrollers(root: UiNode, dir: String): List<Scroller> {
+        class Hit(val s: Scroller, val depth: Int)
+        val hits = ArrayList<Hit>()
+        fun walk(n: UiNode, path: List<Int>, depth: Int) {
+            if (!n.visible) return
+            val area = (n.bounds[2] - n.bounds[0]).toLong() * (n.bounds[3] - n.bounds[1])
+            if (n.scrollable && area > 0) {
+                val a = scrollAction(n, dir)
+                hits += Hit(Scroller(path, a ?: if (dir == "down" || dir == "right") "forward" else "backward", a != null, n.bounds), depth)
+            }
+            n.children.forEachIndexed { i, c -> walk(c, path + i, depth + 1) }
+        }
+        walk(root, emptyList(), 0)
+        fun area(h: Hit) = (h.s.bounds[2] - h.s.bounds[0]).toLong() * (h.s.bounds[3] - h.s.bounds[1])
+        return hits.sortedWith(compareBy<Hit>({ !it.s.known }, { -it.depth }, { area(it) })).map { it.s }
+    }
+
+    /** The finger moves against the scroll: scrolling down is a swipe up. */
+    fun swipeFor(scrollDir: String): String = when (scrollDir) { "down" -> "up"; "up" -> "down"; "left" -> "right"; else -> "left" }
+
+    /** The same screen twice: app, title, views and switch states. */
+    fun sameScreen(a: Snapshot, b: Snapshot): Boolean =
+        a.pkg == b.pkg && a.title == b.title && a.elements.map { it.fingerprint to it.checked } == b.elements.map { it.fingerprint to it.checked }
+
     // ---- recipes ----
 
     sealed class Step {
         /** A settings page of [PhonePages], or the app [pkg]. */
         data class Open(val page: String? = null, val pkg: String? = null) : Step()
-        data class Tap(val labels: List<String>) : Step()
-        data class Switch(val labels: List<String>) : Step()
+        /** Tap the one element with these words; [optional]: skip when there is none. */
+        data class Tap(val labels: List<String>, val optional: Boolean = false) : Step()
+        /**
+         * The one switch with these words. [main]: on a page whose title is one of them, the one switch with only a state word
+         * counts. [search]: swipe up (at most [MAX_SWIPES]) until it is there or the page stops changing.
+         */
+        data class Switch(val labels: List<String>, val main: Boolean = false, val search: Boolean = false) : Step()
+        /** Get to a page whose title holds one of [titles], tapping whichever of [via] is on the screen (the one nearest the page first). */
+        data class Reach(val titles: List<String>, val via: List<List<String>>) : Step()
     }
 
     data class Recipe(val setting: String, val steps: List<Step>)
 
-    /** Words are lowercase, English then Spanish. The real screens are not known: a recipe that finds no single match presses nothing. */
+    const val MAX_SWIPES = 8
+    private const val MAX_TRIES = 3
+
+    /** Words are lowercase, English then Spanish. A recipe that finds no single match presses nothing. */
     val RECIPES: List<Recipe> = listOf(
-        Recipe("wifi", listOf(Step.Open(page = "wifi"), Step.Switch(listOf("wi-fi", "wifi")))),
-        Recipe("bluetooth", listOf(Step.Open(page = "bluetooth"), Step.Switch(listOf("bluetooth")))),
-        Recipe("location", listOf(Step.Open(page = "location"), Step.Switch(listOf("location", "ubicación", "ubicacion", "localización", "localizacion")))),
+        Recipe("wifi", listOf(Step.Open(page = "wifi"), Step.Switch(listOf("wi-fi", "wifi"), main = true))),
+        Recipe("bluetooth", listOf(Step.Open(page = "bluetooth"), Step.Switch(listOf("bluetooth"), main = true))),
+        Recipe("location", listOf(Step.Open(page = "location"), Step.Switch(listOf("location", "ubicación", "ubicacion", "localización", "localizacion"), main = true))),
         Recipe("mobile_data", listOf(Step.Open(page = "mobile_data"), Step.Switch(listOf("mobile data", "datos móviles", "datos moviles", "datos de telefonía móvil")))),
         Recipe("airplane", listOf(Step.Open(page = "airplane"), Step.Switch(listOf("airplane mode", "flight mode", "modo avión", "modo avion", "modo de vuelo")))),
         Recipe(
             "camera_location_tags",
             listOf(
                 Step.Open(pkg = "com.sec.android.app.camera"),
-                Step.Tap(listOf("settings", "ajustes", "configuración", "configuracion")),
-                Step.Switch(listOf("location tags", "etiquetas de ubicación", "etiquetas de ubicacion", "etiquetas de localización"))
+                Step.Reach(
+                    titles = listOf("camera settings", "ajustes de la cámara", "ajustes de cámara", "ajustes de la camara", "configuración de la cámara", "configuración de cámara", "configuracion de la camara"),
+                    via = listOf(
+                        listOf("quick controls", "controles rápidos", "controles rapidos"),
+                        listOf("go to settings", "ir a ajustes", "ir a configuración", "ir a configuracion")
+                    )
+                ),
+                Step.Switch(listOf("location tags", "etiquetas de ubicación", "etiquetas de ubicacion", "etiquetas de localización"), search = true)
             )
         )
     )
+
+    // ---- the main switch of a page ----
+
+    private val STATE_WORDS = setOf("on", "off", "activado", "desactivado", "activada", "desactivada", "encendido", "apagado", "encendida", "apagada", "sí", "si", "no")
+
+    fun isStateWord(label: String) = norm(label) in STATE_WORDS
+
+    /** A page titled with the setting (its title or its first text) whose one switch is named only by a state word. */
+    fun pickMain(s: Snapshot, labels: List<String>): Pick {
+        val heading = s.elements.take(4).firstOrNull { it.role == "text" }?.label.orEmpty()
+        if (labels.none { labelMatches(s.title, it) || labelMatches(heading, it) }) return Pick.None
+        val hits = s.elements.filter { !it.password && it.checked != null && isStateWord(it.label) }
+        return when (hits.size) { 0 -> Pick.None; 1 -> Pick.One(hits[0]); else -> Pick.Many(hits) }
+    }
+
+    fun pickSwitch(s: Snapshot, labels: List<String>, main: Boolean): Pick {
+        val p = pick(s, labels, true)
+        return if (p is Pick.None && main) pickMain(s, labels) else p
+    }
+
+    fun titleIs(s: Snapshot, titles: List<String>): Boolean = norm(s.title).let { t -> titles.any { t.contains(it) } }
+
+    // ---- running a recipe ----
+
+    enum class Press { OK, CHANGED, FAILED }
+
+    /** What a recipe needs of the phone; the accessibility service implements it, a test fakes it. */
+    interface Driver {
+        val origin: String?
+        fun control(): Boolean
+        fun excluded(pkg: String): Boolean
+        /** Opens the page or app and waits for it. */
+        suspend fun open(step: Step.Open): Boolean
+        /** The screen once it holds still (bounded). */
+        suspend fun look(): Snapshot?
+        /** Presses the element of the last look; CHANGED when the screen no longer matches it (nothing was pressed). */
+        suspend fun press(e: Element): Press
+        suspend fun swipeUp()
+    }
+
+    const val SWITCHED = "the user switched app"
+
+    data class RunResult(val ok: Boolean, val before: Boolean?, val after: Boolean?, val pressed: Boolean, val failure: Map<String, Any?>?, val switched: Boolean = false)
+
+    private class Stop(val r: RunResult) : Exception()
+
+    suspend fun run(recipe: Recipe, target: Boolean, d: Driver): RunResult {
+        val allowed = HashSet<String>().also { a -> d.origin?.let { a += it } }
+        var snap: Snapshot? = null
+        var before: Boolean? = null
+        var after: Boolean? = null
+        var pressed = false
+        var tapped = false
+        fun fail(i: Int, why: String, found: List<Element> = emptyList(), hide: Boolean = false) =
+            Stop(RunResult(false, before, after, pressed, failure(recipe.setting, i + 1, why, if (hide) null else snap, found, pressed || tapped), why == SWITCHED))
+
+        suspend fun see(i: Int): Snapshot {
+            if (!d.control()) throw fail(i, "stopped: the switch was turned off")
+            val s = d.look() ?: throw fail(i, "no screen content")
+            if (s.pkg !in allowed) throw fail(i, SWITCHED, hide = true)
+            if (d.excluded(s.pkg)) throw fail(i, "excluded app: ${s.pkg}", hide = true)
+            snap = s
+            return s
+        }
+
+        /** Picks and presses; a screen that changed under the press is looked at again. Null: optional and none there. */
+        suspend fun press(i: Int, none: String, optional: Boolean = false, skipIf: Boolean? = null, pickIt: (Snapshot) -> Pick): Pair<Element, Boolean>? {
+            repeat(MAX_TRIES) {
+                val s = see(i)
+                val p = pickIt(s)
+                if (p !is Pick.One) {
+                    if (optional && p is Pick.None) return null
+                    throw fail(i, if (p is Pick.Many) "several elements match; pressed nothing" else none, (p as? Pick.Many)?.list.orEmpty())
+                }
+                if (skipIf != null && p.e.checked == skipIf) return p.e to false
+                when (d.press(p.e)) {
+                    Press.OK -> return p.e to true
+                    Press.CHANGED -> {}
+                    Press.FAILED -> throw fail(i, "could not press ${p.e.id}")
+                }
+            }
+            throw fail(i, "the screen kept changing; pressed nothing")
+        }
+
+        try {
+            for ((i, step) in recipe.steps.withIndex()) {
+                if (!d.control()) throw fail(i, "stopped: the switch was turned off")
+                when (step) {
+                    is Step.Open -> {
+                        if (!d.open(step)) throw fail(i, "could not open the page or app; from the background Android may refuse (a tap on a notification opens it)")
+                        val s = d.look() ?: throw fail(i, "no screen content")
+                        // From here on only the page opened: back in the starting app means the user went back.
+                        allowed.clear()
+                        allowed += step.pkg ?: s.pkg
+                    }
+                    is Step.Tap -> {
+                        if (press(i, "no single certain match for ${step.labels.first()}", step.optional) { pick(it, step.labels, false) } != null) tapped = true
+                    }
+                    is Step.Reach -> {
+                        for (n in 0..MAX_TRIES) {
+                            val s = see(i)
+                            if (titleIs(s, step.titles)) break
+                            if (n == MAX_TRIES) throw fail(i, "could not reach the page ${step.titles.first()}")
+                            press(i, "no way to the page ${step.titles.first()} on this screen") { sc ->
+                                step.via.reversed().firstNotNullOfOrNull { pick(sc, it, false) as? Pick.One } ?: Pick.None
+                            }
+                            tapped = true
+                        }
+                    }
+                    is Step.Switch -> {
+                        var swipes = 0
+                        var prev: Snapshot? = null
+                        while (true) {
+                            val s = see(i)
+                            val p = pickSwitch(s, step.labels, step.main)
+                            if (p is Pick.Many) throw fail(i, "several switches match; pressed nothing", p.list)
+                            if (p is Pick.One) break
+                            val end = !step.search || swipes >= MAX_SWIPES || (prev != null && sameScreen(prev, s))
+                            if (end) throw fail(i, if (step.search) "no switch with these words after $swipes swipes; pressed nothing" else "no switch with these words; pressed nothing")
+                            prev = s
+                            d.swipeUp()
+                            swipes++
+                        }
+                        val (e, did) = press(i, "no switch with these words; pressed nothing", skipIf = target) { pickSwitch(it, step.labels, step.main) }!!
+                        before = e.checked
+                        if (did) {
+                            pressed = true
+                            val s2 = d.look()
+                            snap = s2 ?: snap
+                            after = (s2?.let { pickSwitch(it, step.labels, step.main) } as? Pick.One)?.e?.checked
+                        } else after = before
+                        return RunResult(after == target, before, after, pressed, if (after == target) null else failure(recipe.setting, i + 1, "the switch did not read back as asked", snap, pressed = pressed))
+                    }
+                }
+            }
+        } catch (st: Stop) {
+            return st.r
+        }
+        return RunResult(false, before, after, pressed, failure(recipe.setting, recipe.steps.size, "the recipe ended without reading a switch", snap, pressed = pressed || tapped))
+    }
 
     fun recipe(setting: String): Recipe? = RECIPES.firstOrNull { it.setting == setting }
 
