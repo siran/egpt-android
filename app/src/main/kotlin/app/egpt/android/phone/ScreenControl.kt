@@ -76,6 +76,12 @@ object ScreenControl {
             try { kids += copy(c, depth + 1, count) } finally { c.recycle() }
         }
         val pw = n.isPassword
+        val ids = n.actionList.map { it.id }.toSet()
+        val acts = buildSet {
+            if (AccessibilityNodeInfo.ACTION_SCROLL_FORWARD in ids) add("forward")
+            if (AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD in ids) add("backward")
+            for ((name, a) in SCROLL_ACTIONS) if (a.id in ids) add(name)
+        }
         return ScreenLogic.UiNode(
             cls = n.className?.toString().orEmpty(),
             text = if (pw) "" else n.text?.toString().orEmpty(),
@@ -84,8 +90,21 @@ object ScreenControl {
             checkable = n.isCheckable, checked = n.isChecked, enabled = n.isEnabled, editable = n.isEditable,
             scrollable = n.isScrollable, clickable = n.isClickable, longClickable = n.isLongClickable,
             password = pw, visible = n.isVisibleToUser,
-            bounds = listOf(r.left, r.top, r.right, r.bottom), children = kids
+            bounds = listOf(r.left, r.top, r.right, r.bottom), acts = acts, children = kids
         )
+    }
+
+    private val SCROLL_ACTIONS = listOf(
+        "up" to AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP,
+        "down" to AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN,
+        "left" to AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT,
+        "right" to AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT
+    )
+
+    private fun actionId(name: String): Int = when (name) {
+        "forward" -> AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        "backward" -> AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        else -> SCROLL_ACTIONS.first { it.first == name }.second.id
     }
 
     @Suppress("DEPRECATION")
@@ -172,11 +191,28 @@ object ScreenControl {
         return null
     }
 
-    private fun scrollable(n: AccessibilityNodeInfo, depth: Int = 0): AccessibilityNodeInfo? {
-        if (n.isScrollable && n.isVisibleToUser) return n
-        if (depth > 12) return null
-        for (i in 0 until n.childCount) scrollable(n.getChild(i) ?: continue, depth + 1)?.let { return it }
-        return null
+    /** The screen once two reads in a row are equal, for at most about 3 s. */
+    private suspend fun settle(svc: AccessibilityService): ScreenLogic.Snapshot? {
+        var prev = snapshotNow(svc) ?: return null
+        val end = System.currentTimeMillis() + 3000
+        while (System.currentTimeMillis() < end) {
+            delay(250)
+            val s = snapshotNow(svc) ?: return null
+            if (ScreenLogic.sameScreen(prev, s)) return s
+            prev = s
+        }
+        return prev
+    }
+
+    private suspend fun swipe(svc: AccessibilityService, dir: String, w: Float, h: Float): Boolean {
+        val p = Path()
+        when (dir) {
+            "up" -> { p.moveTo(w / 2, h * 0.7f); p.lineTo(w / 2, h * 0.3f) }
+            "down" -> { p.moveTo(w / 2, h * 0.3f); p.lineTo(w / 2, h * 0.7f) }
+            "left" -> { p.moveTo(w * 0.8f, h / 2); p.lineTo(w * 0.2f, h / 2) }
+            else -> { p.moveTo(w * 0.2f, h / 2); p.lineTo(w * 0.8f, h / 2) }
+        }
+        return gesture(svc, p, 300)
     }
 
     /** The element [id] of the last snapshot, as the live node, only if the screen still matches it. */
@@ -205,6 +241,7 @@ object ScreenControl {
 
         var performed: Boolean? = false
         var note: String? = null
+        var changed: Boolean? = null
         when (act) {
             is ScreenLogic.Act.Key -> performed = svc.performGlobalAction(when (act.key) {
                 "back" -> AccessibilityService.GLOBAL_ACTION_BACK
@@ -214,22 +251,26 @@ object ScreenControl {
                 "quick_settings" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
                 else -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN else return Outcome.err("key lock needs Android 9 or newer")
             })
-            is ScreenLogic.Act.Swipe -> {
-                val p = Path()
-                when (act.dir) {
-                    "up" -> { p.moveTo(w / 2, h * 0.7f); p.lineTo(w / 2, h * 0.3f) }
-                    "down" -> { p.moveTo(w / 2, h * 0.3f); p.lineTo(w / 2, h * 0.7f) }
-                    "left" -> { p.moveTo(w * 0.8f, h / 2); p.lineTo(w * 0.2f, h / 2) }
-                    else -> { p.moveTo(w * 0.2f, h / 2); p.lineTo(w * 0.8f, h / 2) }
-                }
-                performed = gesture(svc, p, 300)
-            }
+            is ScreenLogic.Act.Swipe -> performed = swipe(svc, act.dir, w, h)
             is ScreenLogic.Act.Scroll -> {
-                val target = svc.rootInActiveWindow?.let { scrollable(it) }
-                if (target == null) { performed = false; note = "no scrollable view on the screen" }
-                else performed = target.performAction(
-                    if (act.dir == "down" || act.dir == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-                )
+                val before = settle(svc)
+                val root = svc.rootInActiveWindow
+                val tree = root?.let { copy(it, 0, IntArray(1)) }
+                var moved = false
+                if (tree != null) for (c in ScreenLogic.scrollers(tree, act.dir).take(4)) {
+                    val live = svc.rootInActiveWindow?.let { nodeAt(it, c.path) } ?: continue
+                    if (!live.performAction(actionId(c.action))) continue
+                    val now = settle(svc)
+                    if (before != null && now != null && !ScreenLogic.sameScreen(before, now)) { moved = true; note = "scrolled the view at ${c.bounds}"; break }
+                }
+                if (!moved) {
+                    val sent = swipe(svc, ScreenLogic.swipeFor(act.dir), w, h)
+                    val now = settle(svc)
+                    moved = before != null && now != null && !ScreenLogic.sameScreen(before, now)
+                    performed = sent
+                    note = "no scrollable view moved the screen; a swipe was sent instead"
+                } else performed = true
+                changed = moved
             }
             is ScreenLogic.Act.Tap, is ScreenLogic.Act.LongPress -> {
                 val long = act is ScreenLogic.Act.LongPress
@@ -274,6 +315,7 @@ object ScreenControl {
             "snapshot_valid" to false,
             "note" to listOfNotNull(note, "performed is what Android reports; ask screen to see the result").joinToString("; ")
         )
+        changed?.let { data["screen_changed"] = it }
         if (excluded(ctx, after)) data["warning"] = "the app now in front is excluded: screen and act will refuse there"
         last = null
         return Outcome.ok(data, log = ScreenLogic.logLine(act, pkg.orEmpty()) + if (performed == true) "" else " (not performed)", logFailed = performed != true)
@@ -296,13 +338,9 @@ object ScreenControl {
 
     // ---- switches on the phone's pages ----
 
-    private data class Ran(val ok: Boolean, val before: Boolean?, val after: Boolean?, val pressed: Boolean, val failure: Map<String, Any?>?)
-
     private fun launchIntent(ctx: Context, step: ScreenLogic.Step.Open): List<Intent> =
         if (step.page != null) PhoneOpen.intents(ctx, step.page, null)
         else listOfNotNull(step.pkg?.let { ctx.packageManager.getLaunchIntentForPackage(it)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) })
-
-    private fun press(live: AccessibilityNodeInfo): Boolean = click(live, false) == true
 
     private suspend fun back(ctx: Context, svc: AccessibilityService, origin: String?) {
         for (i in 0 until 3) {
@@ -316,74 +354,47 @@ object ScreenControl {
         else ctx.packageManager.getLaunchIntentForPackage(origin)?.let { bringToFront(ctx, listOf(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))) }
     }
 
-    /** One recipe: open, find the one switch, press only if it differs, read it back, return to where the user was. */
-    private suspend fun runRecipe(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): Ran = one.withLock {
-        recipeSteps(ctx, svc, recipe, target)
+    private fun driver(ctx: Context, svc: AccessibilityService, from: String?): ScreenLogic.Driver = object : ScreenLogic.Driver {
+        override val origin = from
+        override fun control() = PhonePrefs.control(ctx)
+        override fun excluded(pkg: String) = this@ScreenControl.excluded(ctx, pkg)
+
+        override suspend fun open(step: ScreenLogic.Step.Open): Boolean {
+            val intents = launchIntent(ctx, step)
+            val started = if (NotifyState.foreground) PhoneOpen.startNow(ctx, intents) else bringToFront(ctx, intents)
+            if (started) delay(1200)
+            return started
+        }
+
+        override suspend fun look() = settle(svc)
+
+        /** A view that is not clickable itself nor through its parents is tapped at its centre, as `act tap` does. */
+        override suspend fun press(e: ScreenLogic.Element): ScreenLogic.Press {
+            val (_, live, why) = liveElement(svc, e.id)
+            if (live == null) return if (why?.startsWith("screen changed") == true) ScreenLogic.Press.CHANGED else ScreenLogic.Press.FAILED
+            val b = e.bounds
+            val ok = click(live, false) ?: tapAt(svc, (b[0] + b[2]) / 2f, (b[1] + b[3]) / 2f, false)
+            delay(700)
+            return if (ok) ScreenLogic.Press.OK else ScreenLogic.Press.FAILED
+        }
+
+        override suspend fun swipeUp() {
+            val m = ctx.resources.displayMetrics
+            swipe(svc, "up", m.widthPixels.toFloat(), m.heightPixels.toFloat())
+        }
     }
 
-    private suspend fun recipeSteps(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): Ran {
+    /** One recipe: open, find the one switch, press only if it differs, read it back, return to where the user was (not if the user left). */
+    private suspend fun runRecipe(ctx: Context, svc: AccessibilityService, recipe: ScreenLogic.Recipe, target: Boolean): ScreenLogic.RunResult = one.withLock {
         val origin = foreground(svc)
-        var snap: ScreenLogic.Snapshot? = null
-        var before: Boolean? = null
-        var after: Boolean? = null
-        var pressed = false
-        fun fail(i: Int, why: String, found: List<ScreenLogic.Element> = emptyList()) =
-            Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, i + 1, why, snap, found, pressed))
-        var result: Ran? = null
-        try {
-            for ((i, step) in recipe.steps.withIndex()) {
-                if (!PhonePrefs.control(ctx)) { result = fail(i, "stopped: the switch was turned off"); break }
-                when (step) {
-                    is ScreenLogic.Step.Open -> {
-                        val intents = launchIntent(ctx, step)
-                        val started = if (NotifyState.foreground) PhoneOpen.startNow(ctx, intents) else bringToFront(ctx, intents)
-                        if (!started) { result = fail(i, "could not open the page or app; from the background Android may refuse (a tap on a notification opens it)"); break }
-                        delay(1200)
-                    }
-                    is ScreenLogic.Step.Tap -> {
-                        val s = snapshotNow(svc)
-                        if (s == null) { result = fail(i, "no screen content"); break }
-                        snap = s
-                        if (excluded(ctx, s.pkg)) { result = fail(i, "excluded app: ${s.pkg}"); break }
-                        val pick = ScreenLogic.pick(s, step.labels, false)
-                        if (pick !is ScreenLogic.Pick.One) { result = fail(i, "no single certain match for ${step.labels.first()}", (pick as? ScreenLogic.Pick.Many)?.list.orEmpty()); break }
-                        val live = liveElement(svc, pick.e.id).second
-                        if (live == null || !press(live)) { result = fail(i, "could not press ${pick.e.id}"); break }
-                        delay(900)
-                    }
-                    is ScreenLogic.Step.Switch -> {
-                        val s = snapshotNow(svc)
-                        if (s == null) { result = fail(i, "no screen content"); break }
-                        snap = s
-                        if (excluded(ctx, s.pkg)) { result = fail(i, "excluded app: ${s.pkg}"); break }
-                        val pick = ScreenLogic.pick(s, step.labels, true)
-                        if (pick !is ScreenLogic.Pick.One) {
-                            result = fail(i, if (pick is ScreenLogic.Pick.Many) "several switches match; pressed nothing" else "no switch with these words; pressed nothing", (pick as? ScreenLogic.Pick.Many)?.list.orEmpty())
-                            break
-                        }
-                        before = pick.e.checked
-                        if (before != target) {
-                            val live = liveElement(svc, pick.e.id).second
-                            if (live == null || !press(live)) { result = fail(i, "could not press the switch ${pick.e.id}"); break }
-                            pressed = true
-                            delay(1000)
-                            val s2 = snapshotNow(svc)
-                            snap = s2 ?: snap
-                            after = (s2?.let { ScreenLogic.pick(it, step.labels, true) } as? ScreenLogic.Pick.One)?.e?.checked
-                        } else after = before
-                        result = Ran(after == target, before, after, pressed, if (after == target) null else ScreenLogic.failure(recipe.setting, i + 1, "the switch did not read back as asked", snap, pressed = pressed))
-                    }
-                }
-            }
-        } finally {
-            back(ctx, svc, origin)
-        }
-        return result ?: Ran(false, before, after, pressed, ScreenLogic.failure(recipe.setting, recipe.steps.size, "the recipe ended without reading a switch", snap, pressed = pressed))
+        var r: ScreenLogic.RunResult? = null
+        try { r = ScreenLogic.run(recipe, target, driver(ctx, svc, origin)) } finally { if (r?.switched != true) back(ctx, svc, origin) }
+        r!!
     }
 
     private fun onOff(b: Boolean?) = when (b) { true -> "on"; false -> "off"; null -> "?" }
 
-    private fun lineOf(spec: PhoneControls.Spec, r: Ran, tag: String = "") = "${spec.id.replace('_', ' ')} ${onOff(r.before)} → ${onOff(r.after)}$tag"
+    private fun lineOf(spec: PhoneControls.Spec, r: ScreenLogic.RunResult, tag: String = "") = "${spec.id.replace('_', ' ')} ${onOff(r.before)} → ${onOff(r.after)}$tag"
 
     suspend fun setSwitch(ctx: Context, node: String, spec: PhoneControls.Spec, target: Boolean, forSeconds: Int?): Outcome {
         val (svc, no) = gate(ctx)
