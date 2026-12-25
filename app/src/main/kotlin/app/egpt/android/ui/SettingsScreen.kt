@@ -69,7 +69,6 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
     LaunchedEffect(nodes) {
         while (true) {
             vm.probeNodes()
-            vm.refreshBriefs()
             delay(30000)
         }
     }

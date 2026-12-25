@@ -36,6 +36,8 @@ import app.egpt.android.data.PairingStore
 import app.egpt.android.net.ChatInfo
 import app.egpt.android.net.Conversation
 import app.egpt.android.net.FileInfo
+import app.egpt.android.net.Being
+import app.egpt.android.net.NodeBeings
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
 import app.egpt.android.net.ReachJudge
@@ -67,6 +69,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -100,6 +105,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** up is null until the first probe; lastSeen is persisted. */
     val reach = MutableStateFlow(emptyMap<String, Reach>())
+
+    /** Each node's last known beings, persisted beside its lastSeen. */
+    private val knownBeings = MutableStateFlow(emptyMap<String, List<Being>>())
 
     init { seed() }
 
@@ -147,6 +155,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun seed() {
         reach.value = _nodes.value.associate { it.id to Reach(reach.value[it.id]?.up, reachPrefs.getLong("seen.${it.id}", 0)) }
+        knownBeings.value = _nodes.value.associate { it.id to NodeBeings.decode(reachPrefs.getString("beings.${it.id}", null)) }
     }
 
     private val probing = HashSet<String>()
@@ -160,9 +169,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Quick /app/status probe of every node in parallel; 401 counts as reachable. A failed probe is repeated
-     * after [ReachJudge.RETRY_DELAY_MS]; only two failures in a row make a node down, and until then it keeps
-     * its earlier state. A node already being probed is left to that probe. Out of sight nothing is probed.
+     * Quick /app/status probe of every node in parallel, the one check behind reach, [briefs] and the beings;
+     * 401 counts as reachable. A failed probe is repeated after [ReachJudge.RETRY_DELAY_MS]; only two failures
+     * in a row make a node down, and until then it keeps its earlier state. A node already being probed is left to that probe. Out of sight nothing is probed.
      */
     fun probeNodes() {
         if (!NotifyState.foreground) return
@@ -172,17 +181,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val began = returns
                 launch {
                     try {
-                        val api = NodeApi(n.url, null)
-                        val first = api.probe()
+                        val api = NodeApi(n.url, n.token)
+                        var answer = api.probeStatus()
+                        val first = answer.up
                         var retry: Boolean? = null
                         if (ReachJudge.retryNeeded(first)) {
                             delay(ReachJudge.RETRY_DELAY_MS)
-                            retry = api.probe()
+                            answer = api.probeStatus()
+                            retry = answer.up
                         }
+                        if (node(n.id) == null) return@launch   // unpaired while asking
                         val up = ReachJudge.verdict(reach.value[n.id]?.up, first, retry, NotifyState.foreground && began == returns)
                         val now = System.currentTimeMillis()
                         if (up == true) {
-                            if (n.role.isBlank() || (n.guest && n.you.isBlank())) refreshIdentity(n)
                             if (!n.guest && (n.home || n.role.equals("operator", true)) && System.currentTimeMillis() - NotesSync.lastOkAt > 60_000) scheduleNotesSync(300)
                             reachPrefs.edit().putLong("seen.${n.id}", now).apply()
                             launch {
@@ -192,6 +203,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             }
                         }
                         reach.value = reach.value + (n.id to Reach(up, if (up == true) now else reachPrefs.getLong("seen.${n.id}", 0)))
+                        answer.status?.let { heard(n.id, it) }
                     } finally {
                         probing.remove(n.id)
                         if (began != returns) probeNodes()
@@ -204,19 +216,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** What each reachable node last said about itself (version, health), for the Settings cards. */
     val briefs = MutableStateFlow(emptyMap<String, NodeBrief>())
 
-    /** Ask every node not known to be down for its status; a failure keeps what was known. */
-    fun refreshBriefs() {
+    /** What a probe's status answer said of node [id]. */
+    private fun heard(id: String, s: NodeStatus) {
+        briefs.value = briefs.value + (id to NodeBrief(s.version, s.health))
+        val beings = NodeBeings.afterProbe(knownBeings.value[id].orEmpty(), s)
+        reachPrefs.edit().putString("beings.$id", NodeBeings.encode(beings)).apply()
+        knownBeings.value = knownBeings.value + (id to beings)
+        saveIdentity(id, s)
+    }
+
+    /** egptNative.nodeBeings() for a page of node [pageNode]. */
+    fun nodeBeings(pageNode: String): String = NodeBeings.json(pageNode, _nodes.value, reach.value, knownBeings.value)
+
+    private var openingBeing = false
+
+    /** The own chat with [handle] on node [nodeId], asked by a page of [pageNode]; the node shown changes only once it opened. */
+    fun openBeing(pageNode: String, nodeId: String, handle: String) {
         viewModelScope.launch {
-            _nodes.value.filter { reach.value[it.id]?.up != false }.forEach { n ->
-                launch {
-                    try {
-                        val s = NodeApi(n.url, n.token).status()
-                        briefs.value = briefs.value + (n.id to NodeBrief(s.version, s.health))
-                    } catch (_: Exception) {
-                    }
+            val n = NodeBeings.target(pageNode, _nodes.value, nodeId, handle) ?: return@launch
+            if (openingBeing) return@launch
+            openingBeing = true
+            this@AppViewModel.run {
+                try {
+                    val chat = NodeApi(n.url, n.token).openChat(handle)
+                    if (node(n.id) == null) return@run
+                    selectNode(n.id)
+                    pendingChat.value = n.id to chat.id
+                } finally {
+                    openingBeing = false
                 }
             }
         }
+    }
+
+    /** The beings strip would read differently: the pages that may ask for it are told. */
+    private fun beingsChanged() {
+        val may = _nodes.value.filter { NodeBeings.allowed(it) }.map { it.id }.toSet()
+        (holders.values + listOfNotNull(settingsWeb)).filter { it.nodeId in may }.forEach { it.beingsChanged() }
     }
 
     /** The phone's counter switch changed: every node's page draws its list again. */
@@ -338,15 +374,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun refreshIdentity(n: Pairing) {
         viewModelScope.launch {
             try {
-                val s = NodeApi(n.url, n.token).status()
-                val role = s.youRole.ifBlank { n.role.ifBlank { "operator" } }
-                val you = s.youName.ifBlank { n.you }
-                if (role != n.role || you != n.you) {
-                    pairingStore.save(n.copy(role = role, you = you))
-                    reload()
-                }
+                saveIdentity(n.id, NodeApi(n.url, n.token).status())
             } catch (_: Exception) {
             }
+        }
+    }
+
+    private fun saveIdentity(id: String, s: NodeStatus) {
+        val n = node(id) ?: return
+        val role = s.youRole.ifBlank { n.role.ifBlank { "operator" } }
+        val you = s.youName.ifBlank { n.you }
+        if (role != n.role || you != n.you) {
+            pairingStore.save(n.copy(role = role, you = you))
+            reload()
         }
     }
 
@@ -458,6 +498,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             cm.flush()
         } catch (_: Exception) {
         }
+        reachPrefs.edit().remove("seen.$id").remove("beings.$id").apply()
+        briefs.value = briefs.value - id
         NotifyPrefs(ctx).clearNode(id)
         Diag.resetNode(ctx, id)
         pairingStore.remove(id)
@@ -833,6 +875,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { notes.changes.collect { scheduleNotesSync() } }
         scheduleNotesSync(0)
+    }
+
+    init {
+        viewModelScope.launch {
+            combine(_nodes, reach, knownBeings) { n, r, b -> NodeBeings.changeKey(n, r, b) }
+                .distinctUntilChanged().drop(1).collect { beingsChanged() }
+        }
     }
 
     private companion object {
