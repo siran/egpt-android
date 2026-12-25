@@ -106,7 +106,7 @@ class SpeakTextTest {
 
     @Test fun aShortWordSaidAgainLaterIsSaid() {
         val p = SpeechPlanner("wren")
-        assertEquals(listOf("Sí.", "Es el lunes."), p.update("Sí. Es el lunes. ", false))
+        assertEquals(listOf("Sí.", "Es el lunes."), p.update("Sí. Es el lunes. S", false))
         assertEquals(listOf("Sí."), p.update("Sí. Es el lunes. Sí.", true))
     }
 
