@@ -37,6 +37,8 @@ data class NodeStatus(
     val youName: String = "",
     val youRole: String = ""
 )
+/** One probe of /app/status: whether a node answered, and what it said ([status] null on a 401 or an unreadable answer). */
+data class Probe(val up: Boolean, val status: NodeStatus?)
 data class ChatInfo(val id: String, val title: String, val being: String, val lastTs: Long, val emoji: String = "",
     val conversation: String? = null, val kind: String = "", val person: String = ""
 )
@@ -144,17 +146,24 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     /** Quick reachability check: any 2xx or a 401 from /app/status means a node answered. */
-    suspend fun probe(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun probe(): Boolean = probeStatus().up
+
+    /** [probe], keeping what the node said: with the token, one request serves reach, health and beings. */
+    suspend fun probeStatus(): Probe = withContext(Dispatchers.IO) {
         val quick = http.newBuilder().connectTimeout(4, TimeUnit.SECONDS).readTimeout(4, TimeUnit.SECONDS).build()
         try {
-            quick.newCall(req("/app/status").build()).execute().use { it.code in 200..299 || it.code == 401 }
+            quick.newCall(req("/app/status").build()).execute().use { r ->
+                val said = if (!r.isSuccessful) null else try { parseStatus(JSONObject(r.body?.string().orEmpty())) } catch (e: Exception) { null }
+                Probe(r.isSuccessful || r.code == 401, said)
+            }
         } catch (e: IOException) {
-            false
+            Probe(false, null)
         }
     }
 
-    suspend fun status(): NodeStatus {
-        val o = JSONObject(call(req("/app/status")))
+    suspend fun status(): NodeStatus = parseStatus(JSONObject(call(req("/app/status"))))
+
+    private fun parseStatus(o: JSONObject): NodeStatus {
         val beings = o.optJSONArray("beings") ?: JSONArray()
         val bg = o.optJSONArray("background") ?: JSONArray()
         val health = o.optJSONObject("health")

@@ -322,6 +322,16 @@ class MainBridge(
         if (onNode()) vm.startCall(nodeId, chatId, label, being, emoji, door)
     }
 
+    /** Every linked node's beings as JSON; "" unless this device is an operator on this page's node. */
+    @JavascriptInterface
+    fun nodeBeings(): String = if (onNode()) vm.nodeBeings(nodeId) else ""
+
+    /** The own chat with a being of any linked node: switches to that node. */
+    @JavascriptInterface
+    fun openBeing(node: String, handle: String) {
+        if (onNode()) vm.openBeing(nodeId, node, handle)
+    }
+
     @JavascriptInterface
     fun nodeName(): String = if (onNode()) nameOf() else ""
 
@@ -569,6 +579,9 @@ class WebHolder(
     /** Tell the page the phone's counter switch changed. */
     fun countChanged() = evalJs("window.dispatchEvent(new Event('egpt-count'))")
 
+    /** Tell the page what egptNative.nodeBeings() answers has changed. */
+    fun beingsChanged() = evalJs("window.dispatchEvent(new Event('egpt-beings'))")
+
     /** Tell the open page the theme changed; it re-reads egptNative.theme() and applies it live. */
     fun themeChanged() = evalJs("window.egptThemeChanged && window.egptThemeChanged()")
 
@@ -737,6 +750,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
             kotlinx.coroutines.delay(20000)
         }
     }
+    LaunchedEffect(active) { if (active) vm.probeNodes() }
     val allDown = nodes.isEmpty() || nodes.all { reach[it.id]?.up == false }
     val appContext = LocalContext.current
     // A node whose page has its offline copy keeps showing it; the offline notes screen is for one it never loaded.
