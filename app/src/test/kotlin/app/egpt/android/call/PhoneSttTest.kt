@@ -165,8 +165,8 @@ class PhoneSttTest {
     @Test fun aBrokenRecognizerAsksAgainOnlyForLongSpeech() {
         fun end(speech: Long): PhoneTries.Next {
             val t = tries(SttLang.Es, speech = speech)
-            t.after(no("recognizer busy"), null, 10_100)
-            return t.after(no("recognizer busy"), null, 10_200)
+            t.after(no("server"), null, 10_100)
+            return t.after(no("server"), null, 10_200)
         }
         assertEquals(PhoneTries.Next.GiveUp(askAgain = false, cannotStart = false), end(900))
         assertEquals(PhoneTries.Next.GiveUp(askAgain = true, cannotStart = false), end(2500))
@@ -212,6 +212,19 @@ class PhoneSttTest {
         assertEquals(SttPlan("en-GB", listOf("es-US", "en-GB"), true), SttPlanner.plan(SttLang.Auto, "en", s))
         assertEquals("es-US", SttPlanner.plan(SttLang.Auto, "fr", s).primary)
         assertEquals("es", SttPlanner.plan(SttLang.Es, "es", null).primary)
+    }
+
+    @Test fun aPassTheServiceDroppedIsDoneOnceMore() {
+        val t = PhoneTries(SttLang.Auto, "en", 1100, 0)
+        val dropped = PhoneDecision.Fallback("recognizer disconnected")
+        assertEquals("es", (t.after(PhoneDecision.Fallback("language switch failed"), fin("go", lang = "es", switchFailed = true), 0) as PhoneTries.Next.Again).lang)
+        assertEquals("en", (t.after(PhoneDecision.Fallback("empty result"), fin("", lang = "es"), 300) as PhoneTries.Next.Again).lang)
+        assertEquals("en", (t.after(dropped, null, 500) as PhoneTries.Next.Again).lang)
+        assertEquals(PhoneTries.Next.Send("go ahead", "en"), t.after(PhoneDecision.Send("go ahead", "en"), fin("go ahead", lang = "en"), 900))
+        val u = PhoneTries(SttLang.En, "en", 1100, 0)
+        u.after(PhoneDecision.Fallback("no match"), null, 0)
+        u.after(dropped, null, 300)
+        assertTrue(u.after(dropped, null, 600) is PhoneTries.Next.GiveUp)
     }
 
     @Test fun theCallLogKeepsTheLastSixtyLinesEachOneLine() {

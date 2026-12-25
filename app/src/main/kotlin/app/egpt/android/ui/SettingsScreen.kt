@@ -144,6 +144,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             VoiceChoice.languages.forEach { (lang, langName) ->
                 NavRow(stringResource(R.string.voice_of, voiceLangName(lang)), voices[lang] ?: stringResource(R.string.voice_auto)) { voiceFor = lang to langName }
             }
+            VoicePitchRow()
         }
         FoldSection(stringResource(R.string.call_title), "call") { CallSettingsRows() }
         if (current?.guest == false) {

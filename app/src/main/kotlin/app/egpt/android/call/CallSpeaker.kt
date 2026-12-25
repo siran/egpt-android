@@ -8,8 +8,8 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import app.egpt.android.ui.applyVoice
 import app.egpt.android.ui.chunk
-import app.egpt.android.ui.pickedVoiceFor
 import java.util.Locale
 
 /**
@@ -146,7 +146,7 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
         try {
             val r = t.setLanguage(Locale(lang))
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
-            pickedVoiceFor(ctx, t)?.let { t.setVoice(it) }
+            applyVoice(ctx, t)
             val id = "call#${++counter}"
             runningLen = text.length
             audioBytes.set(0); audioFor = null

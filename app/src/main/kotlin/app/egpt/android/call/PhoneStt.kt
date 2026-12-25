@@ -200,6 +200,8 @@ class PhoneTries(private val pref: SttLang, private val primary: String, private
     private var words = false
     private var broke = false
     private var ran = false
+    private var current = primary
+    private var redone = false
 
     /** The outcome of a pass: its decision, and what the recognizer said when it said anything. */
     fun after(d: PhoneDecision, f: SttFinal?, now: Long): Next {
@@ -216,10 +218,13 @@ class PhoneTries(private val pref: SttLang, private val primary: String, private
             if (best == null || (score != null && old != null && score > old)) { best = d; bestScore = score }
             if (live || score == null || score >= SURE) left.clear()
         }
+        // The service dropped the pass, which says nothing about the words: the same language once more.
+        if (!live && f == null && !redone && d is PhoneDecision.Fallback && d.reason in DROPPED) { redone = true; left.add(0, current) }
         val time = startedAt + TOTAL_MS - now
         if (left.isNotEmpty() && time >= MIN_PASS_MS) {
             val wait = time / left.size
-            return Next.Again(left.removeAt(0), wait)
+            current = left.removeAt(0)
+            return Next.Again(current, wait)
         }
         best?.let { return Next.Send(it.text, it.lang) }
         return Next.GiveUp(words || (broke && speechMs >= LONG_MS), !ran)
@@ -246,6 +251,9 @@ class PhoneTries(private val pref: SttLang, private val primary: String, private
         /** Speech this long that the recognizer broke on is worth asking for again. */
         const val LONG_MS = 2000L
         private val NOTHING_HEARD = setOf("no match", "no speech heard")
+        private val DROPPED = setOf("recognizer disconnected", "recognizer busy")
+        /** Between a pass and the next: a recognizer started while the last one is closing is cut off. */
+        const val GAP_MS = 200L
 
         fun cannotStart(reason: String) = reason.startsWith("start:") || reason == "no permission" ||
             reason == "language not downloaded" || reason == "language not supported"

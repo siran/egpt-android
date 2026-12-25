@@ -151,6 +151,7 @@ object PhoneSettings {
     private fun expected(ctx: Context, spec: PhoneControls.Spec, t: PhoneControls.Target): Any? = when (t) {
         is PhoneControls.Target.Pct -> when (spec.id) {
             "brightness" -> PhoneControls.brightnessPercent(PhoneControls.brightnessValue(t.v))
+            "voice_pitch" -> t.v
             else -> { val am = audio(ctx); val (mn, mx) = range(am, stream(spec.id)); PhoneControls.percentOf(PhoneControls.stepsFor(t.v, mn, mx), mn, mx) }
         }
         is PhoneControls.Target.Secs -> t.v

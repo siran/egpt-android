@@ -258,7 +258,7 @@ open class NativeBridge(
         val wanted = locale ?: Locale.getDefault()
         val r = t.setLanguage(wanted)
         if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
-        pickedVoice(t)?.let { t.setVoice(it) }
+        applyVoice(appContext, t)
         val chunks = chunk(text, TextToSpeech.getMaxSpeechInputLength() - 1)
         if (chunks.isEmpty()) return failed(token)
         lastId = "$token#${chunks.size - 1}"
@@ -267,8 +267,6 @@ open class NativeBridge(
             if (t.speak(c, mode, null, "$token#$i") == TextToSpeech.ERROR) { t.stop(); return failed(token) }
         }
     }
-
-    private fun pickedVoice(t: TextToSpeech) = pickedVoiceFor(appContext, t)
 
     private fun failed(token: String) {
         if (current == token) { current = null; lastId = null }
