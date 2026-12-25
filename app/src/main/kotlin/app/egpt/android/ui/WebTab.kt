@@ -495,7 +495,7 @@ class WebHolder(
         chooserCb = null
         if (cb == null) { Diag.log(appContext, "file chooser: result with no pending callback"); return }
         try {
-            val files = if (resultCode == Activity.RESULT_OK) WebChromeClient.FileChooserParams.parseResult(resultCode, data) else null
+            val files = if (resultCode == Activity.RESULT_OK) pickedFiles(resultCode, data) else null
             if (files == null || files.isEmpty()) {
                 Diag.log(appContext, "file chooser: cancelled (resultCode=$resultCode)")
                 cb.onReceiveValue(null)
@@ -515,6 +515,14 @@ class WebHolder(
             Diag.log(appContext, "file chooser: error ${t.javaClass.simpleName}: ${t.message}")
             try { cb.onReceiveValue(null) } catch (_: Throwable) {}
         }
+    }
+
+    /** Every file picked: several come in the clip data, which parseResult does not read. */
+    private fun pickedFiles(resultCode: Int, data: Intent?): Array<Uri>? {
+        val clip = data?.clipData
+        val many = (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }
+        val one = WebChromeClient.FileChooserParams.parseResult(resultCode, data)?.toList().orEmpty()
+        return PickedFiles.all(many, one).toTypedArray()
     }
 
     /** Answer the pending microphone request once the Android prompt returns. */
