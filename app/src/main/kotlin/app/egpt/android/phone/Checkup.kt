@@ -17,13 +17,14 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.storage.StorageManager
 import android.provider.Settings
+import app.egpt.android.call.CallTurnLog
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.location.LocationManagerCompat
 import java.time.LocalDate
 
 /** Collects the facts of the phone for [PhoneChecks]. Blocking (storage and the camera photos may take a moment): call off the main thread. */
 object Checkup {
-    class Result(val facts: PhoneChecks.Facts, val camera: CameraDiagnosis.Report?)
+    class Result(val facts: PhoneChecks.Facts, val camera: CameraDiagnosis.Report?, val lastCall: List<String>)
 
     private inline fun <T> safe(f: () -> T): T? = try { f() } catch (_: Exception) { null }
 
@@ -118,7 +119,7 @@ object Checkup {
             own = own,
             camera = camera?.let { CameraDiagnosis.verdict(it) }
         )
-        return Result(facts, camera)
+        return Result(facts, camera, CallTurnLog.lines(ctx))
     }
 
     private fun granted(ctx: Context, p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
@@ -135,6 +136,7 @@ object Checkup {
                 "notices" to findings.count { it.level == PhoneChecks.Level.NOTICE }
             ))
             put("findings", findings.map { it.json() })
+            put("last_call", r.lastCall)
             put("storage", mapOf("free_mb" to mb(f.storageFree), "total_mb" to mb(f.storageTotal)))
             put("battery", f.battery?.let { mapOf("level" to it.level, "charging" to it.charging, "health" to it.health, "temperature_c" to it.tempC, "cycles" to it.cycles) })
             put("ram", mapOf("free_mb" to mb(f.ramAvail), "total_mb" to mb(f.ramTotal), "low" to f.lowMemory))

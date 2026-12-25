@@ -98,8 +98,11 @@ class CallService : Service() {
     private var epoch = 0
     private var micFails = 0
     private var micBlockedUntil = 0L
-    private var lostAt = 0L
-    private var shown: Pair<Phase, Boolean>? = null
+    private val focusJudge = FocusJudge()
+    private val focusTick: Runnable = Runnable { if (!ended && !paused) judgeFocus(FocusEvent.Tick) }
+    // When the recognizer last had an utterance of ours.
+    @Volatile private var recognizedAt = 0L
+    private var shown: Triple<Phase, Boolean, Int>? = null
 
     private val turns = HashMap<String, CallTimings>()
     private val planners = HashMap<String, SpeechPlanner>()
@@ -151,7 +154,8 @@ class CallService : Service() {
             // May be refused (ForegroundServiceStartNotAllowedException, SecurityException): handled here, no crash.
             enterForeground(notification(t?.let { who(it) }.orEmpty(), Phase.Listening, false, System.currentTimeMillis()))
         } catch (e: Exception) {
-            Diag.log(this, "call: could not start: ${e.javaClass.simpleName}: ${e.message}")
+            CallTurnLog.clear(this)
+            log("call: could not start: ${e.javaClass.simpleName}", ": ${e.message}")
             toast(R.string.call_start_failed)
             stopSelf()
             return
@@ -166,8 +170,9 @@ class CallService : Service() {
         speakerOn = CallPrefs.speaker(this)
         waitBase = SystemClock.elapsedRealtime()
         CallHub.ui.value = CallUi(true, Phase.Listening, t.being, t.emoji, t.label, speaker = speakerOn, startedAt = System.currentTimeMillis())
-        Diag.log(this, "call: started with ${t.being} in ${t.label} (${if (t.door) "group" else "own chat"}), speech to text: ${CallPrefs.stt(this).name.lowercase()}")
         CallTurnLog.clear(this)
+        Diag.log(this, "call: started with ${t.being} in ${t.label}")
+        log("call: started (${if (t.door) "group" else "own chat"}), speech to text: ${CallPrefs.stt(this).name.lowercase()}")
         app.egpt.android.ui.PageSpeech.haltAll()
         startPhone()
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
@@ -179,7 +184,8 @@ class CallService : Service() {
         speaker = CallSpeaker(this, object : CallSpeaker.Events {
             override fun spokeFirst() = answerStarted()
             override fun spokeAll() { micBlockedUntil = SystemClock.elapsedRealtime() + 400; main.postDelayed({ sync() }, 450); refresh() }
-            override fun engineFailed() { toast(R.string.call_no_engine); endCall() }
+            override fun engineFailed() { this@CallService.log("call: no speech engine"); toast(R.string.call_no_engine); endCall() }
+            override fun log(what: String) { this@CallService.log("call: $what") }
         })
         speakJob = scope.launch {
             for (batch in speakQueue) {
@@ -198,7 +204,7 @@ class CallService : Service() {
                 feed = f
                 f.begin()
             } catch (e: Exception) {
-                Diag.log(this@CallService, "call: chat not followed: ${e.message}")
+                log("call: chat not followed: ${e.javaClass.simpleName}", ": ${e.message}")
                 note(getString(R.string.call_offline_note))
             }
         }
@@ -241,7 +247,7 @@ class CallService : Service() {
             val app = applicationContext
             CoroutineScope(Dispatchers.IO).launch { try { OutboxSender.flush(app, pairing) } catch (_: Exception) {} }
         }
-        if (target != null) Diag.log(this, "call: ended")
+        if (target != null) log("call: ended")
         CallHub.update { it.copy(active = false, phase = Phase.Ended, level = 0f) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -257,7 +263,8 @@ class CallService : Service() {
 
     private fun micEvents() = object : MicCapture.Events {
         override fun level(db: Float, floorDb: Float, speaking: Boolean) {
-            if (ended) return
+            // An event still on its way from a microphone that was closed says nothing about now.
+            if (ended || mic == null) return
             val l = ((db + 70f) / 55f).coerceIn(0f, 1f)
             CallHub.update { it.copy(level = l) }
             if (speaking != hearing) {
@@ -270,10 +277,10 @@ class CallService : Service() {
         }
 
         override fun started() {
-            if (ended) return
+            if (ended || mic == null) return
             hearing = true
             speaker?.hold(true)
-            if (speaker?.talking == true) Diag.log(this@CallService, "call: speech heard while the app was speaking (${appSpeech()})")
+            if (speaker?.talking == true) log("call: speech heard while the app was speaking (${appSpeech()})")
             if (speaker?.talking == true && bargeInNow()) interrupt()
             refresh()
         }
@@ -283,7 +290,7 @@ class CallService : Service() {
             hearing = false
             speaker?.hold(false)
             micFails = 0
-            Diag.log(this@CallService, "call: heard ${speechMs} ms of speech, peak ${peakDb.toInt()} dB, floor ${floorDb.toInt()} dB${if (cut) ", cut at the limit" else ""}; ${appSpeech()}")
+            log("call: heard ${speechMs} ms of speech, peak ${peakDb.toInt()} dB, floor ${floorDb.toInt()} dB${if (cut) ", cut at the limit" else ""}; ${appSpeech()}")
             sync()
             val run = token as? PhoneRun
             if (run != null) phoneUtterance(run, pcm, speechMs, endedAtMs) else send(pcm, speechMs, endedAtMs)
@@ -296,7 +303,7 @@ class CallService : Service() {
 
     private fun micLost(why: String) {
         if (ended) return
-        Diag.log(this, "call: microphone lost ($why)")
+        log("call: microphone lost ($why)")
         mic?.stop(); mic = null
         hearing = false
         speaker?.hold(false)
@@ -347,7 +354,7 @@ class CallService : Service() {
         val tgt = target ?: return
         val pairing = node ?: return
         if (!counted) {
-            tone(ToneGenerator.TONE_PROP_BEEP, 80)
+            if (!paused) tone(ToneGenerator.TONE_PROP_BEEP, 80)
             inflight++
             waitBase = SystemClock.elapsedRealtime(); toned = false; says = 0; lastSay = 0; gaveUp = false
             refresh()
@@ -379,7 +386,7 @@ class CallService : Service() {
             } catch (e: ApiException) {
                 if (VoiceQueue.isPermanent(e.code)) {
                     f.delete(); turns.remove(item.fileName); inflight--
-                    Diag.log(this, "call: refused: ${VoiceQueue.reason(e)}")
+                    log("call: voice note refused (HTTP ${e.code})", ": ${VoiceQueue.reason(e)}")
                     note(getString(R.string.call_not_sent, VoiceQueue.reason(e)))
                     say(R.string.call_not_sent_say)
                     refresh()
@@ -400,7 +407,7 @@ class CallService : Service() {
     private fun goOffline() {
         if (!offline) {
             offline = true
-            Diag.log(this, "call: offline, what he says is kept in the outbox")
+            log("call: offline, what he says is kept in the outbox")
             note(getString(R.string.call_offline_note))
             say(R.string.call_offline_say)
         }
@@ -415,7 +422,7 @@ class CallService : Service() {
     private suspend fun flushQueued() {
         val pairing = node ?: return
         if (pending() == 0) return
-        try { OutboxSender.flush(applicationContext, pairing) } catch (e: Exception) { Diag.log(this, "call: outbox: ${e.message}") }
+        try { OutboxSender.flush(applicationContext, pairing) } catch (e: Exception) { log("call: outbox failed: ${e.javaClass.simpleName}", ": ${e.message}") }
         val gone = queued.filter { !VoiceStore.isPending(this, it) }
         for (id in gone) {
             queued.remove(id)
@@ -436,7 +443,7 @@ class CallService : Service() {
         if (pending() == 0 && offline) {
             offline = false
             note("")
-            Diag.log(this, "call: back online, the outbox is empty")
+            log("call: back online, the outbox is empty")
             say(R.string.call_online_say)
         }
         refresh()
@@ -479,12 +486,14 @@ class CallService : Service() {
 
         override fun end(): Any? {
             val r = openRun
+            if (r != null) recognizedAt = SystemClock.elapsedRealtime()
             openRun = null
             r?.session?.end()
             return r
         }
 
         override fun drop() {
+            if (openRun != null) recognizedAt = SystemClock.elapsedRealtime()
             openRun?.session?.abort()
             openRun = null
         }
@@ -504,13 +513,13 @@ class CallService : Service() {
             if (st.state == SttState.Available) {
                 phoneSupport = s
                 phoneOn = true
-                Diag.log(this, "call: speech to text on the phone (${phoneLang.name}), models ready")
+                log("call: speech to text on the phone (${phoneLang.name}), models ready")
             } else phoneUnavailable("${st.state} ${st.reason} ${st.missing}")
         }
     }
 
     private fun phoneUnavailable(why: String) {
-        Diag.log(this, "call: speech to text on the phone not available ($why): using the node")
+        log("call: speech to text on the phone not available ($why): using the node")
         note(Lang.str(this, R.string.call_phone_stt_unavailable))
     }
 
@@ -519,7 +528,7 @@ class CallService : Service() {
         val now = SystemClock.elapsedRealtime()
         run.pcm = pcm; run.speechMs = speechMs; run.endedAt = endedAt; run.detectedAt = now
         runs.add(run)
-        tone(ToneGenerator.TONE_PROP_BEEP, 80)
+        if (!paused) tone(ToneGenerator.TONE_PROP_BEEP, 80)
         inflight++
         waitBase = now; toned = false; says = 0; lastSay = 0; gaveUp = false
         refresh()
@@ -529,7 +538,7 @@ class CallService : Service() {
 
     private fun phoneDecide(run: PhoneRun, d: PhoneDecision?) {
         if (d == null || ended) return
-        runs.remove(run)
+        if (runs.remove(run)) recognizedAt = SystemClock.elapsedRealtime()
         val pcm = run.pcm ?: return
         run.session.abort()
         when (d) {
@@ -537,7 +546,7 @@ class CallService : Service() {
                 if (EchoGuard.isEcho(d.text, recentRead.toList())) {
                     // What the app itself read: neither a text nor a voice note of it goes out.
                     inflight--
-                    Diag.log(this, "call: dropped an utterance that is what the app read aloud (${appSpeech()})")
+                    log("call: dropped an utterance that is what the app read aloud (${appSpeech()})")
                     refresh()
                     return
                 }
@@ -551,9 +560,11 @@ class CallService : Service() {
                 scope.launch { deliverText(d.text, t) }
             }
             is PhoneDecision.Fallback -> {
-                Diag.log(this, "call: phone transcription fell back to a voice note: ${d.reason}")
+                // A "start:" reason carries the exception's message.
+                val why = if (d.reason.startsWith("start:")) "the recognizer did not start" else d.reason
+                log("call: phone transcription fell back to a voice note: $why", if (why != d.reason) " (${d.reason})" else "")
                 if (streak.record(false)) {
-                    Diag.log(this, "call: phone transcription failed ${PhoneStreak.LIMIT} times in a row: the rest of the call uses the node")
+                    log("call: phone transcription failed ${PhoneStreak.LIMIT} times in a row: the rest of the call uses the node")
                     note(Lang.str(this, R.string.call_phone_stt_off))
                 }
                 send(pcm, run.speechMs, run.endedAt, "voice note, phone fell back", run.detectedAt, counted = true)
@@ -585,7 +596,7 @@ class CallService : Service() {
             } catch (e: ApiException) {
                 if (VoiceQueue.isPermanent(e.code)) {
                     inflight--
-                    Diag.log(this, "call: text refused: ${VoiceQueue.reason(e)}")
+                    log("call: text refused (HTTP ${e.code})", ": ${VoiceQueue.reason(e)}")
                     note(getString(R.string.call_not_sent, VoiceQueue.reason(e)))
                     say(R.string.call_not_sent_say)
                     refresh()
@@ -621,9 +632,9 @@ class CallService : Service() {
                 val item = VoiceItem(pairing.id, tgt.chatId, tgt.label, UUID.randomUUID().toString(), "audio/wav", stamp, pairing.nodeName)
                 VoiceStore.enqueue(this, f, item)
                 queued.add(item.clientId)
-                Diag.log(this, "call: phone transcription cut short by the hang up: kept as a voice note")
+                log("call: phone transcription cut short by the hang up: kept as a voice note")
             } catch (e: Exception) {
-                Diag.log(this, "call: could not keep an utterance: ${e.message}")
+                log("call: could not keep an utterance: ${e.javaClass.simpleName}", ": ${e.message}")
             }
         }
         runs.clear()
@@ -632,7 +643,7 @@ class CallService : Service() {
     // ---- what the chat says ----
 
     private fun linked(up: Boolean) {
-        if (!up) Diag.log(this, "call: chat stream down, reconnecting")
+        if (!up) log("call: chat stream down, reconnecting")
         if (!up && !offline) note(getString(R.string.call_offline_note)) else if (up && !offline) note("")
     }
 
@@ -669,8 +680,7 @@ class CallService : Service() {
         val done = turns.entries.filter { it.value.firstWords > 0 && it.value.speechStart == 0L }
         for ((name, t) in done) {
             t.speechStart = now
-            Diag.log(this, t.line())
-            CallTurnLog.add(this, t.line())
+            log(t.line())
             turns.remove(name)
         }
         sync()
@@ -685,8 +695,15 @@ class CallService : Service() {
         return lastLang
     }
 
+    /** The Diag log gets [detail] too; the call's own ring only [line], which holds nothing said and no name. */
+    private fun log(line: String, detail: String = "") {
+        Diag.log(this, line + detail)
+        CallTurnLog.add(this, line)
+    }
+
     /** One of the app's own short phrases, in the app's language: the being's words are never made up. */
     private fun say(res: Int) {
+        if (paused) return
         val lang = Lang.current(this)
         speaker?.say(listOf(Lang.str(this, res) to lang))
         sync()
@@ -709,6 +726,7 @@ class CallService : Service() {
 
     /** Stops what is being said and what is queued, and what is still coming of those messages. */
     private fun interrupt() {
+        log("call: interrupt")
         epoch++
         while (speakQueue.tryReceive().isSuccess) { /* drained */ }
         silenced.addAll(planners.keys)
@@ -719,13 +737,20 @@ class CallService : Service() {
         refresh()
     }
 
+    /** Nothing is lost: what he was saying goes out, and what was being read waits for the call to go on. */
     private fun pause(reason: Why) {
-        if (paused || ended) return
+        if (ended) return
+        // A headset gone while paused for the sound: what waits must not come out of the loudspeaker by itself.
+        if (paused && reason != Why.Device) return
         paused = true
         why = reason
-        Diag.log(this, "call: paused ($reason)")
-        interrupt()
-        mic?.stop(); mic = null; hearing = false
+        log("call: paused ($reason)")
+        main.removeCallbacks(focusTick)
+        focusJudge.reset()
+        speaker?.pause(true)
+        speaker?.hold(false)
+        mic?.stop(keep = true); mic = null; hearing = false
+        CallHub.update { it.copy(pauseLine = if (reason == Why.Device) R.string.call_paused_headset else R.string.call_paused_audio, level = 0f) }
         refresh()
     }
 
@@ -733,10 +758,15 @@ class CallService : Service() {
         if (!paused || ended) return
         if (!regained && !requestFocus()) { note(getString(R.string.call_paused_note)); return }
         paused = false
+        log("call: resumed (${if (regained) "the sound came back" else "Resume"}, was $why)")
         why = Why.None
-        lostAt = 0
+        focusJudge.reset()
+        // The wait for an answer is counted from now.
+        waitBase = SystemClock.elapsedRealtime(); toned = false; says = 0; lastSay = 0
+        CallHub.update { it.copy(pauseLine = 0) }
+        if (CallHub.ui.value.note == getString(R.string.call_paused_note)) note("")
         route()
-        Diag.log(this, "call: resumed")
+        speaker?.pause(false)
         sync()
     }
 
@@ -753,12 +783,45 @@ class CallService : Service() {
 
     private fun focusChanged(change: Int) {
         if (ended) return
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> pause(Why.Lost)
-            // A speech engine may take focus for its own utterance: while he is being read to, only a loss that lasts counts (see tick).
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (speaker?.talking == true) lostAt = SystemClock.elapsedRealtime() else pause(Why.Transient)
-            AudioManager.AUDIOFOCUS_GAIN -> { lostAt = 0; if (paused && why == Why.Transient) resume(regained = true) }
+        val e = when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> FocusEvent.Gain
+            AudioManager.AUDIOFOCUS_LOSS -> FocusEvent.Loss
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> FocusEvent.LossTransient
+            else -> return
         }
+        if (!paused) return judgeFocus(e)
+        log("call: focus $e while paused")
+        if (e == FocusEvent.Gain && why == Why.Transient) resume(regained = true)
+    }
+
+    private fun judgeFocus(e: FocusEvent) {
+        main.removeCallbacks(focusTick)
+        val s = focusScene()
+        val v = focusJudge.judge(e, s)
+        if (e != FocusEvent.Tick || v != FocusVerdict.Wait) {
+            log("call: focus $e: $v (ours ${s.own}, phone call ${s.phoneCall}, other sound ${s.otherPlaying})")
+        }
+        val lost = if (focusJudge.transient) Why.Transient else Why.Lost
+        when (v) {
+            FocusVerdict.Keep -> {}
+            FocusVerdict.Wait -> main.postDelayed(focusTick, 500)
+            FocusVerdict.Pause -> pause(lost)
+            FocusVerdict.AskAgain -> if (requestFocus()) log("call: focus asked for again") else { log("call: focus refused"); pause(lost) }
+        }
+    }
+
+    /**
+     * A phone call shows in the audio mode (another app's internet call has the same mode as ours and does not). Other sound
+     * is the music stream: our speech and tones use the call stream.
+     */
+    private fun focusScene(): FocusScene {
+        val own = speaker?.talking == true || openRun != null || runs.isNotEmpty()
+        val mode = audio.mode
+        return FocusScene(
+            SystemClock.elapsedRealtime(), own, maxOf(speaker?.lastEndAt ?: 0L, recognizedAt),
+            phoneCall = mode != AudioManager.MODE_NORMAL && mode != AudioManager.MODE_IN_COMMUNICATION,
+            otherPlaying = audio.isMusicActive
+        )
     }
 
     @Suppress("DEPRECATION")
@@ -778,7 +841,7 @@ class CallService : Service() {
                 audio.isSpeakerphoneOn = want == Route.SPEAKER
             }
         } catch (e: Exception) {
-            Diag.log(this, "call: routing failed: ${e.javaClass.simpleName}: ${e.message}")
+            log("call: routing failed: ${e.javaClass.simpleName}", ": ${e.message}")
         }
     }
 
@@ -821,7 +884,7 @@ class CallService : Service() {
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                     val k = IntentCompat.getParcelableExtra(mediaButtonIntent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
                     val hit = k != null && k.action == KeyEvent.ACTION_DOWN && k.repeatCount == 0 && k.keyCode in buttons
-                    if (hit) { if (speaker?.active == true) interrupt() else toggleMute() }
+                    if (hit) { if (speaker?.active == true && !paused) interrupt() else toggleMute() }
                     return hit || super.onMediaButtonEvent(mediaButtonIntent)
                 }
             }, main)
@@ -832,7 +895,7 @@ class CallService : Service() {
             s.isActive = true
             session = s
         } catch (e: Exception) {
-            Diag.log(this, "call: headset button not available: ${e.message}")
+            log("call: headset button not available: ${e.javaClass.simpleName}", ": ${e.message}")
         }
     }
 
@@ -849,9 +912,8 @@ class CallService : Service() {
     private fun tick() {
         if (ended) return
         val now = SystemClock.elapsedRealtime()
-        if (lostAt > 0 && speaker?.talking != true && now - lostAt > 1500) { lostAt = 0; pause(Why.Transient) }
         sync()
-        if (awaiting > 0 && inflight == 0 && pending() == 0 && speaker?.active != true && !hearing) {
+        if (!paused && awaiting > 0 && inflight == 0 && pending() == 0 && speaker?.active != true && !hearing) {
             when (StillWorking.next(now - waitBase, toned, says, lastSay, gaveUp)) {
                 StillWorking.Act.Tone -> { toned = true; tone(ToneGenerator.TONE_PROP_ACK, 120) }
                 StillWorking.Act.Say -> { says++; lastSay = now - waitBase; say(R.string.call_still_say) }
@@ -872,7 +934,7 @@ class CallService : Service() {
         if (ended) return
         val phase = CallPhase.of(false, paused, speaker?.active == true, hearing, inflight + pending(), awaiting)
         CallHub.update { it.copy(phase = phase, muted = muted, speaker = speakerOn) }
-        val key = phase to muted
+        val key = Triple(phase, muted, CallHub.ui.value.pauseLine)
         if (key == shown) return
         shown = key
         val t = target ?: return
@@ -901,10 +963,13 @@ class CallService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val line = if (phase == Phase.Paused) CallHub.ui.value.pauseLine else 0
+        val text = Lang.str(this, if (line != 0) line else if (muted && phase == Phase.Listening) R.string.call_muted else phaseText(phase))
         return NotificationCompat.Builder(this, CH_CALL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(Lang.str(this, R.string.call_with, who))
-            .setContentText(Lang.str(this, if (muted && phase == Phase.Listening) R.string.call_muted else phaseText(phase)))
+            .setContentText(text)
+            .setStyle(if (line != 0) NotificationCompat.BigTextStyle().bigText(text) else null)
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             .setWhen(wall).setUsesChronometer(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)

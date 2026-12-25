@@ -113,6 +113,7 @@ private fun CallScreen(asking: Boolean, close: () -> Unit) {
             if (ui.label.isNotBlank() && !ui.label.equals(ui.being, true)) Text(ui.label, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
             Text(stringResource(phaseLabel(ui.phase, ui.muted)), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+            if (ui.phase == Phase.Paused && ui.pauseLine != 0) Text(stringResource(ui.pauseLine), style = MaterialTheme.typography.bodyLarge)
             LinearProgressIndicator(progress = { ui.level }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).height(8.dp))
             if (ui.note.isNotBlank()) Text(ui.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {

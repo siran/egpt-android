@@ -438,7 +438,7 @@
     <string name="app_screen_min">%1$d min this week</string>
     <string name="phone_chat_access">Chat access</string>
     <string name="diagnostics_title">Diagnostics from the chat</string>
-    <string name="diagnostics_text">Lets the node ask for a checkup, for the list of apps with their size, use and permissions, and for the current value of each setting. Nothing is changed. Wi-Fi names, addresses and coordinates are never sent.</string>
+    <string name="diagnostics_text">Lets the node ask for a checkup, for the list of apps with their size, use and permissions, and for the current value of each setting; a checkup includes the log of the last call (times and events, nothing of what was said). Nothing is changed. Wi-Fi names, addresses and coordinates are never sent.</string>
     <string name="changes_title">Changes from the chat</string>
     <string name="changes_text">Lets the node change volumes, ringer, Do Not Disturb, brightness, screen timeout, rotation and the flashlight; make the phone ring; open a settings page or an app; and set an alarm. Every change is in the log and raises a notification.</string>
     <string name="control_title">Full control from the chat</string>
@@ -534,7 +534,9 @@
     <string name="call_speaking">Speaking</string>
     <string name="call_paused">Paused</string>
     <string name="call_ended">Call ended</string>
-    <string name="call_resume">Resume</string>
+    <string name="call_resume">Resume call</string>
+    <string name="call_paused_audio">Another app is using the sound. Tap “Resume call” to go on.</string>
+    <string name="call_paused_headset">The headset was disconnected. Tap “Resume call” to go on.</string>
     <string name="call_speaker">Speaker</string>
     <string name="call_earpiece">Earpiece</string>
     <string name="call_interrupt">Interrupt</string>
@@ -565,7 +567,7 @@
     <string name="call_turns">Last call\'s turns</string>
     <string name="call_turns_count">%1$d lines</string>
     <string name="call_turns_none">No call turns yet.</string>
-    <string name="call_turns_text">Seconds after you stopped speaking, and the way used. Nothing of what was said.</string>
+    <string name="call_turns_text">What the call did, with times; a turn counts seconds after you stopped speaking. Nothing of what was said.</string>
     <string name="call_copy">Copy</string>
     <string name="call_close">Close</string>
 </resources>

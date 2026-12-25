@@ -145,12 +145,14 @@ class PhoneSttTest {
         assertEquals("es", SttPlanner.plan(SttLang.Es, "es", null).primary)
     }
 
-    @Test fun theTurnLogKeepsTheLastTwenty() {
+    @Test fun theCallLogKeepsTheLastSixtyLinesEachOneLine() {
         var l = emptyList<String>()
-        for (i in 1..25) l = TurnLogLogic.append(l, "line $i")
-        assertEquals(20, l.size)
+        for (i in 1..65) l = TurnLogLogic.append(l, "line $i")
+        assertEquals(60, l.size)
         assertEquals("line 6", l.first())
-        assertEquals("line 25", l.last())
+        assertEquals("line 65", l.last())
+        assertEquals("a b", TurnLogLogic.append(emptyList(), "a\nb").single())
+        assertEquals(200, TurnLogLogic.append(emptyList(), "x".repeat(500)).single().length)
     }
 
     @Test fun thePhoneTurnLineSaysTheWayAndOmitsAnEmptySize() {

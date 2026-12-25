@@ -52,6 +52,7 @@ class MicCapture(
     @Volatile private var record: AudioRecord? = null
     @Volatile private var aboveFloor = 0f
     private var thread: Thread? = null
+    @Volatile private var keepOnStop = false
     private var aec: AcousticEchoCanceler? = null
 
     val isRunning: Boolean get() = running
@@ -85,8 +86,9 @@ class MicCapture(
         return true
     }
 
-    /** Closes the microphone now; what was being said is dropped. */
-    fun stop() {
+    /** Closes the microphone now. What was being said is dropped, or with [keep] comes out as an utterance if it is long enough to be one. */
+    fun stop(keep: Boolean = false) {
+        keepOnStop = keep
         running = false
         val r = record
         record = null
@@ -133,20 +135,8 @@ class MicCapture(
             }
             when (sig) {
                 Signal.Ended, Signal.Cut -> {
-                    val u = utter
+                    utter?.let { emit(it, endpointer.tailMs, sig == Signal.Cut) }
                     utter = null
-                    if (u != null) {
-                        val token = tap?.end()
-                        val tail = endpointer.tailMs
-                        u.drop((tail - 400).coerceAtLeast(0) * WavFile.SAMPLE_RATE / 1000)
-                        val pcm = u.toArray()
-                        val speech = endpointer.voicedMs
-                        val peak = endpointer.peakDb
-                        val floor = endpointer.floorDb
-                        val at = android.os.SystemClock.elapsedRealtime() - tail
-                        val cut = sig == Signal.Cut
-                        main.post { events.utterance(pcm, speech, peak, floor, at, cut, token) }
-                    }
                 }
                 Signal.Discarded -> { if (utter != null) tap?.drop(); utter = null }
                 else -> {}
@@ -157,6 +147,18 @@ class MicCapture(
                 main.post { events.level(db, floor, speaking) }
             }
         }
-        if (utter != null) tap?.drop()
+        utter?.let { if (keepOnStop && endpointer.voicedMs >= cfg.minSpeechMs) emit(it, 0, false) else tap?.drop() }
+    }
+
+    /** On the capture thread: the utterance is over, with [tail] ms of silence at its end. */
+    private fun emit(u: PcmBuffer, tail: Int, cut: Boolean) {
+        val token = tap?.end()
+        u.drop((tail - 400).coerceAtLeast(0) * WavFile.SAMPLE_RATE / 1000)
+        val pcm = u.toArray()
+        val speech = endpointer.voicedMs
+        val peak = endpointer.peakDb
+        val floor = endpointer.floorDb
+        val at = android.os.SystemClock.elapsedRealtime() - tail
+        main.post { events.utterance(pcm, speech, peak, floor, at, cut, token) }
     }
 }

@@ -25,12 +25,15 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
         fun spokeAll()
         /** The engine could not start. */
         fun engineFailed()
+        /** A line for the log: never what is said. */
+        fun log(what: String)
     }
 
     private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var ready = false
-    private val queue = ArrayDeque<Pair<String, String>>()
+    private val queue = SpeechQueue()
+    private var paused = false
     private var running: String? = null
     private var counter = 0
     private var burst = false
@@ -54,7 +57,7 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
         private set
 
     /** True while something is being said, waits to be, or its sound may still be coming out. */
-    val active: Boolean get() = running != null || queue.isNotEmpty() || tailing
+    val active: Boolean get() = running != null || !queue.isEmpty || tailing
 
     /** True while a sound is going out, or may still be (see [SpeechTail]). */
     val talking: Boolean get() = running != null || tailing
@@ -79,8 +82,8 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
                     }
                     override fun onDone(utteranceId: String?) { main.post { ended(utteranceId) } }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { main.post { ended(utteranceId) } }
-                    override fun onError(utteranceId: String?, errorCode: Int) { main.post { ended(utteranceId) } }
+                    override fun onError(utteranceId: String?) { main.post { broke(utteranceId, null) } }
+                    override fun onError(utteranceId: String?, errorCode: Int) { main.post { broke(utteranceId, errorCode) } }
                     override fun onStop(utteranceId: String?, interrupted: Boolean) { main.post { ended(utteranceId) } }
                 })
                 ready = true
@@ -91,7 +94,7 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
 
     fun say(sentences: List<Pair<String, String>>) {
         val max = (TextToSpeech.getMaxSpeechInputLength() - 1).coerceIn(200, 1500)
-        for ((text, lang) in sentences) for (piece in chunk(text, max)) queue.addLast(piece to lang)
+        for ((text, lang) in sentences) for (piece in chunk(text, max)) queue.add(piece, lang)
         pump()
     }
 
@@ -101,9 +104,24 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
         if (!on) pump()
     }
 
+    /** A paused call: what was being said is stopped and goes first again, from its start, when the pause ends. */
+    fun pause(on: Boolean) {
+        if (on == paused) return
+        paused = on
+        if (!on) return pump()
+        if (queue.putBack()) events.log("reading stopped by the pause: it will be read again")
+        cut()
+    }
+
     /** Stops what is being said and forgets what was queued. */
     fun stop() {
+        if (active) events.log("reading silenced")
         queue.clear()
+        cut()
+    }
+
+    private fun cut() {
+        if (talking) lastEndAt = SystemClock.elapsedRealtime()
         running = null
         tailing = false
         tailGen++
@@ -120,27 +138,34 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
 
     private fun pump() {
         val t = tts
-        if (t == null || !ready || hold || running != null || tailing || queue.isEmpty()) return
-        val lang = queue.first().second
+        if (t == null || !ready || hold || paused || running != null || tailing) return
         val max = (TextToSpeech.getMaxSpeechInputLength() - 1).coerceIn(200, 1500)
-        val sb = StringBuilder()
-        while (queue.isNotEmpty() && queue.first().second == lang && (sb.isEmpty() || sb.length + queue.first().first.length + 1 <= max)) {
-            if (sb.isNotEmpty()) sb.append(' ')
-            sb.append(queue.removeFirst().first)
-        }
+        val (text, lang) = queue.take(max) ?: return
         try {
             val r = t.setLanguage(Locale(lang))
             if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) t.setLanguage(Locale.getDefault())
             pickedVoiceFor(ctx, t)?.let { t.setVoice(it) }
             val id = "call#${++counter}"
-            runningLen = sb.length
+            runningLen = text.length
             audioBytes.set(0); audioFor = null
             running = id
-            if (t.speak(sb.toString(), TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) { running = null; ended(null, force = true) }
+            events.log("reading started (${text.length} chars, $lang)")
+            if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) {
+                events.log("speech engine refused to read")
+                running = null
+                ended(null, force = true)
+            }
         } catch (e: Exception) {
+            events.log("speech engine failed: ${e.javaClass.simpleName}")
             running = null
             ended(null, force = true)
         }
+    }
+
+    private fun broke(id: String?, code: Int?) {
+        if (id != running) return
+        events.log("speech engine failed to read, error ${code ?: "unknown"}")
+        ended(id)
     }
 
     private fun started(id: String?) {
@@ -170,7 +195,9 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
     private fun finish() {
         lastEndAt = SystemClock.elapsedRealtime()
         startedAt = 0
-        if (queue.isNotEmpty()) { pump(); return }
+        queue.done()
+        events.log("reading finished")
+        if (!queue.isEmpty) { pump(); return }
         burst = false
         events.spokeAll()
     }
