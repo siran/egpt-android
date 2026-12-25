@@ -606,7 +606,10 @@ class CallService : Service() {
             if (reason.startsWith("start:")) " ($reason)" else ""
         )
         val next = run.tries.after(d, pass.turn.answer, now)
-        if (next is PhoneTries.Next.Again) return phoneAgain(run, next.lang, next.waitMs)
+        if (next is PhoneTries.Next.Again) {
+            main.postDelayed({ if (!ended && run in runs) phoneAgain(run, next.lang, next.waitMs) }, PhoneTries.GAP_MS)
+            return
+        }
         runs.remove(run)
         recognizedAt = now
         val pcm = run.pcm ?: return

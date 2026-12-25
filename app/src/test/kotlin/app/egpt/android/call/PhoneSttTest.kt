@@ -214,6 +214,19 @@ class PhoneSttTest {
         assertEquals("es", SttPlanner.plan(SttLang.Es, "es", null).primary)
     }
 
+    @Test fun aPassTheServiceDroppedIsDoneOnceMore() {
+        val t = PhoneTries(SttLang.Auto, "en", 1100, 0)
+        val dropped = PhoneDecision.Fallback("recognizer disconnected")
+        assertEquals("es", (t.after(PhoneDecision.Fallback("language switch failed"), fin("go", lang = "es", switchFailed = true), 0) as PhoneTries.Next.Again).lang)
+        assertEquals("en", (t.after(PhoneDecision.Fallback("empty result"), fin("", lang = "es"), 300) as PhoneTries.Next.Again).lang)
+        assertEquals("en", (t.after(dropped, null, 500) as PhoneTries.Next.Again).lang)
+        assertEquals(PhoneTries.Next.Send("go ahead", "en"), t.after(PhoneDecision.Send("go ahead", "en"), fin("go ahead", lang = "en"), 900))
+        val u = PhoneTries(SttLang.En, "en", 1100, 0)
+        u.after(PhoneDecision.Fallback("no match"), null, 0)
+        u.after(dropped, null, 300)
+        assertTrue(u.after(dropped, null, 600) is PhoneTries.Next.GiveUp)
+    }
+
     @Test fun theCallLogKeepsTheLastSixtyLinesEachOneLine() {
         var l = emptyList<String>()
         for (i in 1..65) l = TurnLogLogic.append(l, "line $i")
