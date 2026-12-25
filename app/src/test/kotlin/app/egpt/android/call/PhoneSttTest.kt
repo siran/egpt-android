@@ -165,8 +165,8 @@ class PhoneSttTest {
     @Test fun aBrokenRecognizerAsksAgainOnlyForLongSpeech() {
         fun end(speech: Long): PhoneTries.Next {
             val t = tries(SttLang.Es, speech = speech)
-            t.after(no("recognizer busy"), null, 10_100)
-            return t.after(no("recognizer busy"), null, 10_200)
+            t.after(no("server"), null, 10_100)
+            return t.after(no("server"), null, 10_200)
         }
         assertEquals(PhoneTries.Next.GiveUp(askAgain = false, cannotStart = false), end(900))
         assertEquals(PhoneTries.Next.GiveUp(askAgain = true, cannotStart = false), end(2500))
