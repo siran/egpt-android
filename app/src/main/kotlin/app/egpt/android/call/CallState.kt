@@ -37,6 +37,8 @@ data class CallUi(
     val speaker: Boolean = true,
     /** A short line of what is wrong or waiting (offline, nothing sent, an error); "" when nothing. */
     val note: String = "",
+    /** While paused, the string that says why; 0 otherwise. */
+    val pauseLine: Int = 0,
     val startedAt: Long = 0L
 )
 

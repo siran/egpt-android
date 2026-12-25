@@ -196,9 +196,10 @@ class PhoneStreak(private val limit: Int = LIMIT) {
     companion object { const val LIMIT = 3 }
 }
 
-/** The last call's turn lines: a short ring kept on the phone, with no text of what was said. */
+/** The last call's lines: a short ring kept on the phone, with no text of what was said and no names. */
 object TurnLogLogic {
-    const val MAX = 20
+    const val MAX = 60
+    const val LINE_MAX = 200
 
-    fun append(old: List<String>, line: String, max: Int = MAX): List<String> = (old + line).takeLast(max)
+    fun append(old: List<String>, line: String, max: Int = MAX): List<String> = (old + line.replace('\n', ' ').take(LINE_MAX)).takeLast(max)
 }

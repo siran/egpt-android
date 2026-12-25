@@ -6,7 +6,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** The turn lines of the last call (stages in seconds and the way used; never what was said), kept for the Settings. */
+/**
+ * The lines of the last call (turn stages, focus, pauses, reading), kept for the Settings and the checkup. Never what was
+ * said, a chat title or a name: whoever adds a line sees to that.
+ */
 object CallTurnLog {
     private fun file(c: Context) = File(c.applicationContext.filesDir, "call-turns.log")
 

@@ -125,25 +125,26 @@ object SpeakText {
 
 /**
  * One message of the being, as it grows: [update] is told the whole text each time and hands back only the sentences that
- * are over and were not handed out before. Sentences are counted by place, so an edit never makes the earlier ones come
- * again; one that moved is not said twice (same words, three or more).
+ * are over and were not handed out before. An edit never makes what was said come again: what follows the last sentence
+ * already said is new, and a text with none of them is another answer, said whole.
  */
 class SpeechPlanner(private val handle: String) {
-    private var handed = 0
+    private val handed = ArrayList<String>()   // the keys of the sentences, in the order they were handed out
     private val said = HashSet<String>()
 
     fun update(raw: String, final: Boolean): List<String> {
         val s = SpeakText.split(SpeakText.clean(raw, handle, final))
-        val all = if (final && s.tail.isNotEmpty()) s.complete + s.tail else s.complete
+        val all = (if (final && s.tail.isNotEmpty()) s.complete + s.tail else s.complete)
+            .map { SpeakText.key(it) to it }.filter { it.first.isNotEmpty() }
+        val keys = all.map { it.first }
+        val grows = keys.size >= handed.size && keys.subList(0, handed.size) == handed
+        val from = if (grows) handed.size else keys.indexOfLast { it in handed } + 1
         val out = ArrayList<String>()
-        while (handed < all.size) {
-            val sentence = all[handed++]
-            val key = SpeakText.key(sentence)
-            if (key.isEmpty()) continue
-            val long = sentence.split(' ').size >= 3
-            if (long && !said.add(key)) continue
+        for ((key, sentence) in all.drop(from)) {
+            if (sentence.split(' ').size >= 3 && !said.add(key)) continue
             out.add(sentence)
         }
+        if (grows || from < all.size) { handed.clear(); handed.addAll(keys) }
         return out
     }
 }

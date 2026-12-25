@@ -438,7 +438,7 @@
     <string name="app_screen_min">%1$d min esta semana</string>
     <string name="phone_chat_access">Acceso desde el chat</string>
     <string name="diagnostics_title">Diagnósticos desde el chat</string>
-    <string name="diagnostics_text">Permite que el servidor pida una revisión, la lista de apps con su tamaño, uso y permisos, y el valor actual de cada ajuste. No se cambia nada. Nunca se envían nombres de Wi-Fi, direcciones ni coordenadas.</string>
+    <string name="diagnostics_text">Permite que el servidor pida una revisión, la lista de apps con su tamaño, uso y permisos, y el valor actual de cada ajuste; una revisión incluye el registro de la última llamada (horas y sucesos, nada de lo que se dijo). No se cambia nada. Nunca se envían nombres de Wi-Fi, direcciones ni coordenadas.</string>
     <string name="changes_title">Cambios desde el chat</string>
     <string name="changes_text">Permite que el servidor cambie los volúmenes, el timbre, No molestar, el brillo, el tiempo de pantalla, la rotación y la linterna; haga sonar el teléfono; abra una página de ajustes o una app; y ponga una alarma. Cada cambio queda en el registro y muestra una notificación.</string>
     <string name="control_title">Control total desde el chat</string>
@@ -534,7 +534,9 @@
     <string name="call_speaking">Hablando</string>
     <string name="call_paused">En pausa</string>
     <string name="call_ended">Llamada terminada</string>
-    <string name="call_resume">Reanudar</string>
+    <string name="call_resume">Reanudar la llamada</string>
+    <string name="call_paused_audio">Otra aplicación está usando el audio. Toca «Reanudar la llamada» para seguir.</string>
+    <string name="call_paused_headset">Se desconectaron los auriculares. Toca «Reanudar la llamada» para seguir.</string>
     <string name="call_speaker">Altavoz</string>
     <string name="call_earpiece">Auricular</string>
     <string name="call_interrupt">Interrumpir</string>
@@ -565,7 +567,7 @@
     <string name="call_turns">Turnos de la última llamada</string>
     <string name="call_turns_count">%1$d líneas</string>
     <string name="call_turns_none">Aún no hay turnos de llamada.</string>
-    <string name="call_turns_text">Segundos después de que dejaste de hablar, y la vía usada. Nada de lo que se dijo.</string>
+    <string name="call_turns_text">Lo que hizo la llamada, con horas; un turno cuenta los segundos desde que dejaste de hablar. Nada de lo que se dijo.</string>
     <string name="call_copy">Copiar</string>
     <string name="call_close">Cerrar</string>
 </resources>

@@ -88,6 +88,28 @@ class SpeakTextTest {
         assertEquals(emptyList<String>(), q.update("Intro nueva aquí. Esto es una frase larga.", true))
     }
 
+    @Test fun anAnswerThatReplacesAPlaceholderIsSaidWhole() {
+        val p = SpeechPlanner("wren")
+        assertEquals(listOf("Voy a mirar el calendario."), p.update("Voy a mirar el calendario. Un", false))
+        assertEquals(listOf("Tienes una cita."), p.update("Tienes una cita.", true))
+        val q = SpeechPlanner("wren")
+        q.update("Let me check that. One moment.", true)
+        assertEquals(listOf("It is on Monday.", "At ten."), q.update("It is on Monday. At ten.", true))
+        assertEquals(emptyList<String>(), q.update("It is on Monday. At ten.", true))
+    }
+
+    @Test fun aDroppedOpeningDoesNotHideTheEnd() {
+        val p = SpeechPlanner("wren")
+        p.update("Voy a mirar el calendario. Tienes una cita. Es el lunes. A", false)
+        assertEquals(listOf("A las diez."), p.update("Tienes una cita. Es el lunes. A las diez.", true))
+    }
+
+    @Test fun aShortWordSaidAgainLaterIsSaid() {
+        val p = SpeechPlanner("wren")
+        assertEquals(listOf("Sí.", "Es el lunes."), p.update("Sí. Es el lunes. ", false))
+        assertEquals(listOf("Sí."), p.update("Sí. Es el lunes. Sí.", true))
+    }
+
     @Test fun halfWrittenMarkupIsNotSaid() {
         val p = SpeechPlanner("wren")
         assertEquals(emptyList<String>(), p.update("**Hola", false))
