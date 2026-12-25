@@ -110,6 +110,7 @@
     <string name="accent_swatch">Color %1$s</string>
     <string name="voice_of">Voz en %1$s</string>
     <string name="voice_auto">Automática</string>
+    <string name="voice_pitch">Tono: %1$d %%</string>
     <string name="phone_title">Teléfono</string>
     <string name="phone_summary">%1$d de %2$d interruptores activados</string>
     <string name="app_version">Versión de la app</string>

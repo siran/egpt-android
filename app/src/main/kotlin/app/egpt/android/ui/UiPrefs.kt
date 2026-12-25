@@ -2,7 +2,7 @@ package app.egpt.android.ui
 
 import android.content.Context
 
-/** Settings of this phone that the UI reads: the page's counter switch, the language and the read-aloud voices. */
+/** Settings of this phone that the UI reads: the page's counter switch, the language and the read-aloud voices and pitch. */
 object UiPrefs {
     private fun p(c: Context) = (c.applicationContext ?: c).getSharedPreferences("ui", Context.MODE_PRIVATE)
 
@@ -37,6 +37,10 @@ object UiPrefs {
     fun setTheme(c: Context, mode: String, accent: String, accent2: String) =
         p(c).edit().putString("themeMode", ThemeLogic.mode(mode)).putString("accent", ThemeLogic.hex(accent))
             .putString("accent2", ThemeLogic.hex(accent2)).apply()
+
+    fun voicePitch(c: Context): Float = VoicePitch.clamp(p(c).getFloat("voicePitch", VoicePitch.DEFAULT))
+
+    fun setVoicePitch(c: Context, pitch: Float) = p(c).edit().putFloat("voicePitch", VoicePitch.clamp(pitch)).apply()
 
     /** The read-aloud voice picked for a language ("es", "en"); null: the engine's own. */
     fun voice(c: Context, lang: String): String? = p(c).getString("voice.$lang", null)

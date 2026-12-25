@@ -26,8 +26,14 @@ internal fun detectTextLocale(ctx: Context, text: String): Locale? {
     }
 }
 
+/** Sets the voice and pitch on [t], before every speak. [voice] null keeps the engine's own for the language set. */
+internal fun applyVoice(ctx: Context, t: TextToSpeech, voice: android.speech.tts.Voice? = pickedVoiceFor(ctx, t)) {
+    voice?.let { t.setVoice(it) }
+    t.setPitch(UiPrefs.voicePitch(ctx))
+}
+
 /** The voice chosen in Settings for the language now set on [t], when the engine still has it. */
-internal fun pickedVoiceFor(ctx: Context, t: TextToSpeech): android.speech.tts.Voice? = try {
+private fun pickedVoiceFor(ctx: Context, t: TextToSpeech): android.speech.tts.Voice? = try {
     val name = t.voice?.locale?.language?.let { UiPrefs.voice(ctx, it) }
     if (name == null) null else t.voices?.firstOrNull { it.name == name }
 } catch (e: Exception) {

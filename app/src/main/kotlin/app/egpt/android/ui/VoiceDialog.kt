@@ -5,13 +5,16 @@ import androidx.compose.ui.res.stringResource
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -32,6 +35,48 @@ fun voiceLangName(lang: String): String = stringResource(if (lang == "es") R.str
 
 /** One row of the list: null name is the engine's own voice. */
 private data class Pick(val name: String?, val label: String)
+
+private fun saySample(t: TextToSpeech, lang: String) {
+    t.speak(if (lang == "es") "Hola, así suena esta voz." else "Hello, this is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "try")
+}
+
+/** The pitch of every voice; Try says the sample with the voice chosen for the app's language. */
+@Composable
+fun VoicePitchRow() {
+    val ctx = LocalContext.current
+    var pitch by remember { mutableStateOf(UiPrefs.voicePitch(ctx)) }
+    var ready by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val engine = remember { arrayOfNulls<TextToSpeech>(1) }
+    DisposableEffect(Unit) {
+        engine[0] = TextToSpeech(ctx.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) ready = true else failed = true
+        }
+        onDispose { engine[0]?.stop(); engine[0]?.shutdown(); engine[0] = null }
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.voice_pitch, VoicePitch.percent(pitch)), style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Slider(
+                value = pitch,
+                onValueChange = { pitch = it },
+                onValueChangeFinished = { UiPrefs.setVoicePitch(ctx, pitch) },
+                valueRange = VoicePitch.MIN..VoicePitch.MAX,
+                steps = 19,   // every 5 %
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(enabled = ready, onClick = {
+                engine[0]?.let { t ->
+                    val lang = Lang.current(ctx)
+                    t.setLanguage(Locale(lang))
+                    applyVoice(ctx, t)
+                    saySample(t, lang)
+                }
+            }) { Text(stringResource(R.string.try_voice)) }
+        }
+        if (failed) Text(stringResource(R.string.no_speech_engine), style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 /**
  * The voice for reading [lang] aloud, from the voices the phone has installed (no download). A row picks it; Try says a
@@ -66,8 +111,9 @@ fun VoiceDialog(lang: String, langName: String, onPicked: (String?) -> Unit, clo
     fun tryVoice(name: String?) {
         val t = engine[0] ?: return
         val v = name?.let { n -> voices?.firstOrNull { it.name == n } }
-        if (v != null) t.setVoice(v) else t.setLanguage(Locale(lang))
-        t.speak(if (lang == "es") "Hola, así suena esta voz." else "Hello, this is how this voice sounds.", TextToSpeech.QUEUE_FLUSH, null, "try")
+        if (v == null) t.setLanguage(Locale(lang))
+        applyVoice(ctx, t, v)
+        saySample(t, lang)
     }
 
     AlertDialog(

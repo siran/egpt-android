@@ -1,5 +1,6 @@
 package app.egpt.android.phone
 
+import app.egpt.android.ui.VoicePitch
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -46,7 +47,8 @@ object PhoneControls {
         Spec("call_speech", Kind.CHOICE, choices = listOf("node", "phone"), note = "who writes down what is said in a call; from the next call on"),
         Spec("call_language", Kind.CHOICE, choices = listOf("auto", "es", "en"), note = "for call_speech phone"),
         Spec("call_interrupt_by_speaking", Kind.SWITCH, note = "works only with a headset"),
-        Spec("call_models", Kind.CHOICE, choices = listOf("download"), note = "the phone's speech models for call_speech phone")
+        Spec("call_models", Kind.CHOICE, choices = listOf("download"), note = "the phone's speech models for call_speech phone"),
+        Spec("voice_pitch", Kind.PERCENT, VoicePitch.MIN_PERCENT, VoicePitch.MAX_PERCENT, note = "pitch of what the app reads aloud; 100 is the voice as it is, lower is deeper; from the next utterance")
     )
 
     val ALL: List<Spec> = SPECS + SCREEN_SPECS + APP_SPECS

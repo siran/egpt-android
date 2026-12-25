@@ -110,6 +110,7 @@
     <string name="accent_swatch">Colour %1$s</string>
     <string name="voice_of">%1$s voice</string>
     <string name="voice_auto">Automatic</string>
+    <string name="voice_pitch">Pitch: %1$d%%</string>
     <string name="phone_title">Phone</string>
     <string name="phone_summary">%1$d of %2$d switches on</string>
     <string name="app_version">App version</string>

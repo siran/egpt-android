@@ -11,6 +11,8 @@ import app.egpt.android.call.SttState
 import app.egpt.android.call.SttStatus
 import app.egpt.android.call.SttSupport
 import app.egpt.android.call.SttWay
+import app.egpt.android.ui.UiPrefs
+import app.egpt.android.ui.VoicePitch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -26,6 +28,7 @@ object AppSettings {
         "call_speech" -> if (CallPrefs.stt(ctx) == SttWay.Phone) "phone" else "node"
         "call_language" -> CallPrefs.sttLang(ctx).name.lowercase()
         "call_interrupt_by_speaking" -> CallPrefs.bargeIn(ctx)
+        "voice_pitch" -> VoicePitch.percent(UiPrefs.voicePitch(ctx))
         else -> null
     }
 
@@ -34,6 +37,7 @@ object AppSettings {
             "call_speech" -> CallPrefs.setStt(ctx, if ((t as PhoneControls.Target.Choice).v == "phone") SttWay.Phone else SttWay.Node)
             "call_language" -> CallPrefs.setSttLang(ctx, SttLang.entries.first { it.name.lowercase() == (t as PhoneControls.Target.Choice).v })
             "call_interrupt_by_speaking" -> CallPrefs.setBargeIn(ctx, (t as PhoneControls.Target.Flag).v)
+            "voice_pitch" -> UiPrefs.setVoicePitch(ctx, VoicePitch.ofPercent((t as PhoneControls.Target.Pct).v))
         }
     }
 
