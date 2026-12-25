@@ -102,14 +102,83 @@ class PhoneSttTest {
         assertTrue(t.gotFinal(fin("texto en el idioma equivocado", switchFailed = true)) is PhoneDecision.Fallback)
     }
 
-    @Test fun threeFailuresInARowTurnItOffOnceAndASuccessResets() {
-        val s = PhoneStreak()
-        assertFalse(s.record(false)); assertFalse(s.record(false))
-        assertFalse(s.record(true))
-        assertFalse(s.record(false)); assertFalse(s.record(false))
-        assertTrue(s.record(false))
-        assertTrue(s.off)
-        assertFalse(s.record(false))
+    private fun no(reason: String) = PhoneDecision.Fallback(reason)
+    private fun yes(text: String, lang: String) = PhoneDecision.Send(text, lang)
+    private fun tries(pref: SttLang = SttLang.Auto, primary: String = "es", speech: Long = 1600) = PhoneTries(pref, primary, speech, 10_000)
+    private fun again(n: PhoneTries.Next) = (n as PhoneTries.Next.Again).lang
+
+    @Test fun aCleanLiveAnswerIsSentAtOnce() {
+        assertEquals(PhoneTries.Next.Send("hola", "es"), tries().after(yes("hola", "es"), fin("hola", conf = 0.4f), 10_200))
+    }
+
+    @Test fun aFailedSwitchIsTriedInTheDetectedLanguage() {
+        val t = tries(primary = "en")
+        assertEquals("es", again(t.after(no("language switch failed"), fin("ola k ase", lang = "es", switchFailed = true), 10_300)))
+        assertEquals(PhoneTries.Next.Send("hola qué haces", "es"), t.after(yes("hola qué haces", "es"), fin("hola qué haces"), 10_900))
+    }
+
+    @Test fun withoutADetectedLanguageThePrimaryGoesFirstThenTheOther() {
+        val t = tries(primary = "en")
+        assertEquals("en", again(t.after(no("error 5"), null, 10_100)))
+        assertEquals("es", again(t.after(no("no match"), null, 10_500)))
+        assertEquals(PhoneTries.Next.GiveUp(askAgain = false, cannotStart = false), t.after(no("no match"), null, 10_900))
+    }
+
+    @Test fun oneFixedLanguageIsTriedOnceMore() {
+        val t = tries(SttLang.Es)
+        assertEquals(PhoneTries.Next.Again("es", 3300), t.after(no("no match"), null, 10_200))
+        assertTrue(t.after(no("no match"), null, 10_900) is PhoneTries.Next.GiveUp)
+    }
+
+    @Test fun thePassesShareTheTimeAndStopWhenItIsOver() {
+        val t = tries()
+        assertEquals(PhoneTries.Next.Again("es", 750), t.after(no("no final result in 2.0 s"), null, 12_000))
+        assertEquals(PhoneTries.Next.Again("en", 750), t.after(no("no final result in 0.8 s"), null, 12_750))
+        val late = tries()
+        assertTrue(late.after(no("error 5"), null, 13_300) is PhoneTries.Next.GiveUp)
+    }
+
+    @Test fun anUnsureAnswerIsComparedWithTheOtherLanguage() {
+        val t = tries()
+        t.after(no("empty result"), fin(""), 10_100)
+        assertEquals("en", again(t.after(yes("o la", "es"), fin("o la", conf = 0.4f), 10_600)))
+        assertEquals(PhoneTries.Next.Send("hello", "en"), t.after(yes("hello", "en"), fin("hello", conf = 0.8f, lang = "en"), 11_000))
+        val tie = tries()
+        tie.after(no("empty result"), fin(""), 10_100)
+        tie.after(yes("uno", "es"), fin("uno", conf = 0.5f), 10_600)
+        assertEquals(PhoneTries.Next.Send("uno", "es"), tie.after(yes("one", "en"), fin("one", conf = 0.5f, lang = "en"), 11_000))
+    }
+
+    @Test fun anUnsureAnswerStandsWhenTheOtherLanguageGivesNothing() {
+        val t = tries()
+        t.after(no("empty result"), fin(""), 10_100)
+        t.after(yes("vale", "es"), fin("vale", conf = 0.5f), 10_600)
+        assertEquals(PhoneTries.Next.Send("vale", "es"), t.after(no("no match"), null, 11_000))
+    }
+
+    @Test fun wordsThatAreNeverTrustedAreAskedForAgain() {
+        val t = tries(SttLang.Es, speech = 900)
+        t.after(no("low confidence 0.20"), fin("eh", conf = 0.2f), 10_100)
+        assertEquals(PhoneTries.Next.GiveUp(askAgain = true, cannotStart = false), t.after(no("no match"), null, 10_500))
+    }
+
+    @Test fun aBrokenRecognizerAsksAgainOnlyForLongSpeech() {
+        fun end(speech: Long): PhoneTries.Next {
+            val t = tries(SttLang.Es, speech = speech)
+            t.after(no("recognizer busy"), null, 10_100)
+            return t.after(no("recognizer busy"), null, 10_200)
+        }
+        assertEquals(PhoneTries.Next.GiveUp(askAgain = false, cannotStart = false), end(900))
+        assertEquals(PhoneTries.Next.GiveUp(askAgain = true, cannotStart = false), end(2500))
+    }
+
+    @Test fun cannotStartOnlyWhenNoPassCouldRun() {
+        val t = tries(SttLang.Es)
+        t.after(no("start: SecurityException: x"), null, 10_100)
+        assertEquals(PhoneTries.Next.GiveUp(askAgain = false, cannotStart = true), t.after(no("language not downloaded"), null, 10_200))
+        val once = tries(SttLang.Es)
+        once.after(no("no match"), null, 10_100)
+        assertFalse((once.after(no("start: x"), null, 10_200) as PhoneTries.Next.GiveUp).cannotStart)
     }
 
     @Test fun segmentsJoinAndTheSmallestKnownConfidenceCounts() {

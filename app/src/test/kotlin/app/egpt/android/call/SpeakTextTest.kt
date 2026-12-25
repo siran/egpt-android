@@ -71,6 +71,25 @@ class SpeakTextTest {
         assertNull(SpeakText.lang("3.5"))
     }
 
+    private fun voices(answer: String): List<String> {
+        val whole = clean(answer)
+        val lang = SpeakText.lang(whole) ?: "en"
+        return SpeechPlanner("wren").update(answer, true).map { SpeakText.voice(it, lang) }
+    }
+
+    @Test fun aShortSentenceTakesTheVoiceOfItsAnswer() {
+        assertEquals(listOf("es", "es"), voices("Hola, An. Sí, te escucho."))
+        assertEquals("es", SpeakText.lang("Hola, An."))
+        assertEquals(listOf("en", "en", "en"), voices("Sure. I asked José Peña about it. Gracias, Iñaki."))
+    }
+
+    @Test fun theVoiceChangesForASentencePlainlyInTheOtherLanguage() {
+        assertEquals("en", SpeakText.voice("This is what you have to do.", "es"))
+        assertEquals("es", SpeakText.voice("La reunión es el lunes.", "en"))
+        assertEquals("es", SpeakText.voice("Thank you.", "es"))
+        assertEquals("en", SpeakText.voice("José Peña called on Monday.", "en"))
+    }
+
     @Test fun anAnswerThatGrowsIsSaidOnceAndInOrder() {
         val p = SpeechPlanner("wren")
         assertEquals(listOf("Hola."), p.update("Hola. ¿Cómo", false))

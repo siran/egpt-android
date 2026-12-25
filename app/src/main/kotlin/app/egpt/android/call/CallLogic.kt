@@ -49,7 +49,7 @@ class CallTimings {
     var speechStart = 0L
     var audioMs = 0
     var bytes = 0L
-    /** The way: "voice note" (the node transcribes), "on the phone, es", or "voice note, phone fell back". */
+    /** The way: "voice note" (the node transcribes), "on the phone, es", or "voice note, phone fell back" (it could not start, or a pause took the utterance). */
     var how = "voice note"
 
     /** Each stage in seconds after the end of speech. */
@@ -76,6 +76,31 @@ object Route {
     private val headsets = listOf(BLE_HEADSET, BLUETOOTH_SCO, HEARING_AID, USB_HEADSET, WIRED_HEADSET, WIRED_HEADPHONES)
 
     fun isHeadset(type: Int) = type in headsets
+
+    /** A device type for the log (never a device's own name). */
+    fun name(type: Int?): String = when (type) {
+        null -> "none"
+        EARPIECE -> "earpiece"
+        SPEAKER -> "speaker"
+        WIRED_HEADSET -> "wired headset"
+        WIRED_HEADPHONES -> "wired headphones"
+        BLUETOOTH_SCO -> "bluetooth sco"
+        8 -> "bluetooth a2dp"
+        USB_HEADSET -> "usb headset"
+        HEARING_AID -> "hearing aid"
+        BLE_HEADSET -> "ble headset"
+        27 -> "ble speaker"
+        else -> "type $type"
+    }
+
+    /** An AudioManager.MODE_* for the log. */
+    fun modeName(mode: Int): String = when (mode) {
+        0 -> "normal"
+        1 -> "ringtone"
+        2 -> "phone call"
+        3 -> "communication"
+        else -> "mode $mode"
+    }
 
     /** The type to select among [available]: the first headset, else the speaker or the earpiece by [speaker]; null when none fits. */
     fun choose(available: List<Int>, speaker: Boolean): Int? =

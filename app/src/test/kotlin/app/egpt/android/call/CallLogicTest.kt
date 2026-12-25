@@ -44,6 +44,13 @@ class CallLogicTest {
         assertEquals(true, t.line().endsWith("transcribed -, first words -, speaking - (s)"))
     }
 
+    @Test fun theLogNamesOnlyTheKindOfDevice() {
+        assertEquals("bluetooth sco", Route.name(Route.BLUETOOTH_SCO))
+        assertEquals("none", Route.name(null))
+        assertEquals("type 99", Route.name(99))
+        assertEquals("communication", Route.modeName(3))
+    }
+
     @Test fun aHeadsetWinsThenTheSpeakerOrTheEarpiece() {
         assertEquals(Route.BLUETOOTH_SCO, Route.choose(listOf(Route.EARPIECE, Route.SPEAKER, Route.BLUETOOTH_SCO), true))
         assertEquals(Route.WIRED_HEADSET, Route.choose(listOf(Route.EARPIECE, Route.SPEAKER, Route.WIRED_HEADSET), false))
