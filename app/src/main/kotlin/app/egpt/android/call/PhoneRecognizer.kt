@@ -176,6 +176,8 @@ class PhoneSession(private val ctx: Context, private val plan: SttPlan, private 
     private fun finish(failure: String?, text: String = "", score: Float? = null) {
         if (!finished.compareAndSet(false, true)) return
         closeAudio()
+        // A session with one fixed language is in that language, whatever it says it detected.
+        if (!plan.switch) detected = ""
         val lang = SttLangs.lang(detected.ifBlank { plan.primary })
         val wrong = detected.isNotBlank() && lang != SttLangs.lang(plan.primary) && switchResult != SpeechRecognizer.LANGUAGE_SWITCH_RESULT_SUCCEEDED
         if (failure != null) cb.failed(failure) else cb.done(SttFinal(text, score, lang, wrong, fedMs))

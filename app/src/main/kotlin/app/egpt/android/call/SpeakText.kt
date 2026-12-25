@@ -105,21 +105,45 @@ object SpeakText {
         "you're that's what's there's can't").split(" ").toSet()
     private val words = Regex("[\\p{L}']+")
 
-    /** "es" or "en" for a sentence that shows it, null when it does not (a name, a number, one word both share). */
-    fun lang(sentence: String): String? {
-        var es = 0
-        var en = 0
-        for (m in words.findAll(sentence.lowercase())) {
-            val w = m.value
-            if (w in esWords) es++
-            if (w in enWords) en++
-        }
-        for (ch in sentence) if (ch in "\u00F1\u00BF\u00A1\u00E1\u00E9\u00ED\u00F3\u00FA\u00FC\u00D1\u00C1\u00C9\u00CD\u00D3\u00DA") es += 2
+    /** "es" or "en" for a text that shows it, null when it does not (a name, a number, one word both share). */
+    fun lang(text: String): String? {
+        val (es, en) = score(text)
         return when {
             es > en -> "es"
             en > es -> "en"
             else -> null
         }
+    }
+
+    /** The voice for a [sentence] of an answer in [answer]: the other one only when the sentence is long enough and plainly in it. */
+    fun voice(sentence: String, answer: String): String {
+        if (words.findAll(sentence).count() < CLEAR_WORDS) return answer
+        val (es, en) = score(sentence)
+        return if (es - en >= CLEAR_LEAD) "es" else if (en - es >= CLEAR_LEAD) "en" else answer
+    }
+
+    private const val CLEAR_WORDS = 4
+    private const val CLEAR_LEAD = 2
+    private const val ES_LETTERS = "\u00F1\u00E1\u00E9\u00ED\u00F3\u00FA\u00FC\u00D1\u00C1\u00C9\u00CD\u00D3\u00DA"
+
+    private fun score(text: String): Pair<Int, Int> {
+        var es = 2 * text.count { it == '\u00BF' || it == '\u00A1' }
+        var en = 0
+        for (m in words.findAll(text)) {
+            if (isName(text, m)) continue
+            val w = m.value.lowercase()
+            if (w in esWords) es++
+            if (w in enWords) en++
+            es += 2 * m.value.count { it in ES_LETTERS }
+        }
+        return es to en
+    }
+
+    /** A capital inside a sentence is a name, which says nothing about the language ("I" apart). */
+    private fun isName(text: String, m: MatchResult): Boolean {
+        if (!m.value[0].isUpperCase() || m.value == "I" || m.value.startsWith("I'")) return false
+        val before = text.substring(0, m.range.first).trimEnd(' ', '"', '(', '\u00AB', '\u201C')
+        return before.isNotEmpty() && before.last() !in ".!?\u2026:\u00BF\u00A1\n"
     }
 }
 

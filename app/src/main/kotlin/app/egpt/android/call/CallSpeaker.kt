@@ -27,6 +27,8 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
         fun engineFailed()
         /** A line for the log: never what is said. */
         fun log(what: String)
+        /** Where the sound goes now and how loud, for the log. */
+        fun output(): String
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -149,7 +151,7 @@ class CallSpeaker(private val ctx: Context, private val events: Events) {
             runningLen = text.length
             audioBytes.set(0); audioFor = null
             running = id
-            events.log("reading started (${text.length} chars, $lang)")
+            events.log("reading started (${text.length} chars, $lang; ${events.output()})")
             if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.ERROR) {
                 events.log("speech engine refused to read")
                 running = null
