@@ -52,52 +52,58 @@ fun MarkdownPreview(source: String, onToggle: (Int) -> Unit, modifier: Modifier 
     var galleryAt by remember { mutableStateOf<Int?>(null) }
     if (api != null) galleryAt?.let { ImageGallery(gallery, it, api) { galleryAt = null } }
     Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (b in blocks) when (b) {
-            is Block.Heading -> Text(
-                spans(b.spans),
-                style = when (b.level) {
-                    1 -> MaterialTheme.typography.headlineMedium
-                    2 -> MaterialTheme.typography.headlineSmall
-                    3 -> MaterialTheme.typography.titleLarge
-                    else -> MaterialTheme.typography.titleMedium
-                },
-                fontWeight = FontWeight.Bold
-            )
-            is Block.Para -> Text(spans(b.spans), style = MaterialTheme.typography.bodyLarge)
-            is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                Text("\u2022 ", style = MaterialTheme.typography.bodyLarge)
-                Text(spans(b.spans), style = MaterialTheme.typography.bodyLarge)
-            }
-            is Block.Numbered -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
-                Text(b.number + ". ", style = MaterialTheme.typography.bodyLarge)
-                Text(spans(b.spans), style = MaterialTheme.typography.bodyLarge)
-            }
-            is Block.Check -> Row(Modifier.padding(start = (b.indent * 16).dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(b.checked, { onToggle(b.line) })
-                Text(spans(b.spans), style = MaterialTheme.typography.bodyLarge)
-            }
-            is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-                Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
-                Text(spans(b.spans), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
-            }
-            is Block.Code -> Text(
-                b.text,
-                Modifier.fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
-                    .horizontalScroll(rememberScrollState())
-                    .padding(10.dp),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.bodyMedium,
-                softWrap = false
-            )
-            is Block.Image -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } }
-            Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        MarkdownBlocks(blocks, onToggle) { b -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } } }
+    }
+}
+
+/** The blocks, into the caller's column. Without [links] a link is its text only; without [onToggle] a checkbox is inert. */
+@Composable
+fun MarkdownBlocks(blocks: List<Block>, onToggle: ((Int) -> Unit)?, links: Boolean = true, image: @Composable (Block.Image) -> Unit) {
+    for (b in blocks) when (b) {
+        is Block.Heading -> Text(
+            spans(b.spans, links),
+            style = when (b.level) {
+                1 -> MaterialTheme.typography.headlineMedium
+                2 -> MaterialTheme.typography.headlineSmall
+                3 -> MaterialTheme.typography.titleLarge
+                else -> MaterialTheme.typography.titleMedium
+            },
+            fontWeight = FontWeight.Bold
+        )
+        is Block.Para -> Text(spans(b.spans, links), style = MaterialTheme.typography.bodyLarge)
+        is Block.Bullet -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
+            Text("\u2022 ", style = MaterialTheme.typography.bodyLarge)
+            Text(spans(b.spans, links), style = MaterialTheme.typography.bodyLarge)
         }
+        is Block.Numbered -> Row(Modifier.padding(start = (b.indent * 16).dp)) {
+            Text(b.number + ". ", style = MaterialTheme.typography.bodyLarge)
+            Text(spans(b.spans, links), style = MaterialTheme.typography.bodyLarge)
+        }
+        is Block.Check -> Row(Modifier.padding(start = (b.indent * 16).dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(b.checked, onToggle?.let { toggle -> { _: Boolean -> toggle(b.line) } })
+            Text(spans(b.spans, links), style = MaterialTheme.typography.bodyLarge)
+        }
+        is Block.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
+            Box(Modifier.width(3.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outline))
+            Text(spans(b.spans, links), Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic)
+        }
+        is Block.Code -> Text(
+            b.text,
+            Modifier.fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(10.dp),
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.bodyMedium,
+            softWrap = false
+        )
+        is Block.Image -> image(b)
+        Block.Rule -> HorizontalDivider(Modifier.padding(vertical = 4.dp))
     }
 }
 
 @Composable
-private fun spans(list: List<Span>): AnnotatedString {
+private fun spans(list: List<Span>, links: Boolean): AnnotatedString {
     val codeBg = MaterialTheme.colorScheme.surfaceVariant
     val linkColor = MaterialTheme.colorScheme.primary
     return buildAnnotatedString {
@@ -108,7 +114,7 @@ private fun spans(list: List<Span>): AnnotatedString {
                 fontFamily = if (s.code) FontFamily.Monospace else null,
                 background = if (s.code) codeBg else Color.Unspecified
             )
-            if (s.link != null) {
+            if (s.link != null && links) {
                 val linkStyle = TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline))
                 withLink(LinkAnnotation.Url(s.link, linkStyle)) { withStyle(style) { append(s.text) } }
             } else withStyle(style) { append(s.text) }
