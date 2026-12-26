@@ -1,5 +1,6 @@
 package app.egpt.android.call
 
+import app.egpt.android.ui.cleanBeingText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -127,6 +128,28 @@ class SpeakTextTest {
         val p = SpeechPlanner("wren")
         assertEquals(listOf("Sí.", "Es el lunes."), p.update("Sí. Es el lunes. S", false))
         assertEquals(listOf("Sí."), p.update("Sí. Es el lunes. Sí.", true))
+    }
+
+    private val drawing = "```\n  +---+\n  O   |\n /|\\  |\n      |\n=========\n```"
+
+    @Test fun aDrawingIsNeverSaidAndWhatSurroundsItIsSaidOnce() {
+        val whole = "Here is the board.\n$drawing\nPick a letter."
+        val p = SpeechPlanner("wren")
+        val said = ArrayList<String>()
+        for (n in 1..whole.length) said += p.update(whole.substring(0, n), false)
+        said += p.update(whole, true)
+        assertEquals(listOf("Here is the board.", "Pick a letter."), said)
+    }
+
+    @Test fun anAnswerThatIsOnlyADrawingSaysNothing() {
+        val p = SpeechPlanner("wren")
+        for (n in 1..drawing.length) assertEquals(emptyList<String>(), p.update(drawing.substring(0, n), false))
+        assertEquals(emptyList<String>(), p.update(drawing, true))
+    }
+
+    @Test fun theScreenTextKeepsTheShapeOfADrawing() {
+        assertEquals("  O\n\n /|", cleanBeingText("\n  O\n\n /|\n", "wren"))
+        assertEquals(drawing, cleanBeingText("\uD83D\uDC19 wren:\n$drawing", "wren"))
     }
 
     @Test fun halfWrittenMarkupIsNotSaid() {

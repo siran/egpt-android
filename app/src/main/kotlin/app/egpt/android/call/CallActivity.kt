@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,8 +45,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
 import app.egpt.android.R
+import app.egpt.android.notes.MarkdownParse
 import app.egpt.android.ui.EgptTheme
 import app.egpt.android.ui.Lang
+import app.egpt.android.ui.MarkdownBlocks
 import app.egpt.android.voice.VoiceState
 import kotlinx.coroutines.delay
 
@@ -116,7 +120,9 @@ private fun CallScreen(asking: Boolean, close: () -> Unit) {
             if (ui.phase == Phase.Paused && ui.pauseLine != 0) Text(stringResource(ui.pauseLine), style = MaterialTheme.typography.bodyLarge)
             LinearProgressIndicator(progress = { ui.level }, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).height(8.dp))
             if (ui.note.isNotBlank()) Text(ui.note, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+            val scroll = rememberScrollState()
+            LaunchedEffect(ui.answerId) { scroll.scrollTo(0) }
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(vertical = 8.dp)) {
                 if (ui.waiting.isNotEmpty()) {
                     Text(stringResource(R.string.call_waiting), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     ui.waiting.forEach { Text("\u2022 $it", style = MaterialTheme.typography.bodyLarge) }
@@ -129,19 +135,19 @@ private fun CallScreen(asking: Boolean, close: () -> Unit) {
                 }
                 if (ui.answer.isNotBlank()) {
                     Text(ui.being, style = MaterialTheme.typography.labelMedium)
-                    Text(ui.answer, style = MaterialTheme.typography.bodyLarge)
+                    key(ui.answerId) { Answer(ui.answer) }
                 }
             }
             if (ui.phase == Phase.Paused) Button(onClick = { run(CallService.ACTION_RESUME) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.call_resume)) }
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { run(CallService.ACTION_MUTE) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (ui.muted) R.string.call_unmute else R.string.call_mute), maxLines = 1)
+                OutlinedButton(onClick = { run(CallService.ACTION_MUTE) }, modifier = Modifier.weight(1f), contentPadding = narrow) {
+                    ButtonLabel(stringResource(if (ui.muted) R.string.call_unmute else R.string.call_mute))
                 }
-                OutlinedButton(onClick = { run(CallService.ACTION_SPEAKER) }, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(if (ui.speaker) R.string.call_earpiece else R.string.call_speaker), maxLines = 1)
+                OutlinedButton(onClick = { run(CallService.ACTION_SPEAKER) }, modifier = Modifier.weight(1f), contentPadding = narrow) {
+                    ButtonLabel(stringResource(if (ui.speaker) R.string.call_earpiece else R.string.call_speaker))
                 }
-                OutlinedButton(onClick = { run(CallService.ACTION_INTERRUPT) }, enabled = ui.phase == Phase.Speaking, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.call_interrupt), maxLines = 1)
+                OutlinedButton(onClick = { run(CallService.ACTION_INTERRUPT) }, enabled = ui.phase == Phase.Speaking, modifier = Modifier.weight(1f), contentPadding = narrow) {
+                    ButtonLabel(stringResource(R.string.call_interrupt))
                 }
             }
             Button(
@@ -151,6 +157,24 @@ private fun CallScreen(asking: Boolean, close: () -> Unit) {
             ) { Text(stringResource(R.string.call_hangup)) }
         }
     }
+}
+
+/** The answer as it is written: a drawing in a code block keeps its shape. Its own function, so the level meter does not redraw it. */
+@Composable
+private fun Answer(text: String) {
+    val blocks = remember(text) { MarkdownParse.blocks(text) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MarkdownBlocks(blocks, onToggle = null, links = false) { Text("\uD83D\uDDBC " + it.alt, style = MaterialTheme.typography.bodyLarge) }
+    }
+}
+
+private val narrow = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+
+/** One line, made smaller only while it does not fit its button. */
+@Composable
+private fun ButtonLabel(text: String) {
+    var size by remember(text) { mutableStateOf(14.sp) }
+    Text(text, fontSize = size, maxLines = 1, softWrap = false, onTextLayout = { if (it.hasVisualOverflow && size.value > 9f) size = (size.value - 0.5f).sp })
 }
 
 private fun phaseLabel(p: Phase, muted: Boolean): Int = when (p) {

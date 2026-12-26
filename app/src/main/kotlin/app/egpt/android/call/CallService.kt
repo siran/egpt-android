@@ -43,6 +43,7 @@ import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.Notifier
 import app.egpt.android.ui.Lang
+import app.egpt.android.ui.cleanBeingText
 import app.egpt.android.ui.detectTextLocale
 import app.egpt.android.voice.VoiceState
 import kotlinx.coroutines.CoroutineScope
@@ -114,6 +115,7 @@ class CallService : Service() {
 
     private val turns = HashMap<String, CallTimings>()
     private val planners = HashMap<String, SpeechPlanner>()
+    private val drawn = HashMap<String, String>()
     private val silenced = HashSet<String>()
     @Volatile private var lastLang = "en"
     private var waitBase = 0L
@@ -748,26 +750,33 @@ class CallService : Service() {
         if (l.from != tgt.being || l.kind == "work" || l.id in (feed?.before ?: emptySet<String>()) || l.id in silenced) return
         val planner = planners.getOrPut(l.id) { SpeechPlanner(tgt.being) }
         val out = planner.update(l.text, l.done)
-        if (out.isEmpty()) return
+        // A drawing is never spoken, but it is shown, and it is an answer.
+        if (out.isEmpty() && ("```" !in l.text || drawn[l.id] == l.text)) return
+        drawn[l.id] = l.text
         for (t in turns.values) if (t.sent > 0 && t.firstWords == 0L) t.firstWords = now
         awaiting = 0
         if (said.isNotEmpty()) { said.clear(); publishSaid() }
         val whole = SpeakText.clean(l.text, tgt.being, l.done)
-        val shownText = whole.replace('\n', ' ').take(600)
-        CallHub.update { it.copy(answer = shownText) }
-        speakQueue.trySend(out to whole)
+        val shownText = cleanBeingText(l.text, tgt.being).take(4000)
+        CallHub.update { it.copy(answer = shownText, answerId = l.id) }
+        if (out.isNotEmpty()) speakQueue.trySend(out to whole)
+        // Nothing to say: no speech will start to close the turn's timing.
+        else if (l.done && whole.isEmpty()) closeTimings()
         refresh()
     }
 
     private fun answerStarted() {
-        val now = SystemClock.elapsedRealtime()
+        closeTimings(SystemClock.elapsedRealtime())
+        sync()
+    }
+
+    private fun closeTimings(spokeAt: Long = 0L) {
         val done = turns.entries.filter { it.value.firstWords > 0 && it.value.speechStart == 0L }
         for ((name, t) in done) {
-            t.speechStart = now
+            t.speechStart = spokeAt
             log(t.line())
             turns.remove(name)
         }
-        sync()
     }
 
     private suspend fun langOf(s: String): String {
