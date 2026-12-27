@@ -33,6 +33,27 @@ class PhotoLocationLogicTest {
         assertEquals(Plan.AS_IS, plan(scheme = null))
     }
 
+    @Test fun aLocalPickerUriCarriesTheMediaStoreId() {
+        fun id(path: String, authority: String = "media") = PhotoLocationLogic.pickerId(authority, path.split('/'))
+        val local = "com.android.providers.media.photopicker"
+        assertEquals(1000000123L, id("picker/0/$local/media/1000000123"))
+        assertEquals(7L, id("picker_get_content/0/$local/media/7"))
+        assertEquals(null, id("picker/0/com.example.fake.cloud/media/7"))
+        assertEquals(null, id("picker/0/$local/media/abc"))
+        assertEquals(null, id("external/images/media/7"))
+        assertEquals(null, id("picker/0/$local/media/7", authority = "com.example.fake"))
+    }
+
+    @Test fun theSamePhotoHasTheSameSizeAndNameOrDate() {
+        val picked = PhotoLocationLogic.Facts("7.jpg", 100, 5000)
+        fun same(other: PhotoLocationLogic.Facts) = PhotoLocationLogic.samePhoto(picked, other)
+        assertTrue(same(PhotoLocationLogic.Facts("IMG_1.jpg", 100, 5000)))
+        assertTrue(same(PhotoLocationLogic.Facts("7.jpg", 100, 0)))
+        assertFalse(same(PhotoLocationLogic.Facts("7.jpg", 99, 5000)))
+        assertFalse(same(PhotoLocationLogic.Facts("IMG_1.jpg", 100, 6000)))
+        assertFalse(PhotoLocationLogic.samePhoto(PhotoLocationLogic.Facts(null, 0, 0), PhotoLocationLogic.Facts(null, 0, 0)))
+    }
+
     @Test fun chooserCopiesImagesOnly() {
         assertTrue(PhotoLocationLogic.copyForChooser("image/heic"))
         assertFalse(PhotoLocationLogic.copyForChooser("video/mp4"))

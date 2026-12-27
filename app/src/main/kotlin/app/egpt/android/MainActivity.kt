@@ -87,6 +87,7 @@ import app.egpt.android.ui.DiaryScreen
 import app.egpt.android.ui.LinksScreen
 import app.egpt.android.ui.WebTab
 import app.egpt.android.ui.SettingsPage
+import app.egpt.android.ui.SettingsRoute
 import app.egpt.android.ui.SettingsScreen
 import app.egpt.android.ui.NoteEditScreen
 import app.egpt.android.ui.NotesScreen
@@ -125,7 +126,7 @@ private fun RowScope.TabBarItem(selected: Boolean, onClick: () -> Unit, label: @
     }
 }
 
-/** Detail screens on top of the tabs: "note:<id or empty>", "status", "phone", "page:<route>" (a page the node serves). */
+/** Detail screens on top of the tabs: "note:<id or empty>", "status:<node>", "phone", "page:<node>/<route>" (a page the node serves). */
 class MainActivity : ComponentActivity() {
     private var vmRef: AppViewModel? = null
     private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vmRef?.micResult(it) }
@@ -341,6 +342,9 @@ private fun Root(vm: AppViewModel) {
     BackHandler(enabled = detail != null) {
         detail = null
     }
+    // Chats stays composed under the other tabs so its page is never rebuilt; hidden, it draws nothing and takes no input.
+    val chatsUp = tab == Tab.Chats.name && detail == null && pluginName == null
+    var chatHidesBar by remember { mutableStateOf(false) }
 
     ShareDialog(vm) { id -> tab = Tab.Notes.name; detail = "note:$id" }
     UpdateDialog(vm)
@@ -348,7 +352,7 @@ private fun Root(vm: AppViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (detail == null) TabBar {
+            if (detail == null && !(chatsUp && chatHidesBar)) TabBar {
                 Tab.entries.forEach {
                     TabBarItem(selected = tab == it.name, onClick = { if (it == Tab.Chats) vm.showList(); tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
                 }
@@ -371,21 +375,22 @@ private fun Root(vm: AppViewModel) {
                 if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            // Chats stays composed under the other tabs so its page is never rebuilt; hidden, it draws nothing and takes no input.
-            val chatsUp = tab == Tab.Chats.name && d == null && pluginName == null
             Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
             Box(Modifier.fillMaxSize().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
-                WebTab(vm, active = chatsUp)
+                WebTab(vm, active = chatsUp) { chatHidesBar = it }
                 if (!chatsUp) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                 })
             }
             Column(Modifier.fillMaxSize()) {
             when {
-                d == "status" -> StatusScreen(vm) { detail = null }
+                d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
                 d == "diary" -> DiaryScreen(vm, { detail = "note:$it" }) { detail = null }
-                d != null && d.startsWith("page:") -> SettingsPage(vm, d.removePrefix("page:")) { detail = null }
+                d != null && SettingsRoute.pageOf(d) != null -> {
+                    val (node, route) = SettingsRoute.pageOf(d)!!
+                    SettingsPage(vm, node, route) { detail = null }
+                }
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
                 tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
@@ -394,7 +399,7 @@ private fun Root(vm: AppViewModel) {
                 tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
                 tab == Tab.Chats.name -> {}
                 else -> saveHolder.SaveableStateProvider("settings") {
-                    SettingsScreen(vm, { detail = "status" }, { detail = "phone" }) { detail = "page:$it" }
+                    SettingsScreen(vm, { detail = SettingsRoute.status(it) }, { detail = "phone" }) { node, route -> detail = SettingsRoute.page(node, route) }
                 }
             }
             }

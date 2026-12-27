@@ -43,6 +43,15 @@ import androidx.compose.ui.res.stringResource
 import app.egpt.android.R
 import app.egpt.android.call.CallPrefs
 
+/** Where the call sounds and where speech is written down, for the main screen. */
+@Composable
+internal fun callSummary(): String {
+    val ctx = LocalContext.current
+    val sound = stringResource(if (CallPrefs.speaker(ctx)) R.string.call_speaker else R.string.call_earpiece)
+    val words = if (CallPrefs.stt(ctx) == SttWay.Phone) stringResource(langName(CallPrefs.sttLang(ctx))) else stringResource(R.string.call_summary_node)
+    return "$sound, $words"
+}
+
 /** The rows of the call's settings: how long a silence ends what he says, and hearing him while the app speaks. */
 @Composable
 internal fun CallSettingsRows() {

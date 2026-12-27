@@ -3,6 +3,12 @@ package app.egpt.android.ui
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import android.Manifest
+import app.egpt.android.net.ChatInfo
+import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.Box
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -60,20 +66,10 @@ fun NotificationSettings(vm: AppViewModel) {
     var enabled by remember { mutableStateOf(prefs.enabled) }
     var muteDialog by remember { mutableStateOf(false) }
     val nodes by vm.nodes.collectAsState()
-    fun statusText(): String = buildString {
-        append(Diag.summary(ctx, EventsService.running))
-        nodes.forEach {
-            append("\n\n[").append(it.nodeName.ifBlank { it.url }).append("]\n")
-            append(Diag.summary(ctx, EventsService.running, it.id))
-        }
-    }
-    var diagnostics by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(statusText()) }
     fun isExempt() = ctx.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
     var exempt by remember { mutableStateOf(isExempt()) }
-    LaunchedEffect(nodes, diagnostics) {
+    LaunchedEffect(Unit) {
         while (true) {
-            if (diagnostics) status = statusText()
             exempt = isExempt()
             delay(1000)
         }
@@ -148,35 +144,56 @@ fun NotificationSettings(vm: AppViewModel) {
                 else try { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } catch (_: Exception) {}
             }
         }
-        TextButton(onClick = { diagnostics = !diagnostics }) { Text(stringResource(if (diagnostics) R.string.hide_diag else R.string.diag)) }
-        if (diagnostics) {
-            Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (enabled) OutlinedButton(onClick = { start() }) { Text(stringResource(R.string.retry)) }
-                OutlinedButton(onClick = {
-                    val r = Notifier.test(ctx)
-                    Diag.log(ctx, "test notification: $r")
-                    vm.info.value = r
-                }) { Text(stringResource(R.string.test)) }
-                OutlinedButton(onClick = {
-                    val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
-                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
-                    vm.info.value = ctx.getString(R.string.diag_copied)
-                }) { Text(stringResource(R.string.copy_diag)) }
-            }
-            Text(
-                stringResource(R.string.connection_note),
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
     }
     if (muteDialog) MuteDialog(vm, prefs) { muteDialog = false }
+}
+
+/** The event connection's state per node, with retry, a test notification and the report to copy. */
+@Composable
+internal fun ConnectionDiagnostics(vm: AppViewModel) {
+    val ctx = LocalContext.current
+    val nodes by vm.nodes.collectAsState()
+    fun statusText(): String = buildString {
+        append(Diag.summary(ctx, EventsService.running))
+        nodes.forEach {
+            append("\n\n[").append(it.nodeName.ifBlank { it.url }).append("]\n")
+            append(Diag.summary(ctx, EventsService.running, it.id))
+        }
+    }
+    var diagnostics by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf(statusText()) }
+    LaunchedEffect(nodes, diagnostics) {
+        while (diagnostics) {
+            status = statusText()
+            delay(1000)
+        }
+    }
+    TextButton(onClick = { diagnostics = !diagnostics }) { Text(stringResource(if (diagnostics) R.string.hide_diag else R.string.diag)) }
+    if (diagnostics) {
+        Text(status, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (NotifyPrefs(ctx).enabled) OutlinedButton(onClick = {
+                Notifications.start(ctx)?.let { vm.info.value = ctx.getString(R.string.start_failed, describeError(it)) }
+            }) { Text(stringResource(R.string.retry)) }
+            OutlinedButton(onClick = {
+                val r = Notifier.test(ctx)
+                Diag.log(ctx, "test notification: $r")
+                vm.info.value = r
+            }) { Text(stringResource(R.string.test)) }
+            OutlinedButton(onClick = {
+                val text = Diag.report(ctx, EventsService.running, vm.installedName, vm.installedCode)
+                ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("egpt diagnostics", text))
+                vm.info.value = ctx.getString(R.string.diag_copied)
+            }) { Text(stringResource(R.string.copy_diag)) }
+        }
+        Text(stringResource(R.string.connection_note), style = MaterialTheme.typography.bodySmall)
+    }
 }
 
 /** Label wraps in the remaining width; exactly one switch at the end. */
 @Composable
 internal fun LabelSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f).padding(end = 12.dp))
         Switch(checked = checked, onCheckedChange = onChange)
     }
@@ -184,18 +201,32 @@ internal fun LabelSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
 
 @Composable
 private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) {
-    val chats by vm.chats.collectAsState()
     var muted by remember { mutableStateOf(prefs.muted) }
-    val node by vm.pairing.collectAsState()
+    val nodes by vm.nodes.collectAsState()
+    val current by vm.pairing.collectAsState()
+    var picked by remember { mutableStateOf(current?.id) }
+    var choosing by remember { mutableStateOf(false) }
+    val node = nodes.firstOrNull { it.id == picked } ?: nodes.firstOrNull()
+    var loaded by remember(node?.id) { mutableStateOf<List<ChatInfo>?>(null) }
     fun key(chatId: String) = "${node?.id.orEmpty()}|$chatId"
-    LaunchedEffect(Unit) { vm.refreshChats() }
+    LaunchedEffect(node?.id) { loaded = node?.let { vm.chatsOf(it.id) }.orEmpty() }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.muted_chats)) },
         text = {
-            if (chats.isEmpty()) Text(stringResource(R.string.no_chats))
+            Column {
+            if (nodes.size > 1) Box {
+                TextButton(onClick = { choosing = true }) {
+                    Text(node?.nodeName.orEmpty().ifBlank { stringResource(R.string.node_default) })
+                    Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.switch_node))
+                }
+                DropdownMenu(choosing, { choosing = false }) { NodeMenuItems(vm, { picked = it }) { choosing = false } }
+            }
+            val chats = loaded
+            if (chats == null) Text(stringResource(R.string.loading))
+            else if (chats.isEmpty()) Text(stringResource(R.string.no_chats))
             LazyColumn {
-                items(chats, key = { it.id }) { c ->
+                items(chats.orEmpty(), key = { it.id }) { c ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = key(c.id) in muted, onCheckedChange = {
                             prefs.setMuted(key(c.id), it)
@@ -204,6 +235,7 @@ private fun MuteDialog(vm: AppViewModel, prefs: NotifyPrefs, close: () -> Unit) 
                         Text(c.display())
                     }
                 }
+            }
             }
         },
         confirmButton = { TextButton(onClick = close) { Text(stringResource(R.string.done)) } }

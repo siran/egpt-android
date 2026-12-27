@@ -1,15 +1,20 @@
 package app.egpt.android.ui
 
+import app.egpt.android.notify.NotifyState
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
 import android.speech.tts.TextToSpeech
 import java.util.Locale
 import android.speech.tts.UtteranceProgressListener
@@ -34,6 +39,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import app.egpt.android.media.PhotoOriginal
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.activity.result.contract.ActivityResultContracts
@@ -133,6 +139,8 @@ open class NativeBridge(
     protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
+    /** The page shows an open chat, as it last said through [viewing]. */
+    val chatOpen = MutableStateFlow(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<String, String, Locale?>? = null
@@ -164,7 +172,11 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun viewing(chatId: String?) {
-        if (onNode()) vm.setViewing(nodeId, chatId)
+        if (!onNode()) return
+        vm.setViewing(nodeId, chatId)
+        val open = !chatId.isNullOrBlank() && chatId != "null"
+        // A page hidden with the app says null; kept, so the bar does not come and go on the way back.
+        if (open || NotifyState.foreground) chatOpen.value = open
     }
 
     /** The page's offline copy is in place (its service worker is active): from now on this node's page opens with no node. */
@@ -190,6 +202,10 @@ open class NativeBridge(
     /** The language of the app, "es" or "en": the choice in Settings, else the phone's. The page reads it before its own. */
     @JavascriptInterface
     fun lang(): String = if (onNode()) Lang.current(appContext) else ""
+
+    /** Settings, Photos: how a photo is sent, "standard", "hd" or "original". */
+    @JavascriptInterface
+    fun photoQuality(): String = if (onNode()) UiPrefs.photoQuality(appContext) else ""
 
     /** The theme chosen in Settings, as JSON with only the non-default keys: mode ("light"/"dark"), accent, accent2 ("#rrggbb"). */
     @JavascriptInterface
@@ -440,6 +456,10 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean): Ba
     else -> BackAction.NOTHING
 }
 
+/** The tab bar gives its room to an open chat: only while its page is the one on screen and up. */
+internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
+    chatsUp && state is WebState.Ready && chatOpen
+
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
 class WebHolder(
     private val appContext: Context,
@@ -466,6 +486,7 @@ class WebHolder(
             onClosePage = { scope.launch(Dispatchers.Main) { onSettingsClose?.invoke() } }
         )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
+    val chatOpen: StateFlow<Boolean> get() = bridge.chatOpen
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -474,6 +495,7 @@ class WebHolder(
     private var renewal: Job? = null
     private var retryLoadAfterRenew = false
     private var chooserCb: ValueCallback<Array<Uri>>? = null
+    private var captureFile: File? = null   // where the camera was asked to write
     private var micRequest: PermissionRequest? = null
 
     val state = MutableStateFlow<WebState>(WebState.Loading)
@@ -558,7 +580,10 @@ class WebHolder(
     fun deliverChooserResult(resultCode: Int, data: Intent?) {
         val cb = chooserCb
         chooserCb = null
+        val shot = captureFile
+        captureFile = null
         if (cb == null) { Diag.log(appContext, "file chooser: result with no pending callback"); return }
+        if (shot != null) { deliverCapture(cb, resultCode, shot); return }
         try {
             val files = if (resultCode == Activity.RESULT_OK) pickedFiles(resultCode, data) else null
             if (files == null || files.isEmpty()) {
@@ -580,6 +605,49 @@ class WebHolder(
             Diag.log(appContext, "file chooser: error ${t.javaClass.simpleName}: ${t.message}")
             try { cb.onReceiveValue(null) } catch (_: Throwable) {}
         }
+    }
+
+    /** The camera's photo, its location removed unless "Keep photo location" is on; if that fails, nothing is attached. */
+    private fun deliverCapture(cb: ValueCallback<Array<Uri>>, resultCode: Int, shot: File) {
+        if (resultCode != Activity.RESULT_OK || shot.length() == 0L) {
+            shot.delete()
+            cb.onReceiveValue(null)
+            return
+        }
+        scope.launch {
+            val out: Array<Uri>? = try {
+                if (!UiPrefs.keepPhotoLocation(appContext)) withContext(Dispatchers.IO) { PhotoOriginal.stripLocation(shot) }
+                arrayOf(captureUri(shot))
+            } catch (e: Exception) {
+                Diag.log(appContext, "camera: ${e.javaClass.simpleName}: ${e.message}")
+                shot.delete()
+                vm.error.value = Lang.wrap(appContext).getString(R.string.camera_attach_failed)
+                null
+            }
+            try { cb.onReceiveValue(out) } catch (_: Throwable) {}
+        }
+    }
+
+    private fun captureUri(file: File): Uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", file)
+
+    /** Android's photo picker, or what stands in for it on an older phone; no permission needed. */
+    private fun galleryIntent(many: Boolean): Intent {
+        val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+        return if (many) ActivityResultContracts.PickMultipleVisualMedia().createIntent(appContext, request)
+        else ActivityResultContracts.PickVisualMedia().createIntent(appContext, request)
+    }
+
+    /** The phone's camera app, writing to our cache; the app holds no CAMERA permission, so none is asked. */
+    private fun cameraIntent(): Intent {
+        val dir = File(appContext.cacheDir, "camera").apply { mkdirs() }
+        val old = System.currentTimeMillis() - 24L * 60 * 60 * 1000
+        dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
+        val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
+        val uri = captureUri(file)
+        captureFile = file
+        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            .apply { clipData = ClipData.newRawUri("", uri) }
     }
 
     /** Every file picked: several come in the clip data, which parseResult does not read. */
@@ -617,10 +685,17 @@ class WebHolder(
         val types = params.acceptTypes.orEmpty().flatMap { it.split(',') }.map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull {
             if (it.startsWith(".")) android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.removePrefix(".").lowercase()) else it
         }.distinct()
+        val many = params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        captureFile = null
+        when (PickedFiles.pick(types, params.isCaptureEnabled)) {
+            PickedFiles.Pick.GALLERY -> return galleryIntent(many)
+            PickedFiles.Pick.CAMERA -> return cameraIntent()
+            PickedFiles.Pick.FILE -> {}
+        }
         return Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).apply {
             type = if (types.size == 1) types[0] else "*/*"
             if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-            if (params.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            if (many) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         }
     }
 
@@ -754,6 +829,7 @@ class WebHolder(
                 note("page started $url")
                 failed = false
                 bridge.pageUrl = url
+                bridge.chatOpen.value = false
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -837,7 +913,7 @@ class WebHolder(
 }
 
 @Composable
-fun WebTab(vm: AppViewModel, active: Boolean = true) {
+fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> Unit = {}) {
     val chosen by vm.chatNode.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
@@ -871,6 +947,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
+        SideEffect { onHideTabBar(false) }
         if (active) OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
@@ -878,6 +955,8 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
+    val chatOpen by web.chatOpen.collectAsState()
+    SideEffect { onHideTabBar(tabBarHidden(active, webState, chatOpen)) }
     // The tab selected, another node's page left or come to, the app resumed.
     LifecycleResumeEffect(web, active) {
         if (active) web.tellShown()

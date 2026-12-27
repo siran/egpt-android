@@ -4,6 +4,7 @@ package app.egpt.android.media
 object PhotoLocationLogic {
     const val MEDIA_AUTHORITY = "media"
     const val MEDIA_DOCUMENTS = "com.android.providers.media.documents"
+    private const val LOCAL_PICKER = "com.android.providers.media.photopicker"
 
     enum class Plan {
         /** Use the Uri as it came. */
@@ -28,6 +29,24 @@ object PhotoLocationLogic {
             else -> Plan.AS_IS
         }
     }
+
+    /**
+     * The MediaStore id in a photo picker Uri of a photo on this phone
+     * (content://media/picker/<user>/com.android.providers.media.photopicker/media/<id>); null for any other, a cloud one too.
+     */
+    fun pickerId(authority: String?, segments: List<String>): Long? {
+        if (authority != MEDIA_AUTHORITY || segments.size != 5) return null
+        if (!segments[0].startsWith("picker") || segments[2] != LOCAL_PICKER || segments[3] != "media") return null
+        return segments[4].toLongOrNull()?.takeIf { it >= 0 }
+    }
+
+    /** What a photo says of itself; 0 or null: not told. */
+    data class Facts(val name: String?, val size: Long, val taken: Long)
+
+    /** The same size, and the same name or date taken. */
+    fun samePhoto(picked: Facts, stored: Facts): Boolean =
+        picked.size > 0 && picked.size == stored.size &&
+            ((!picked.name.isNullOrEmpty() && picked.name == stored.name) || (picked.taken > 0 && picked.taken == stored.taken))
 
     /** The Chats page reads a copy of images only; a video would be copied whole for nothing. */
     fun copyForChooser(mime: String?) = isImage(mime)
