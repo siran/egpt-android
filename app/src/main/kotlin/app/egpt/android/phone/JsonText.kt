@@ -44,7 +44,7 @@ object JsonText {
             c == '\n' -> sb.append("\\n")
             c == '\r' -> sb.append("\\r")
             c == '\t' -> sb.append("\\t")
-            c < ' ' -> sb.append(String.format("\\u%04x", c.code))
+            c < ' ' || c == '\u2028' || c == '\u2029' -> sb.append(String.format("\\u%04x", c.code))
             else -> sb.append(c)
         }
         sb.append('"')

@@ -67,11 +67,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.egpt.android.AppViewModel
 import app.egpt.android.net.ApiException
+import app.egpt.android.net.NodeBeings
+import app.egpt.android.net.NodeReads
+import app.egpt.android.net.ReadSlots
 import app.egpt.android.notify.Diag
 import app.egpt.android.net.describeError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -123,7 +129,7 @@ open class NativeBridge(
     protected val origin: String,
     private val renew: () -> Unit,
     private val appContext: Context,
-    private val evalJs: (String) -> Unit
+    protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
     private var tts: TextToSpeech? = null
@@ -279,7 +285,7 @@ open class NativeBridge(
         evalJs("window.egptSpoken && window.egptSpoken(" + org.json.JSONObject.quote(token) + (if (ok) "" else ", false") + ")")
 
     @Synchronized
-    fun shutdown() {
+    open fun shutdown() {
         tts?.shutdown(); tts = null; ttsReady = false; pending = null; current = null; lastId = null
     }
 }
@@ -302,13 +308,45 @@ internal fun chunk(text: String, max: Int): List<String> {
 
 /**
  * Main window only: also lets the page open a document window and draw the node selector in its own header
- * (nodeName, nodeCount, pickNode; headerHasNode(true) once it did, so the app hides its own row).
+ * (nodeName, nodeCount, pickNode), and gives the page that draws the one Chats list what it needs of the other nodes.
  */
 class MainBridge(
     vm: AppViewModel, nodeId: String, origin: String, renew: () -> Unit, appContext: Context, evalJs: (String) -> Unit,
-    private val nameOf: () -> String, private val countOf: () -> Int, private val onPick: () -> Unit, private val onHeader: (Boolean) -> Unit,
+    private val nameOf: () -> String, private val countOf: () -> Int, private val onPick: () -> Unit,
     private val settingsOpen: () -> Boolean, private val onClosePage: () -> Unit
 ) : NativeBridge(vm, nodeId, origin, renew, appContext, evalJs) {
+    private val reads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val slots = ReadSlots()
+
+    override fun shutdown() {
+        reads.cancel()
+        super.shutdown()
+    }
+
+    /** A GET of /app/[path] on a linked node; the answer is the window event egpt-node-read. */
+    @JavascriptInterface
+    fun nodeRead(node: String, path: String, id: String) {
+        if (!onNode()) return
+        evalJs(NodeReads.mark(id))
+        reads.launch {
+            val (status, body) = slots.run { vm.readNode(nodeId, node, path) }
+            evalJs(NodeReads.answer(id, status, body))
+        }
+    }
+
+    @JavascriptInterface
+    fun openChat(node: String, chatId: String, conversation: String) {
+        if (onNode()) vm.openChat(nodeId, node, chatId, conversation)
+    }
+
+    @JavascriptInterface
+    fun listNode(): String = if (onNode()) vm.listNode(nodeId) else ""
+
+    @JavascriptInterface
+    fun toList() {
+        if (onNode()) vm.toList(nodeId)
+    }
+
     @JavascriptInterface
     fun openWindow(url: String) {
         if (onNode()) vm.openWindow(nodeId, url)
@@ -341,10 +379,9 @@ class MainBridge(
         if (onNode() && countOf() > 1) onPick()
     }
 
+    /** Pages call it; the app draws no row over a page that is shown, whatever they say. */
     @JavascriptInterface
-    fun headerHasNode(on: Boolean) {
-        if (onNode()) onHeader(on)
-    }
+    fun headerHasNode(on: Boolean) {}
 
     /** True while the app's Settings shows this page: its Back is the app's (closePage). */
     @JavascriptInterface
@@ -367,8 +404,18 @@ sealed interface WebState {
     data class Failed(val message: String, val network: Boolean = true) : WebState
 }
 
-/** The app's own node row shows unless the page says it draws the selector and the page is what is on screen. */
-internal fun nodeRowShown(pageHasNode: Boolean, state: WebState): Boolean = !(pageHasNode && state is WebState.Ready)
+/** The app's own node row shows only when there is no page to choose from: it failed or was revoked. */
+internal fun nodeRowShown(state: WebState): Boolean = state is WebState.Failed || state is WebState.Revoked
+
+internal enum class BackAction { NOTHING, LIST, HISTORY }
+
+/** Android's Back in the Chats tab, once the page has said whether it [handled] it itself. */
+internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean): BackAction = when {
+    handled -> BackAction.NOTHING
+    !onList -> BackAction.LIST
+    canBack -> BackAction.HISTORY
+    else -> BackAction.NOTHING
+}
 
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
 class WebHolder(
@@ -382,8 +429,6 @@ class WebHolder(
 ) {
     private val origin = originOf(startUrl)
     private val contextWrapper = MutableContextWrapper(appContext)
-    /** The loaded page says it draws the node selector (egptNative.headerHasNode); false again on every new load or failure. */
-    val headerHasNode = MutableStateFlow(false)
     /** The page asked for the node list (egptNative.pickNode). */
     val nodeMenu = MutableStateFlow(false)
     /** Set while the app's Settings shows one of this node's pages: what its Back (egptNative.closePage) does. */
@@ -394,7 +439,6 @@ class WebHolder(
             nameOf = { vm.node(nodeId)?.nodeName.orEmpty().ifBlank { "node" } },
             countOf = { vm.nodes.value.size },
             onPick = { nodeMenu.value = true },
-            onHeader = { headerHasNode.value = it },
             settingsOpen = { onSettingsClose != null },
             onClosePage = { scope.launch(Dispatchers.Main) { onSettingsClose?.invoke() } }
         )
@@ -559,6 +603,25 @@ class WebHolder(
 
     fun goBack() { web?.goBack() }
 
+    private var askingBack = false
+
+    /** Asks the page to handle Back (window.egptBack); a page with none, or silent for 300 ms, did not. Main thread; one question at a time. */
+    fun askBack(then: (handled: Boolean) -> Unit) {
+        if (askingBack) return
+        val w = web
+        if (w == null || !pageLoaded) return then(false)
+        askingBack = true
+        var done = false
+        fun answer(handled: Boolean) {
+            if (done) return
+            done = true
+            askingBack = false
+            then(handled)
+        }
+        val late = scope.launch(Dispatchers.Main) { delay(300); answer(false) }
+        w.evaluateJavascript("!!(window.egptBack&&window.egptBack())") { late.cancel(); answer(it == "true") }
+    }
+
     private var shown = true
 
     /** Hide the page while another tab is up, keeping its layout and state (INVISIBLE, not detached). */
@@ -577,6 +640,13 @@ class WebHolder(
         val q = org.json.JSONObject.quote(hash)
         if (w != null && pageLoaded) w.evaluateJavascript(if (replace) "location.replace($q)" else "location.hash=$q", null)
         else pendingHash = hash
+    }
+
+    /** The Chats list: a page already on it is left as it is. */
+    fun showList() {
+        val w = web
+        if (w != null && pageLoaded) w.evaluateJavascript("if(location.hash&&location.hash!=='#/')location.replace('#/')", null)
+        else pendingHash = "#/"
     }
 
     /** Load the page again, so it asks the app for its language anew. */
@@ -655,7 +725,6 @@ class WebHolder(
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 note("page started $url")
                 failed = false
-                headerHasNode.value = false
                 bridge.pageUrl = url
             }
 
@@ -675,7 +744,6 @@ class WebHolder(
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, resp: WebResourceResponse) {
                 if (!request.isForMainFrame || resp.statusCode < 400) return
                 failed = true
-                headerHasNode.value = false
                 if (resp.statusCode == 401) {
                     if (pageLoaded) renew()
                     else if (!retried) { retried = true; retryLoadAfterRenew = true; renew() }
@@ -690,14 +758,12 @@ class WebHolder(
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
                 failed = true
-                headerHasNode.value = false
                 state.value = failState("${error.description} (code ${error.errorCode}) for ${request.url}")
             }
 
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 failed = true
-                headerHasNode.value = false
                 state.value = failState("TLS error: ${error.primaryError} for ${error.url}", false)
             }
         }
@@ -744,7 +810,7 @@ class WebHolder(
 
 @Composable
 fun WebTab(vm: AppViewModel, active: Boolean = true) {
-    val pairing by vm.pairing.collectAsState()
+    val chosen by vm.chatNode.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
     val draft by vm.offlineDraft.collectAsState()
@@ -759,12 +825,13 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     LaunchedEffect(active) { if (active) vm.probeNodes() }
     val allDown = nodes.isEmpty() || nodes.all { reach[it.id]?.up == false }
     val appContext = LocalContext.current
+    val list = NodeBeings.listNode(nodes)
+    val p = nodes.firstOrNull { it.id == chosen } ?: list
     // A node whose page has its offline copy keeps showing it; the offline notes screen is for one it never loaded.
-    val hasCopy = pairing?.let { UiPrefs.webReady(appContext, it.id) } == true
+    val hasCopy = p?.let { UiPrefs.webReady(appContext, it.id) } == true
     LaunchedEffect(allDown, draft.isBlank()) {
         if (allDown) vm.offlineActive.value = true else if (draft.isBlank()) vm.offlineActive.value = false
     }
-    val p = pairing
     val holder = p?.let { vm.webHolder(it) }
     val holderState = holder?.state?.collectAsState()?.value
     val up = p?.let { reach[it.id]?.up }
@@ -780,12 +847,24 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
         return
     }
     val web = vm.webHolder(p)
-    val pageHasNode by web.headerHasNode.collectAsState()
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
+    // Back asks the page first; then another node's page leads to the list, and the list node's goes back in its history.
+    // On the list node with no history it stays off, so Back leaves the app.
+    val onList = p.id == list?.id
+    val canBack by web.canBack.collectAsState()
+    BackHandler(enabled = active && (!onList || (canBack && webState is WebState.Ready))) {
+        web.askBack { handled ->
+            when (backAction(handled, onList, web.canBack.value)) {
+                BackAction.LIST -> vm.toList()
+                BackAction.HISTORY -> web.goBack()
+                BackAction.NOTHING -> {}
+            }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
-        if (nodeRowShown(pageHasNode, webState)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (nodeRowShown(webState)) Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = { if (nodes.size > 1) web.nodeMenu.value = true }) {
                 Text(p.nodeName.ifBlank { stringResource(R.string.node_default) })
                 if (nodes.size > 1) Icon(Icons.Filled.ArrowDropDown, contentDescription = stringResource(R.string.switch_node))
@@ -793,7 +872,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
         }
         // The page sizes itself to the WebView, so it must get exactly the space left under the switcher.
         Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-            androidx.compose.runtime.key(p.id) { WebContent(vm, web, pageBack = active) }
+            androidx.compose.runtime.key(p.id) { WebContent(vm, web, pageBack = false) }
             // The node list, from the row's button or the page's own selector: anchored at the page's top left.
             Box(Modifier.size(1.dp)) {
                 DropdownMenu(menu && nodes.size > 1, { web.nodeMenu.value = false }) {

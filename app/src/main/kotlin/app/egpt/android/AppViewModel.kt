@@ -38,6 +38,7 @@ import app.egpt.android.net.Conversation
 import app.egpt.android.net.FileInfo
 import app.egpt.android.net.Being
 import app.egpt.android.net.NodeBeings
+import app.egpt.android.net.NodeReads
 import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
 import app.egpt.android.net.ReachJudge
@@ -87,8 +88,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val nodes: StateFlow<List<Pairing>> = _nodes
 
     private val _pairing = MutableStateFlow(pairingStore.home())
-    /** The node currently selected in the Chats tab (home by default). */
+    /** The node selected last (home by default): what Settings and the other tabs use. */
     val pairing: StateFlow<Pairing?> = _pairing
+
+    private val _chatNode = MutableStateFlow<String?>(null)
+    /** The node whose page the Chats tab shows; null: the list node ([NodeBeings.listNode]). */
+    val chatNode: StateFlow<String?> = _chatNode
 
     val busy = MutableStateFlow(false)
     val error = MutableStateFlow<String?>(null)
@@ -228,26 +233,64 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** egptNative.nodeBeings() for a page of node [pageNode]. */
     fun nodeBeings(pageNode: String): String = NodeBeings.json(pageNode, _nodes.value, reach.value, knownBeings.value)
 
-    private var openingBeing = false
+    private var openingChat = false
 
-    /** The own chat with [handle] on node [nodeId], asked by a page of [pageNode]; the node shown changes only once it opened. */
+    /** The own chat with [handle] on node [nodeId], asked by a page of [pageNode]. */
     fun openBeing(pageNode: String, nodeId: String, handle: String) {
         viewModelScope.launch {
             val n = NodeBeings.target(pageNode, _nodes.value, nodeId, handle) ?: return@launch
-            if (openingBeing) return@launch
-            openingBeing = true
-            this@AppViewModel.run {
-                try {
-                    val chat = NodeApi(n.url, n.token).openChat(handle)
-                    if (node(n.id) == null) return@run
-                    selectNode(n.id)
-                    pendingChat.value = n.id to chat.id
-                } finally {
-                    openingBeing = false
-                }
+            openThere(n) { NodeApi(n.url, n.token).openChat(handle).id }
+        }
+    }
+
+    /** egptNative.openChat(): [chatId] of node [nodeId], or with none the chat on [conversation]. */
+    fun openChat(pageNode: String, nodeId: String, chatId: String, conversation: String) {
+        viewModelScope.launch {
+            val n = NodeBeings.linked(pageNode, _nodes.value, nodeId) ?: return@launch
+            if (chatId.isBlank() && conversation.isBlank()) return@launch
+            openThere(n) { chatId.ifBlank { NodeApi(n.url, n.token).openDoor(conversation).id } }
+        }
+    }
+
+    /** One at a time; the node shown changes only once the chat opened. */
+    private fun openThere(n: Pairing, chat: suspend () -> String) {
+        if (openingChat) return
+        openingChat = true
+        run {
+            try {
+                val id = chat()
+                if (node(n.id) == null) return@run
+                selectNode(n.id)
+                pendingChat.value = n.id to id
+            } finally {
+                openingChat = false
             }
         }
     }
+
+    /** egptNative.nodeRead(): status 0 and no body when refused. */
+    suspend fun readNode(pageNode: String, nodeId: String, path: String): Pair<Int, String> {
+        val n = NodeBeings.linked(pageNode, _nodes.value, nodeId)
+        if (n == null || !NodeReads.allowedPath(path)) return 0 to ""
+        return NodeApi(n.url, n.token).read(path)
+    }
+
+    /** egptNative.listNode(). */
+    fun listNode(pageNode: String): String =
+        if (NodeBeings.allowed(node(pageNode))) NodeBeings.listNode(_nodes.value)?.id.orEmpty() else ""
+
+    /** egptNative.toList(). */
+    fun toList(pageNode: String) {
+        if (NodeBeings.allowed(node(pageNode))) toList()
+    }
+
+    /** The one Chats list is to be brought up (the activity does it). */
+    val pendingList = MutableStateFlow(false)
+
+    fun toList() { pendingList.value = true }
+
+    /** The Chats tab goes back to the list node's page; the node selected for the other tabs stays. */
+    fun showList() { _chatNode.value = null }
 
     /** The beings strip would read differently: the pages that may ask for it are told. */
     private fun beingsChanged() {
@@ -299,6 +342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectNode(id: String) {
+        _chatNode.value = id
         if (_pairing.value?.id == id) return
         status.value = null
         chats.value = emptyList()
@@ -411,7 +455,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         holders.remove(node.id)?.destroy()
         val made = WebHolder(getApplication(), this, viewModelScope, url, node.id).also { holders[node.id] = it }
         while (holders.size > MAX_HOLDERS) {
-            val old = holders.keys.firstOrNull { it != node.id } ?: break
+            val list = NodeBeings.listNode(_nodes.value)?.id   // its page keeps its scroll and state
+            val old = holders.keys.firstOrNull { it != node.id && it != list } ?: break
             holders.remove(old)?.destroy()
         }
         return made

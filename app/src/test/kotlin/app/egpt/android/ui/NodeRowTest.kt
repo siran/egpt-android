@@ -5,17 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NodeRowTest {
-    @Test fun rowStaysUntilThePageSaysItDrawsTheSelector() {
-        assertTrue(nodeRowShown(false, WebState.Ready))
+    @Test fun noRowWhileLoadingOrOnScreen() {
+        assertFalse(nodeRowShown(WebState.Loading))
+        assertFalse(nodeRowShown(WebState.Ready))
     }
 
-    @Test fun rowGoesWhenThePageDrawsTheSelectorAndIsOnScreen() {
-        assertFalse(nodeRowShown(true, WebState.Ready))
-    }
-
-    @Test fun rowComesBackWhileLoadingFailedOrRevoked() {
-        assertTrue(nodeRowShown(true, WebState.Loading))
-        assertTrue(nodeRowShown(true, WebState.Failed("x")))
-        assertTrue(nodeRowShown(true, WebState.Revoked))
+    @Test fun rowWhenFailedOrRevoked() {
+        assertTrue(nodeRowShown(WebState.Failed("x")))
+        assertTrue(nodeRowShown(WebState.Revoked))
     }
 }

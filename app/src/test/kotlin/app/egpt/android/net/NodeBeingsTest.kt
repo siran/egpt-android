@@ -38,6 +38,21 @@ class NodeBeingsTest {
         assertNull(NodeBeings.target("a", nodes, "b", " "))
     }
 
+    @Test fun readingNeedsAnOperatorOnBothNodes() {
+        assertEquals("b", NodeBeings.linked("a", nodes, "b")?.id)
+        assertNull(NodeBeings.linked("a", nodes, "c"))
+        assertNull(NodeBeings.linked("c", nodes, "a"))
+        assertNull(NodeBeings.linked("a", nodes, "gone"))
+    }
+
+    @Test fun theListNodeIsHomeElseTheFirstOperatorOne() {
+        val guest = node("g", "guest")
+        assertEquals("b", NodeBeings.listNode(listOf(node("a"), node("b").copy(home = true)))?.id)
+        assertEquals("a", NodeBeings.listNode(listOf(guest.copy(home = true), node("a"), node("b")))?.id)
+        assertEquals("g", NodeBeings.listNode(listOf(node("h", "guest"), guest.copy(home = true)))?.id)
+        assertNull(NodeBeings.listNode(emptyList()))
+    }
+
     @Test fun seenMovingWhileUpIsNoChange() {
         val key = NodeBeings.changeKey(nodes, reach, beings)
         assertEquals(key, NodeBeings.changeKey(nodes, reach + ("a" to Reach(true, 999)), beings))
