@@ -346,7 +346,7 @@
     <string name="photos">Fotos</string>
     <string name="photo_quality">Calidad de las fotos</string>
     <string name="photo_quality_standard">Estándar (1600 px)</string>
-    <string name="photo_quality_hd">HD (4096 px)</string>
+    <string name="photo_quality_hd">HD (2560 px)</string>
     <string name="photo_quality_original">Original, como archivo</string>
     <string name="camera_attach_failed">No se pudo preparar la foto, así que no se adjuntó.</string>
     <string name="keep_photo_location">Conservar la ubicación de las fotos</string>
