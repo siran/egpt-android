@@ -1,6 +1,5 @@
 package app.egpt.android.ui
 
-import app.egpt.android.notify.NotifyState
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
@@ -143,7 +142,7 @@ open class NativeBridge(
     protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
-    /** The page shows an open chat, as it last said through [viewing]. */
+    /** The page shows an open chat, by its address ([showsChat]). */
     val chatOpen = MutableStateFlow(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -195,9 +194,6 @@ open class NativeBridge(
     fun viewing(chatId: String?) {
         if (!onNode()) return
         vm.setViewing(nodeId, chatId)
-        val open = !chatId.isNullOrBlank() && chatId != "null"
-        // A page hidden with the app says null; kept, so the bar does not come and go on the way back.
-        if (open || NotifyState.foreground) chatOpen.value = open
     }
 
     /** The page's offline copy is in place (its service worker is active): from now on this node's page opens with no node. */
@@ -485,6 +481,9 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean, toD
     canBack -> BackAction.HISTORY
     else -> BackAction.NOTHING
 }
+
+/** A chat's own page. Every move inside the page changes its address, so nothing has to be said or waited for. */
+internal fun showsChat(url: String): Boolean = url.substringAfter('#', "").startsWith("/chat/")
 
 /** The tab bar gives its room to an open chat: only while its page is the one on screen and up. */
 internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
@@ -888,11 +887,12 @@ class WebHolder(
                 note("page started $url")
                 failed = false
                 bridge.pageUrl = url
-                bridge.chatOpen.value = false
+                bridge.chatOpen.value = showsChat(url)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 bridge.pageUrl = url
+                bridge.chatOpen.value = showsChat(url)
                 _canBack.value = view.canGoBack()
             }
 
