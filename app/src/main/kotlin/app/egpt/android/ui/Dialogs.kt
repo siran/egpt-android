@@ -5,6 +5,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -23,6 +24,7 @@ import app.egpt.android.data.Pairing
 import app.egpt.android.links.LinkCleaner
 import app.egpt.android.target.Recipient
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -131,10 +133,10 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
     if (draft.picking) {
         ShareDestDialog(
-            vm, s, links = isLink || s.logged > 0, notes = s.uris.isEmpty() && text.isNotBlank(),
+            vm, s, links = !draft.direct && (isLink || s.logged > 0), notes = s.uris.isEmpty() && text.isNotBlank(),
             onLinks = { draft.picking = false; close() },
             onNote = { draft.picking = false; onNewNote(vm.newNoteFromShare(text)) },
-            onDismiss = { draft.picking = false; draft.group = null; draft.to = null }
+            onDismiss = { if (draft.direct) close() else { draft.picking = false; draft.group = null; draft.to = null } }
         )
         return
     }
@@ -159,6 +161,16 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                         maxLines = 4, modifier = Modifier.fillMaxWidth()
                     )
                     s.source?.let { Text(stringResource(R.string.from_app, it), style = MaterialTheme.typography.labelSmall) }
+                }
+                if (pairing.isNotEmpty()) Button(
+                    onClick = {
+                        if (noteable) vm.saveLinkNote(s, note)
+                        if (draft.note.isBlank()) draft.note = note
+                        draft.picking = true
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                ) { Text(stringResource(R.string.share_send_to)) }
+                if (isLink) {
                     TextButton(onClick = { vm.copyText(text); close() }) { Text(stringResource(R.string.copy)) }
                     TextButton(onClick = { vm.shareText(text); close() }) { Text(stringResource(R.string.share_again)) }
                 }
@@ -167,7 +179,7 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                     if (s.uris.isEmpty() && text.isNotBlank()) {
                         TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
                     }
-                } else TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); draft.picking = true }) { Text(stringResource(R.string.share_send_to)) }
+                }
             }
         },
         confirmButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.close)) } }

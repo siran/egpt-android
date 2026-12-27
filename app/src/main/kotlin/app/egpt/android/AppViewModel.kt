@@ -875,6 +875,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Android's chooser with the text; eGPT itself is left out of it. */
+    /** A saved link to a being or a group: straight to the destinations. */
+    fun sendLink(url: String) {
+        share(Shared(url, emptyList()))
+        shareDraft.direct = true
+        shareDraft.picking = true
+    }
+
     fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         val chooser = Intent.createChooser(send, null)
@@ -1053,6 +1060,8 @@ data class OpenAt(val node: String, val chat: String, val hit: String? = null, v
 /** Where the share dialog is for one share, and what was written in it. */
 class ShareDraft {
     val seed = UUID.randomUUID().toString()
+    /** Begun at the destinations ([AppViewModel.sendLink]): leaving them ends the share. */
+    var direct = false
     var picking by mutableStateOf(false)
     var group by mutableStateOf<GroupDest?>(null)
     var to by mutableStateOf<ShareTo?>(null)
