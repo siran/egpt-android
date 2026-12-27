@@ -1,5 +1,6 @@
 package app.egpt.android.notes
 
+import app.egpt.android.links.LinkDisplay
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -22,6 +23,9 @@ data class DiaryItem(
     val chatId: String? = null,
     val hit: String? = null
 )
+
+/** A chat of a day's timeline, to filter it by. */
+data class DiaryChat(val key: String, val label: String)
 
 /** What the screen has of a timeline: [items] null when there is none to show; [fresh] false when it is the saved copy. */
 data class DiaryResult(val items: List<DiaryItem>?, val fresh: Boolean)
@@ -71,6 +75,18 @@ object DiaryLogic {
 
     /** The timeline newest first, whatever order it came in. */
     fun newestFirst(items: List<DiaryItem>): List<DiaryItem> = items.sortedByDescending { it.ts }
+
+    fun chatKey(i: DiaryItem): String? = i.chatId ?: i.chatTitle
+
+    /** The chats of [items], the one heard last first; two of the same name are told apart by their network. */
+    fun chatsOf(items: List<DiaryItem>): List<DiaryChat> {
+        val seen = newestFirst(items).filter { !it.chatTitle.isNullOrBlank() }.distinctBy { chatKey(it) }
+        val twice = seen.groupingBy { it.chatTitle }.eachCount()
+        return seen.map {
+            val net = it.chatId?.substringBefore('/', "")?.ifBlank { null } ?: "app"
+            DiaryChat(chatKey(it)!!, if (twice[it.chatTitle] == 1) it.chatTitle!! else "${it.chatTitle} \u00b7 ${LinkDisplay.network(net)}")
+        }
+    }
 
     /** The day before or after, by [step] days. */
     fun shift(date: LocalDate, step: Long): LocalDate = date.plusDays(step)
