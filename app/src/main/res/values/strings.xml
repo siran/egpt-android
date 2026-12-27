@@ -312,6 +312,8 @@
     <string name="diary_next_day">Next day</string>
     <string name="share_send_to">Send to…</string>
     <string name="share_to">Send to</string>
+    <string name="share_send_to_x">Send to %1$s</string>
+    <string name="share_note_hint">Add a note</string>
     <string name="share_links">Links</string>
     <string name="share_notes">New note</string>
     <string name="share_groups">Groups</string>

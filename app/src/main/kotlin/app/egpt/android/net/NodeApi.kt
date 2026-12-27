@@ -99,6 +99,9 @@ fun parseMessage(o: JSONObject) = Message(
     }
 )
 
+/** One of the [count] files of one Send: the node hands the being one line for all of them. */
+data class UploadBatch(val id: String, val count: Int, val index: Int)
+
 /** Client for the eGPT node `app` limb (API v0.1). `token` is null only for pairing. */
 class NodeApi(baseUrl: String, private val token: String?) {
     private val base = baseUrl.trim().trimEnd('/')
@@ -273,7 +276,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
 
     suspend fun upload(
         chatId: String, name: String, mime: String, size: Long, caption: String, clientId: String,
-        open: () -> InputStream, voice: Boolean = false, onProgress: (Long) -> Unit
+        open: () -> InputStream, voice: Boolean = false, batch: UploadBatch? = null, onProgress: (Long) -> Unit
     ): Message = withContext(Dispatchers.IO) {
         val body = object : RequestBody() {
             override fun contentType() = mime.ifBlank { "application/octet-stream" }.toMediaTypeOrNull()
@@ -296,6 +299,7 @@ class NodeApi(baseUrl: String, private val token: String?) {
             .header("X-Filename", pct(name)).header("X-Id", clientId)
         if (caption.isNotBlank()) rb.header("X-Caption", pct(caption))
         if (voice) rb.header("X-Voice", "1")
+        batch?.let { rb.header("X-Batch", it.id).header("X-Batch-Count", it.count.toString()).header("X-Batch-Index", it.index.toString()) }
         bulk.newCall(rb.build()).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) throw failure(r.code, text)

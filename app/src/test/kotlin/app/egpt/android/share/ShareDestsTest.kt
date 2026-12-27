@@ -4,6 +4,7 @@ import app.egpt.android.net.Being
 import app.egpt.android.target.Recipient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,6 +68,32 @@ class ShareDestsTest {
         assertEquals("@ada", ShareDests.addressed("ada", "  "))
         assertEquals("hello", ShareDests.addressed(null, "hello"))
         assertEquals("hello", ShareDests.addressed("", "hello"))
+    }
+
+    @Test fun messageJoinsNoteThenTextUnderTheHandle() {
+        assertEquals("@ada look\n\nhttps://x.test", ShareDests.message("ada", " look \n", "https://x.test"))
+        assertEquals("@ada look", ShareDests.message("ada", "look", ""))
+        assertEquals("@ada look", ShareDests.message("ada", "@ada look", ""))
+        assertEquals("look\n\nhello", ShareDests.message(null, "look", "hello"))
+    }
+
+    @Test fun messageWithoutNoteIsAsBefore() {
+        assertEquals("@ada", ShareDests.message("ada", "  ", ""))
+        assertEquals("@ada hello", ShareDests.message("ada", "", "hello"))
+        assertEquals("", ShareDests.message(null, "", ""))
+    }
+
+    @Test fun onlyTheFirstFileIsCaptioned() {
+        assertEquals(listOf("@ada look", "", ""), ShareDests.captions(3, "@ada look"))
+        assertEquals(listOf("look"), ShareDests.captions(1, "look"))
+    }
+
+    @Test fun clientIdRepeatsForARetryOnly() {
+        val id = ShareDests.clientId("s1", "c1", "0")
+        assertEquals(id, ShareDests.clientId("s1", "c1", "0"))
+        assertNotEquals(id, ShareDests.clientId("s1", "c2", "0"))
+        assertNotEquals(id, ShareDests.clientId("s1", "c1", "1"))
+        assertNotEquals(id, ShareDests.clientId("s2", "c1", "0"))
     }
 
     @Test fun addressedDoesNotDoubleTheHandle() {

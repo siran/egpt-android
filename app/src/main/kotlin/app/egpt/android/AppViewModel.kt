@@ -12,6 +12,9 @@ import android.provider.Settings
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.lifecycle.AndroidViewModel
@@ -43,6 +46,7 @@ import app.egpt.android.net.NodeApi
 import app.egpt.android.net.NodeStatus
 import app.egpt.android.net.ReachJudge
 import app.egpt.android.net.UpdateInfo
+import app.egpt.android.net.UploadBatch
 import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
@@ -57,6 +61,7 @@ import app.egpt.android.notify.NotifyState
 import app.egpt.android.target.EgptNodeTarget
 import app.egpt.android.share.GroupDest
 import app.egpt.android.share.ShareDests
+import app.egpt.android.share.ShareTo
 import app.egpt.android.target.Recipient
 import app.egpt.android.target.Target
 import app.egpt.android.ui.WebHolder
@@ -620,7 +625,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun uploadUri(api: NodeApi, chatId: String, uri: Uri, caption: String) {
+    private suspend fun uploadUri(api: NodeApi, chatId: String, uri: Uri, caption: String, clientId: String, batch: UploadBatch?) {
         val cr = ctx.contentResolver
         var name = "file"
         var size = -1L
@@ -655,8 +660,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         transfer.value = Transfer(str(R.string.uploading, name), 0f)
         try {
             api.upload(
-                chatId, name, mime, size, caption, UUID.randomUUID().toString(),
-                { cr.openInputStream(sent) ?: throw IOException(str(R.string.cannot_read, name)) }
+                chatId, name, mime, size, caption, clientId,
+                { cr.openInputStream(sent) ?: throw IOException(str(R.string.cannot_read, name)) },
+                batch = batch
             ) { report(it, size) }
         } finally {
             transfer.value = null
@@ -786,10 +792,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissUpdate() { update.value = null }
 
-    fun share(s: Shared?) { shared.value = s }
+    /** The share dialog's step and note: here, so a rotation, leaving the app or a failed send keeps them. */
+    var shareDraft by mutableStateOf(ShareDraft())
+        private set
+
+    fun share(s: Shared?) {
+        if (s !== shared.value) shareDraft = ShareDraft()
+        shared.value = s
+    }
 
     /** A share from another app. Its links were cleaned and written to Links by the activity before this runs. */
-    fun receiveShare(s: Shared) { shared.value = s }
+    fun receiveShare(s: Shared) = share(s)
 
     /** Adds [note] under the links this share wrote to today's Links note; a blank note changes nothing, and nothing is written when it is already there. */
     fun saveLinkNote(s: Shared, note: String) {
@@ -869,32 +882,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Posts the share's text or files into chat [chatId]; [handle] (a being of a group) is put in front of the text or caption. */
-    private suspend fun postShared(api: NodeApi, chatId: String, s: Shared, handle: String? = null) {
+    private suspend fun postShared(api: NodeApi, chatId: String, s: Shared, note: String, seed: String, handle: String?) {
         val text = s.text.orEmpty()
+        val message = ShareDests.message(handle, note, text)
         if (s.uris.isEmpty()) {
-            if (text.isNotBlank()) api.send(chatId, ShareDests.addressed(handle, text), UUID.randomUUID().toString())
+            if (text.isNotBlank() || note.isNotBlank()) api.send(chatId, message, ShareDests.clientId(seed, chatId, "text"))
         } else {
-            s.uris.forEachIndexed { i, u -> uploadUri(api, chatId, u, if (i == 0) ShareDests.addressed(handle, text) else "") }
+            val captions = ShareDests.captions(s.uris.size, message)
+            val batch = ShareDests.clientId(seed, chatId, "batch")
+            s.uris.forEachIndexed { i, u ->
+                uploadUri(
+                    api, chatId, u, captions[i], ShareDests.clientId(seed, chatId, "$i"),
+                    if (s.uris.size > 1) UploadBatch(batch, s.uris.size, i) else null
+                )
+            }
+        }
+    }
+
+    /** Closes the dialog and sends; a send that fails brings the share back with its note and destination. */
+    private fun sending(s: Shared, post: suspend (ShareDraft) -> Unit) {
+        if (shared.value !== s) return
+        val draft = shareDraft
+        draft.failed = null
+        shared.value = null
+        run {
+            try {
+                post(draft)
+            } catch (e: Exception) {
+                if (shared.value == null) {
+                    draft.failed = describeError(e)
+                    shareDraft = draft
+                    shared.value = s
+                }
+                throw e
+            }
         }
     }
 
     /** Send shared text or files to a being on the chosen node, then show that chat in the Chats tab. */
-    fun sendShared(to: Recipient, s: Shared) = run {
-        shared.value = null
+    fun sendShared(to: Recipient, s: Shared) = sending(s) { draft ->
         rememberShareDest(ShareDests.ownKey(to))
-        val api = apiFor(to.nodeId) ?: return@run
+        val api = apiFor(to.nodeId) ?: return@sending
         val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
-        postShared(api, chat.id, s, to.id.takeIf { to.kind != "person" })
+        postShared(api, chat.id, s, draft.note, draft.seed, to.id.takeIf { to.kind != "person" })
         to.nodeId?.let { selectNode(it); pendingChat.value = OpenAt(it, chat.id) }
     }
 
     /** Post a share into a group; with [handle] through that being's door, addressed to it, else to the group alone. */
-    fun sendToGroup(g: GroupDest, handle: String?, s: Shared) = run {
-        shared.value = null
+    fun sendToGroup(g: GroupDest, handle: String?, s: Shared) = sending(s) { draft ->
         rememberShareDest(ShareDests.groupKey(g))
-        val api = apiFor(g.nodeId) ?: return@run
+        val api = apiFor(g.nodeId) ?: return@sending
         val chat = if (handle != null) api.openChat(handle, g.conversation) else api.openDoor(g.conversation)
-        postShared(api, chat.id, s, handle)
+        postShared(api, chat.id, s, draft.note, draft.seed, handle)
         selectNode(g.nodeId)
         pendingChat.value = OpenAt(g.nodeId, chat.id)
     }
@@ -940,6 +979,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
 /** A chat of a node to show, at the message [hit] names when there is one. */
 data class OpenAt(val node: String, val chat: String, val hit: String? = null)
+
+/** Where the share dialog is for one share, and what was written in it. */
+class ShareDraft {
+    val seed = UUID.randomUUID().toString()
+    var picking by mutableStateOf(false)
+    var group by mutableStateOf<GroupDest?>(null)
+    var to by mutableStateOf<ShareTo?>(null)
+    var note by mutableStateOf("")
+    var failed by mutableStateOf<String?>(null)
+}
 
 data class Transfer(val label: String, val fraction: Float)
 /** [logged] is how many of its links were saved to the Links note. */

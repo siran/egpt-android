@@ -119,8 +119,8 @@ fun BeingPickerDialog(vm: AppViewModel, onDismiss: () -> Unit, onPick: (Recipien
 fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val shared by vm.shared.collectAsState()
     val pairing by vm.nodes.collectAsState()
-    var picking by remember(shared) { mutableStateOf(false) }
     val s = shared ?: return
+    val draft = vm.shareDraft
     // Kept over a rotation; written when the dialog goes away, is replaced by another share, or the app stops, not only on the buttons.
     var note by rememberSaveable(s) { mutableStateOf("") }
     val noteable = s.logged > 0 && s.at != null
@@ -129,12 +129,12 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (noteable) vm.saveLinkNote(s, note) }
     val text = s.text.orEmpty()
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
-    if (picking) {
+    if (draft.picking) {
         ShareDestDialog(
             vm, s, links = isLink || s.logged > 0, notes = s.uris.isEmpty() && text.isNotBlank(),
-            onLinks = { picking = false; close() },
-            onNote = { picking = false; onNewNote(vm.newNoteFromShare(text)) },
-            onDismiss = { picking = false }
+            onLinks = { draft.picking = false; close() },
+            onNote = { draft.picking = false; onNewNote(vm.newNoteFromShare(text)) },
+            onDismiss = { draft.picking = false; draft.group = null; draft.to = null }
         )
         return
     }
@@ -167,7 +167,7 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                     if (s.uris.isEmpty() && text.isNotBlank()) {
                         TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); onNewNote(vm.newNoteFromShare(text)) }) { Text(stringResource(if (isLink) R.string.save else R.string.new_note)) }
                     }
-                } else TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); picking = true }) { Text(stringResource(R.string.share_send_to)) }
+                } else TextButton(onClick = { if (noteable) vm.saveLinkNote(s, note); draft.picking = true }) { Text(stringResource(R.string.share_send_to)) }
             }
         },
         confirmButton = { TextButton(onClick = { close() }) { Text(stringResource(R.string.close)) } }
