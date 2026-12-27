@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -21,13 +22,16 @@ import app.egpt.android.notes.DiaryLabel
 import app.egpt.android.notes.GalleryLogic
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -55,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.data.NotesSync
+import app.egpt.android.notes.DiaryChat
 import app.egpt.android.notes.DiaryItem
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
@@ -114,6 +119,9 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     var base by remember(id) { mutableStateOf(stored ?: "") }
     val st = remember(id) { EditorState(stored ?: "") }
     var preview by rememberSaveable { mutableStateOf(false) }
+    // The one chat the timeline is narrowed to; kept from day to day.
+    var onlyKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var onlyLabel by rememberSaveable { mutableStateOf("") }
     val listState = rememberSaveable(dayText, saver = LazyListState.Saver) { LazyListState() }
 
     fun persist() {
@@ -197,7 +205,15 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             else -> {
                 if (!r.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (rows.isEmpty()) Text(stringResource(R.string.diary_nothing), modifier = Modifier.padding(16.dp))
-                val shown = DiaryLogic.newestFirst(rows)
+                val chats = DiaryLogic.chatsOf(rows).let { l -> onlyKey?.takeIf { k -> l.none { it.key == k } }?.let { listOf(DiaryChat(it, onlyLabel)) + l } ?: l }
+                if (chats.size > 1 || onlyKey != null) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(chats, key = { it.key }) { c ->
+                        val on = c.key == onlyKey
+                        FilterChip(selected = on, onClick = { onlyKey = if (on) null else c.key; onlyLabel = c.label }, label = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) })
+                    }
+                }
+                val shown = DiaryLogic.newestFirst(rows).filter { onlyKey == null || DiaryLogic.chatKey(it) == onlyKey }
+                if (rows.isNotEmpty() && shown.isEmpty()) Text(stringResource(R.string.diary_nothing_chat), modifier = Modifier.padding(16.dp))
                 val labels = shown.map { labelOf(it) }
                 var galleryAt by remember(id) { mutableStateOf<Int?>(null) }
                 if (imageApi != null) galleryAt?.let { at ->

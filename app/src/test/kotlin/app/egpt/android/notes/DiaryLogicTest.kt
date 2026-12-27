@@ -67,6 +67,15 @@ class DiaryLogicTest {
         assertFalse(DiaryLogic.isAppChat("telegram/123"))
     }
 
+    @Test fun theChatsOfADayOnceEachLastHeardFirst() {
+        fun of(ts: Long, title: String?, id: String?) = DiaryItem(ts, "media", "x", chatTitle = title, chatId = id)
+        val items = listOf(of(10, "Club", "telegram/1"), of(20, "Ada", "whatsapp/2"), of(30, "Club", "telegram/1"), of(5, null, null))
+        assertEquals(listOf(DiaryChat("telegram/1", "Club"), DiaryChat("whatsapp/2", "Ada")), DiaryLogic.chatsOf(items))
+        val same = listOf(of(10, "Ada", "telegram/3"), of(20, "Ada", "whatsapp/2"))
+        assertEquals(listOf("Ada \u00b7 WhatsApp", "Ada \u00b7 Telegram"), DiaryLogic.chatsOf(same).map { it.label })
+        assertEquals("Club", DiaryLogic.chatKey(of(1, "Club", null)))
+    }
+
     @Test fun timelineIsNewestFirstAndDaysShift() {
         val items = listOf(DiaryItem(10, "link", "a"), DiaryItem(30, "media", "b"), DiaryItem(20, "note", "c"))
         assertEquals(listOf("b", "c", "a"), DiaryLogic.newestFirst(items).map { it.title })
