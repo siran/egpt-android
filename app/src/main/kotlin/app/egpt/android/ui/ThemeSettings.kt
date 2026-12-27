@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
 
-private fun modeLabel(mode: String): Int = when (mode) {
+internal fun modeLabel(mode: String): Int = when (mode) {
     "light" -> R.string.theme_light
     "dark" -> R.string.theme_dark
     else -> R.string.theme_system

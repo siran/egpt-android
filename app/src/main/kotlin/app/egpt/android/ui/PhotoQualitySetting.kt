@@ -1,5 +1,6 @@
 package app.egpt.android.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -26,22 +27,24 @@ import app.egpt.android.R
 fun PhotoQualitySetting() {
     val ctx = LocalContext.current
     var quality by remember { mutableStateOf(UiPrefs.photoQuality(ctx)) }
-    Text(stringResource(R.string.photo_quality), style = MaterialTheme.typography.titleSmall)
-    listOf(
-        "standard" to R.string.photo_quality_standard,
-        "hd" to R.string.photo_quality_hd,
-        "original" to R.string.photo_quality_original
-    ).forEach { (value, label) ->
-        val pick = {
-            quality = value
-            UiPrefs.setPhotoQuality(ctx, value)
-        }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected = quality == value, role = Role.RadioButton, onClick = pick),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            RadioButton(selected = quality == value, onClick = null)
-            Text(stringResource(label), Modifier.padding(start = 12.dp))
+    Column {
+        Text(stringResource(R.string.photo_quality), style = MaterialTheme.typography.titleSmall)
+        listOf(
+            "standard" to R.string.photo_quality_standard,
+            "hd" to R.string.photo_quality_hd,
+            "original" to R.string.photo_quality_original
+        ).forEach { (value, label) ->
+            val pick = {
+                quality = value
+                UiPrefs.setPhotoQuality(ctx, value)
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(selected = quality == value, role = Role.RadioButton, onClick = pick),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = quality == value, onClick = null)
+                Text(stringResource(label), Modifier.padding(start = 12.dp))
+            }
         }
     }
 }

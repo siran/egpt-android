@@ -1,6 +1,7 @@
 package app.egpt.android.media
 
 import android.Manifest
+import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
 import android.media.ExifInterface
@@ -35,9 +36,11 @@ object PhotoOriginal {
         return try {
             val cr = ctx.contentResolver
             val plan = PhotoLocationLogic.plan(true, true, cr.getType(uri), uri.scheme, uri.authority)
+            val picked = PhotoLocationLogic.pickerId(uri.authority, uri.pathSegments)
             val candidate = when (plan) {
                 PhotoLocationLogic.Plan.AS_IS -> return uri
-                PhotoLocationLogic.Plan.ORIGINAL -> MediaStore.setRequireOriginal(uri)
+                PhotoLocationLogic.Plan.ORIGINAL ->
+                    MediaStore.setRequireOriginal(if (picked == null) uri else stored(ctx, uri, picked) ?: return uri)
                 PhotoLocationLogic.Plan.VIA_MEDIA_URI -> MediaStore.getMediaUri(ctx, uri)?.let { MediaStore.setRequireOriginal(it) } ?: return uri
             }
             (cr.openInputStream(candidate) ?: return uri).close()
@@ -46,6 +49,36 @@ object PhotoOriginal {
             uri
         }
     }
+
+    /**
+     * The MediaStore entry behind a photo picker Uri, only when READ_MEDIA_IMAGES (or VIDEO) is granted in full and it is
+     * the same photo; else null. A picker Uri itself has no original to ask for.
+     */
+    private fun stored(ctx: Context, picked: Uri, id: Long): Uri? {
+        val video = PhotoLocationLogic.isVideo(ctx.contentResolver.getType(picked))
+        val read = when {
+            Build.VERSION.SDK_INT < 33 -> Manifest.permission.READ_EXTERNAL_STORAGE
+            video -> Manifest.permission.READ_MEDIA_VIDEO
+            else -> Manifest.permission.READ_MEDIA_IMAGES
+        }
+        if (ContextCompat.checkSelfPermission(ctx, read) != PackageManager.PERMISSION_GRANTED) return null
+        val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val entry = ContentUris.withAppendedId(base, id)
+        val a = facts(ctx, picked) ?: return null
+        val b = facts(ctx, entry) ?: return null
+        return if (PhotoLocationLogic.samePhoto(a, b)) entry else null
+    }
+
+    private fun facts(ctx: Context, uri: Uri): PhotoLocationLogic.Facts? =
+        ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+            if (!c.moveToFirst()) return@use null
+            fun column(name: String) = c.getColumnIndex(name).takeIf { it >= 0 && !c.isNull(it) }
+            PhotoLocationLogic.Facts(
+                column(OpenableColumns.DISPLAY_NAME)?.let { c.getString(it) },
+                column(OpenableColumns.SIZE)?.let { c.getLong(it) } ?: 0L,
+                column(MediaStore.MediaColumns.DATE_TAKEN)?.let { c.getLong(it) } ?: 0L
+            )
+        }
 
     /**
      * For the Chats page, which opens what it is given itself: a copy of the original in our cache, served by our FileProvider.
