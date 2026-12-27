@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,13 +47,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
-import app.egpt.android.data.Pairing
-import app.egpt.android.NodeBrief
-import app.egpt.android.Reach
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalClipboardManager
 import app.egpt.android.net.looksLikePairReply
@@ -69,8 +62,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import java.text.DateFormat
-import java.text.SimpleDateFormat
-import java.util.Locale
 import java.util.Date
 
 private val pad = Modifier.padding(16.dp)
@@ -240,54 +231,6 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
     )
 }
 
-/** One node in two lines: state, name and role; whether it answers, its version and health, its address. The rest is in its menu. */
-@Composable
-internal fun NodeCard(vm: AppViewModel, n: Pairing, r: Reach?, brief: NodeBrief?, onOpen: () -> Unit, onUnpair: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val seen = r?.lastSeen ?: 0L
-    val marks = listOfNotNull(
-        stringResource(R.string.mark_home).takeIf { n.home },
-        if (n.guest && n.you.isNotBlank()) stringResource(R.string.mark_guest, n.you) else n.role.takeIf { it.isNotBlank() },
-        stringResource(R.string.mark_muted).takeIf { !n.notify }
-    )
-    val state = when (r?.up) {
-        true -> stringResource(R.string.reachable)
-        false -> if (seen > 0) stringResource(R.string.not_reachable_seen, SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(Date(seen))) else stringResource(R.string.not_reachable)
-        null -> stringResource(R.string.checking)
-    }
-    val colors = if (n.home) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer) else CardDefaults.cardColors()
-    Card(Modifier.fillMaxWidth().clickable(onClick = onOpen), colors = colors) {
-        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        (if (r?.up == true) "\u25CF " else "\u25CB ") + n.nodeName.ifBlank { stringResource(R.string.egpt_node) },
-                        style = MaterialTheme.typography.titleMedium, maxLines = 1
-                    )
-                    if (marks.isNotEmpty()) Text(
-                        "  " + marks.joinToString(" \u00b7 "), style = MaterialTheme.typography.labelMedium, maxLines = 1
-                    )
-                }
-                Text(
-                    NodeLine.detail(state, NodeLine.version(brief?.version ?: n.nodeVersion), brief?.let { NodeLine.health(it.health, stringResource(R.string.health_ok), stringResource(R.string.health_not_ok)) }, n.url.substringAfter("://").trimEnd('/')),
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (!n.home) TextButton(onClick = { vm.setHome(n.id) }) { Text(stringResource(R.string.make_home)) }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.options)) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(if (n.notify) R.string.mute_notifications else R.string.notifications_on)) },
-                        onClick = { menu = false; vm.setNodeNotify(n.id, !n.notify) }
-                    )
-                    DropdownMenuItem(text = { Text(stringResource(R.string.unpair)) }, onClick = { menu = false; onUnpair() })
-                }
-            }
-        }
-    }
-}
-
 @Composable
 internal fun PairForm(vm: AppViewModel, busy: Boolean) {
     val lastError by vm.lastError.collectAsState()
@@ -340,12 +283,12 @@ fun NodeMenuItems(vm: AppViewModel, pick: (String) -> Unit = { vm.selectNode(it)
 }
 
 @Composable
-fun StatusScreen(vm: AppViewModel, back: () -> Unit) {
+fun StatusScreen(vm: AppViewModel, nodeId: String, back: () -> Unit) {
     val status by vm.status.collectAsState()
     val busy by vm.busy.collectAsState()
-    LaunchedEffect(Unit) { vm.refreshStatus() }
-    Header(stringResource(R.string.node_status), onBack = back) { TextButton(onClick = { vm.refreshStatus() }, enabled = !busy) { Text(stringResource(R.string.refresh)) } }
-    val s = status
+    LaunchedEffect(nodeId) { vm.refreshStatus(nodeId) }
+    Header(stringResource(R.string.node_status), onBack = back) { TextButton(onClick = { vm.refreshStatus(nodeId) }, enabled = !busy) { Text(stringResource(R.string.refresh)) } }
+    val s = status?.takeIf { it.first == nodeId }?.second
     if (s == null) { Text(stringResource(if (busy) R.string.loading else R.string.no_status), modifier = pad); return }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         item { Text("${s.node}  v${s.version}", style = MaterialTheme.typography.titleMedium) }

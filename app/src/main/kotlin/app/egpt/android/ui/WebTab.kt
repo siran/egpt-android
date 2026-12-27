@@ -1,5 +1,6 @@
 package app.egpt.android.ui
 
+import app.egpt.android.notify.NotifyState
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
@@ -133,6 +134,8 @@ open class NativeBridge(
     protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
+    /** The page shows an open chat, as it last said through [viewing]. */
+    val chatOpen = MutableStateFlow(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<String, String, Locale?>? = null
@@ -164,7 +167,11 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun viewing(chatId: String?) {
-        if (onNode()) vm.setViewing(nodeId, chatId)
+        if (!onNode()) return
+        vm.setViewing(nodeId, chatId)
+        val open = !chatId.isNullOrBlank() && chatId != "null"
+        // A page hidden with the app says null; kept, so the bar does not come and go on the way back.
+        if (open || NotifyState.foreground) chatOpen.value = open
     }
 
     /** The page's offline copy is in place (its service worker is active): from now on this node's page opens with no node. */
@@ -440,6 +447,10 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean): Ba
     else -> BackAction.NOTHING
 }
 
+/** The tab bar gives its room to an open chat: only while its page is the one on screen and up. */
+internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
+    chatsUp && state is WebState.Ready && chatOpen
+
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
 class WebHolder(
     private val appContext: Context,
@@ -466,6 +477,7 @@ class WebHolder(
             onClosePage = { scope.launch(Dispatchers.Main) { onSettingsClose?.invoke() } }
         )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
+    val chatOpen: StateFlow<Boolean> get() = bridge.chatOpen
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -754,6 +766,7 @@ class WebHolder(
                 note("page started $url")
                 failed = false
                 bridge.pageUrl = url
+                bridge.chatOpen.value = false
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -837,7 +850,7 @@ class WebHolder(
 }
 
 @Composable
-fun WebTab(vm: AppViewModel, active: Boolean = true) {
+fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> Unit = {}) {
     val chosen by vm.chatNode.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
@@ -871,6 +884,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
+        SideEffect { onHideTabBar(false) }
         if (active) OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
@@ -878,6 +892,8 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
+    val chatOpen by web.chatOpen.collectAsState()
+    SideEffect { onHideTabBar(tabBarHidden(active, webState, chatOpen)) }
     // The tab selected, another node's page left or come to, the app resumed.
     LifecycleResumeEffect(web, active) {
         if (active) web.tellShown()

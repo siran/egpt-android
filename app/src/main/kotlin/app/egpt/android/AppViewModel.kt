@@ -88,7 +88,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val nodes: StateFlow<List<Pairing>> = _nodes
 
     private val _pairing = MutableStateFlow(pairingStore.home())
-    /** The node selected last (home by default): what Settings and the other tabs use. */
+    /** The node selected last (home by default): what the other tabs use. */
     val pairing: StateFlow<Pairing?> = _pairing
 
     private val _chatNode = MutableStateFlow<String?>(null)
@@ -102,8 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The URL pairing actually used, after probing a bare host. */
     val usedUrl = MutableStateFlow<String?>(null)
 
-    val status = MutableStateFlow<NodeStatus?>(null)
-    val chats = MutableStateFlow<List<ChatInfo>>(emptyList())
+    /** The status last asked for, with the node it is of. */
+    val status = MutableStateFlow<Pair<String, NodeStatus>?>(null)
     val recipients = MutableStateFlow<List<Recipient>>(emptyList())
 
     private val reachPrefs by lazy { getApplication<Application>().getSharedPreferences("reach", android.content.Context.MODE_PRIVATE) }
@@ -321,7 +321,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun nodeById(id: String?): Pairing? = if (id == null) _pairing.value else _nodes.value.firstOrNull { it.id == id }
     private fun apiFor(id: String?): NodeApi? = nodeById(id)?.let { NodeApi(it.url, it.token) }
-    private fun api(): NodeApi? = apiFor(null)
     /** Client for the home node, which serves a note's images; null when unpaired. */
     fun imageApi(): NodeApi? = homeNode()?.let { NodeApi(it.url, it.token) }
 
@@ -345,7 +344,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _chatNode.value = id
         if (_pairing.value?.id == id) return
         status.value = null
-        chats.value = emptyList()
         _pairing.value = _nodes.value.firstOrNull { it.id == id } ?: return
     }
 
@@ -550,7 +548,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pairingStore.remove(id)
         reload()
         status.value = null
-        chats.value = emptyList()
         recipients.value = emptyList()
         if (_nodes.value.isEmpty()) {
             Notifications.setEnabled(ctx, false)
@@ -562,14 +559,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshStatus() = run {
-        val api = api() ?: return@run
-        status.value = api.status()
+    fun refreshStatus(nodeId: String) = run {
+        val api = apiFor(nodeId) ?: return@run
+        status.value = nodeId to api.status()
     }
 
-    fun refreshChats() = run {
-        val api = api() ?: return@run
-        chats.value = api.chats().sortedByDescending { it.lastTs }
+    /** The chats of node [nodeId], latest first; empty, with the error shown, when it does not answer. */
+    suspend fun chatsOf(nodeId: String): List<ChatInfo> = try {
+        apiFor(nodeId)?.chats()?.sortedByDescending { it.lastTs }.orEmpty()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        error.value = describeError(e)
+        emptyList()
     }
 
     val conversations = MutableStateFlow<List<Conversation>>(emptyList())
