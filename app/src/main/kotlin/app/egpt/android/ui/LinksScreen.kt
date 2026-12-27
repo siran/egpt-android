@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,6 +83,7 @@ fun LinksScreen(vm: AppViewModel) {
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
+    val nodes by vm.nodes.collectAsState()
     val listState = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(shown, key = { it.url }) { g ->
@@ -112,6 +114,7 @@ fun LinksScreen(vm: AppViewModel) {
                     for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
                     for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
                     for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)
+                    if (nodes.isNotEmpty()) Button(onClick = { vm.sendLink(g.url) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { vm.openUrl(g.url) }) { Text(stringResource(R.string.open)) }
                         TextButton(onClick = { vm.copyText(g.url) }) { Text(stringResource(R.string.copy)) }
