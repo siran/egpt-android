@@ -244,16 +244,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** egptNative.openChat(): [chatId] of node [nodeId], or with none the chat on [conversation]. */
-    fun openChat(pageNode: String, nodeId: String, chatId: String, conversation: String) {
+    fun openChat(pageNode: String, nodeId: String, chatId: String, conversation: String, hit: String? = null) {
         viewModelScope.launch {
             val n = NodeBeings.linked(pageNode, _nodes.value, nodeId) ?: return@launch
             if (chatId.isBlank() && conversation.isBlank()) return@launch
-            openThere(n) { chatId.ifBlank { NodeApi(n.url, n.token).openDoor(conversation).id } }
+            openThere(n, hit) { chatId.ifBlank { NodeApi(n.url, n.token).openDoor(conversation).id } }
         }
     }
 
     /** One at a time; the node shown changes only once the chat opened. */
-    private fun openThere(n: Pairing, chat: suspend () -> String) {
+    private fun openThere(n: Pairing, hit: String? = null, chat: suspend () -> String) {
         if (openingChat) return
         openingChat = true
         run {
@@ -261,7 +261,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = chat()
                 if (node(n.id) == null) return@run
                 selectNode(n.id)
-                pendingChat.value = n.id to id
+                pendingChat.value = OpenAt(n.id, id, hit)
             } finally {
                 openingChat = false
             }
@@ -482,8 +482,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .also { window = it }
     }
 
-    /** (node id, chat id) to show in the Chats tab, set by a notification tap or a share. */
-    val pendingChat = MutableStateFlow<Pair<String, String>?>(null)
+    /** The chat to show in the Chats tab, set by a notification tap, a share or a page. */
+    val pendingChat = MutableStateFlow<OpenAt?>(null)
 
     /** Set by the hosting activity, which registers its result launcher before it is STARTED. */
     @Volatile var chooserLauncher: ((Intent) -> Unit)? = null
@@ -500,7 +500,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openChatFromNotification(nodeId: String, chatId: String) {
-        pendingChat.value = nodeId to chatId
+        pendingChat.value = OpenAt(nodeId, chatId)
         Notifier.cancelChat(ctx, "$nodeId|$chatId")
     }
 
@@ -883,7 +883,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val api = apiFor(to.nodeId) ?: return@run
         val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
         postShared(api, chat.id, s, to.id.takeIf { to.kind != "person" })
-        to.nodeId?.let { selectNode(it); pendingChat.value = it to chat.id }
+        to.nodeId?.let { selectNode(it); pendingChat.value = OpenAt(it, chat.id) }
     }
 
     /** Post a share into a group; with [handle] through that being's door, addressed to it, else to the group alone. */
@@ -894,7 +894,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val chat = if (handle != null) api.openChat(handle, g.conversation) else api.openDoor(g.conversation)
         postShared(api, chat.id, s, handle)
         selectNode(g.nodeId)
-        pendingChat.value = g.nodeId to chat.id
+        pendingChat.value = OpenAt(g.nodeId, chat.id)
     }
 
     fun newNoteFromShare(text: String): String {
@@ -935,6 +935,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         const val APK_MIME = "application/vnd.android.package-archive"
     }
 }
+
+/** A chat of a node to show, at the message [hit] names when there is one. */
+data class OpenAt(val node: String, val chat: String, val hit: String? = null)
 
 data class Transfer(val label: String, val fraction: Float)
 /** [logged] is how many of its links were saved to the Links note. */

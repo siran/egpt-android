@@ -35,6 +35,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import app.egpt.android.media.PhotoOriginal
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.background
@@ -318,6 +319,10 @@ class MainBridge(
     private val reads = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val slots = ReadSlots()
 
+    private companion object {
+        const val MAX_HIT = 8000
+    }
+
     override fun shutdown() {
         reads.cancel()
         super.shutdown()
@@ -345,6 +350,12 @@ class MainBridge(
     @JavascriptInterface
     fun toList() {
         if (onNode()) vm.toList(nodeId)
+    }
+
+    /** [openChat] at a message: [hit] is the page's JSON text, for the route that shows it. */
+    @JavascriptInterface
+    fun openHit(node: String, chatId: String, conversation: String, hit: String) {
+        if (onNode() && hit.length <= MAX_HIT) vm.openChat(nodeId, node, chatId, conversation, hit)
     }
 
     @JavascriptInterface
@@ -406,6 +417,18 @@ sealed interface WebState {
 
 /** The app's own node row shows only when there is no page to choose from: it failed or was revoked. */
 internal fun nodeRowShown(state: WebState): Boolean = state is WebState.Failed || state is WebState.Revoked
+
+/** Pages that mean the same on any node; a chat, folder or file is named by ids of its own node. */
+private val NODE_PAGES = setOf("#/work", "#/today", "#/pending", "#/status", "#/heartbeats", "#/scripts", "#/devices", "#/saved")
+
+/** The hash to show on the node picked from the page at [url]; null: just that node's page. */
+internal fun carriedHash(url: String?): String? = url?.let { "#" + it.substringAfter('#', "") }?.takeIf { it in NODE_PAGES }
+
+internal fun encodedHashPart(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+/** The chat's route; with [hit] (the page's JSON, unread), the chat at that message. */
+internal fun chatHash(chatId: String, hit: String? = null): String =
+    if (hit == null) "#/chat/" + encodedHashPart(chatId) else "#/goto/" + encodedHashPart(chatId) + "/" + encodedHashPart(hit)
 
 internal enum class BackAction { NOTHING, LIST, HISTORY }
 
@@ -631,8 +654,13 @@ class WebHolder(
     }
 
     /** Show a chat in the web UI: set the hash if the page is up, else load with it. */
-    fun navigateChat(chatId: String) =
-        navigate("#/chat/" + java.net.URLEncoder.encode(chatId, "UTF-8").replace("+", "%20"))
+    fun navigateChat(chatId: String, hit: String? = null) = navigate(chatHash(chatId, hit))
+
+    /** The address the page is at, hash included. */
+    val pageUrl: String? get() = web?.url
+
+    /** The page is on screen again (no visibilitychange tells it: its WebView was only hidden). Silent before the first load. */
+    fun tellShown() { if (pageLoaded) web?.evaluateJavascript("window.dispatchEvent(new Event('egpt-shown'))", null) }
 
     /** Show a page of the web UI by its hash; [replace]: in place of the current history entry. */
     fun navigate(hash: String, replace: Boolean = false) {
@@ -850,6 +878,11 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
+    // The tab selected, another node's page left or come to, the app resumed.
+    LifecycleResumeEffect(web, active) {
+        if (active) web.tellShown()
+        onPauseOrDispose {}
+    }
     // Back asks the page first; then another node's page leads to the list, and the list node's goes back in its history.
     // On the list node with no history it stays off, so Back leaves the app.
     val onList = p.id == list?.id
@@ -876,7 +909,13 @@ fun WebTab(vm: AppViewModel, active: Boolean = true) {
             // The node list, from the row's button or the page's own selector: anchored at the page's top left.
             Box(Modifier.size(1.dp)) {
                 DropdownMenu(menu && nodes.size > 1, { web.nodeMenu.value = false }) {
-                    NodeMenuItems(vm) { web.nodeMenu.value = false }
+                    // Picked from a page such as Work: the same page, of the node picked.
+                    val pick = { id: String ->
+                        val hash = carriedHash(web.pageUrl).takeIf { id != p.id }
+                        vm.selectNode(id)
+                        if (hash != null) vm.node(id)?.let { vm.webHolder(it).navigate(hash, replace = true) }
+                    }
+                    NodeMenuItems(vm, pick) { web.nodeMenu.value = false }
                 }
             }
         }

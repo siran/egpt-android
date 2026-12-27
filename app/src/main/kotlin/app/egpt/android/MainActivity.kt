@@ -309,10 +309,10 @@ private fun Root(vm: AppViewModel) {
     val pendingChat by vm.pendingChat.collectAsState()
     LaunchedEffect(pendingChat) {
         val pc = pendingChat
-        val node = pc?.let { vm.node(it.first) }
+        val node = pc?.let { vm.node(it.node) }
         if (pc != null && node != null) {
             vm.selectNode(node.id)
-            vm.webHolder(node).navigateChat(pc.second)
+            vm.webHolder(node).navigateChat(pc.chat, pc.hit)
             tab = Tab.Chats.name
             detail = null
             vm.pendingChat.value = null
