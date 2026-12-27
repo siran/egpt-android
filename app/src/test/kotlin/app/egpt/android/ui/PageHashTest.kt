@@ -1,6 +1,8 @@
 package app.egpt.android.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -16,6 +18,15 @@ class PageHashTest {
     @Test fun whatNamesItsOwnNodeIsNot() {
         listOf("", "#/", "#/chat/c1", "#/folder/fake", "#/file/fake", "#/work/fake").forEach { assertNull(it, carriedHash(page + it)) }
         assertNull(carriedHash(null))
+    }
+
+    @Test fun backReturnsToTheDiaryOnlyFromTheChatItOpened() {
+        assertTrue(onChat(page + "#/chat/app%3A~.ab", "app:~.ab"))
+        assertTrue(onChat(page + chatHash("app:~.ab", "{}"), "app:~.ab"))
+        listOf("", "#/", "#/chat/app%3Aother", "#/folder/app%3A~.ab", "#/chat/%").forEach { assertFalse(it, onChat(page + it, "app:~.ab")) }
+        assertFalse(onChat(null, "app:~.ab"))
+        assertEquals(BackAction.DIARY, backAction(handled = false, onList = false, canBack = true, toDiary = true))
+        assertEquals(BackAction.NOTHING, backAction(handled = true, onList = true, canBack = true, toDiary = true))
     }
 
     @Test fun chatAndHitRoutesArePercentEncoded() {

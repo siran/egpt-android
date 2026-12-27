@@ -17,7 +17,10 @@ data class DiaryItem(
     /** Media and voice: the sender's label, the message's first line, and a small image address (images only), when the node gives them. */
     val from: String? = null,
     val caption: String? = null,
-    val thumbUrl: String? = null
+    val thumbUrl: String? = null,
+    /** The chat the line came from (an app chat's id, else a conversation's), and its message as the page's #/goto/ takes it. */
+    val chatId: String? = null,
+    val hit: String? = null
 )
 
 /** What the screen has of a timeline: [items] null when there is none to show; [fresh] false when it is the saved copy. */
@@ -28,6 +31,9 @@ object DiaryLogic {
     const val ID_PREFIX = "diary-"
 
     fun noteId(date: LocalDate) = "$ID_PREFIX$date"
+
+    /** A line's chat id that is no app chat's is a conversation's: its door is asked for. */
+    fun isAppChat(chatId: String) = chatId.startsWith("app:")
 
     /** The date of a diary note's id; also of a conflict copy (diary-2026-12-21-conflict-...). */
     fun dateOfId(id: String): LocalDate? =

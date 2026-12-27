@@ -4,6 +4,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -58,6 +60,11 @@ class DiaryLogicTest {
         assertEquals(-240, DiaryLogic.tzMinutes(d, ZoneId.of("America/Caracas")))
         assertEquals(60, DiaryLogic.tzMinutes(d, ZoneId.of("Europe/Madrid")))
         assertEquals(120, DiaryLogic.tzMinutes(LocalDate.of(2026, 7, 1), ZoneId.of("Europe/Madrid")))
+    }
+
+    @Test fun aConversationIdIsNoAppChat() {
+        assertTrue(DiaryLogic.isAppChat("app:egpt"))
+        assertFalse(DiaryLogic.isAppChat("telegram/123"))
     }
 
     @Test fun timelineIsNewestFirstAndDaysShift() {

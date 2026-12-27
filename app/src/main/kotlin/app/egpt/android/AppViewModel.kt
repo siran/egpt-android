@@ -262,7 +262,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** One at a time; the node shown changes only once the chat opened. */
-    private fun openThere(n: Pairing, hit: String? = null, chat: suspend () -> String) {
+    private fun openThere(n: Pairing, hit: String? = null, diary: Boolean = false, chat: suspend () -> String) {
         if (openingChat) return
         openingChat = true
         run {
@@ -270,7 +270,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = chat()
                 if (node(n.id) == null) return@run
                 selectNode(n.id)
-                pendingChat.value = OpenAt(n.id, id, hit)
+                pendingChat.value = OpenAt(n.id, id, hit, diary)
             } finally {
                 openingChat = false
             }
@@ -491,6 +491,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The chat to show in the Chats tab, set by a notification tap, a share or a page. */
     val pendingChat = MutableStateFlow<OpenAt?>(null)
+
+    /** The chat the diary opened, while Back there returns to the diary; then [pendingDiary] asks the activity to show it. */
+    val diaryBack = MutableStateFlow<String?>(null)
+    val pendingDiary = MutableStateFlow(false)
+
+    fun returnToDiary() {
+        diaryBack.value = null
+        pendingDiary.value = true
+    }
 
     /** Set by the hosting activity, which registers its result launcher before it is STARTED. */
     @Volatile var chooserLauncher: ((Intent) -> Unit)? = null
@@ -717,6 +726,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             throw e
         } catch (e: Exception) {
             app.egpt.android.notes.DiaryResult(diaryCached(date), false)
+        }
+    }
+
+    /** The chat a timeline line came from, at its message; the diary's are the home node's. */
+    fun openDiaryChat(i: app.egpt.android.notes.DiaryItem) {
+        val n = homeNode() ?: return
+        val id = i.chatId ?: return
+        openThere(n, i.hit, diary = true) {
+            if (app.egpt.android.notes.DiaryLogic.isAppChat(id)) id else NodeApi(n.url, n.token).openDoor(id).id
         }
     }
 
@@ -1030,7 +1048,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** A chat of a node to show, at the message [hit] names when there is one. */
-data class OpenAt(val node: String, val chat: String, val hit: String? = null)
+data class OpenAt(val node: String, val chat: String, val hit: String? = null, val diary: Boolean = false)
 
 /** Where the share dialog is for one share, and what was written in it. */
 class ShareDraft {

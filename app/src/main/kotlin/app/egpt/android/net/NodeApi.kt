@@ -80,7 +80,9 @@ fun parseDiary(raw: String): List<app.egpt.android.notes.DiaryItem> {
             note = o.optString("note").ifBlank { null },
             from = o.optString("from").ifBlank { null },
             caption = o.optString("caption").ifBlank { null },
-            thumbUrl = o.optString("thumb_url").ifBlank { null }
+            thumbUrl = o.optString("thumb_url").ifBlank { null },
+            chatId = o.optJSONObject("chat")?.optString("id")?.ifBlank { null },
+            hit = o.optJSONObject("msg")?.put("marks", JSONArray())?.toString()
         )
     }
 }

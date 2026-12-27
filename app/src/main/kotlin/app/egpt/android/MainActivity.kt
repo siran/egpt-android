@@ -314,6 +314,7 @@ private fun Root(vm: AppViewModel) {
         if (pc != null && node != null) {
             vm.selectNode(node.id)
             vm.webHolder(node).navigateChat(pc.chat, pc.hit)
+            vm.diaryBack.value = pc.chat.takeIf { pc.diary }
             tab = Tab.Chats.name
             detail = null
             vm.pendingChat.value = null
@@ -322,11 +323,20 @@ private fun Root(vm: AppViewModel) {
     val pendingList by vm.pendingList.collectAsState()
     LaunchedEffect(pendingList) {
         if (pendingList) {
+            vm.diaryBack.value = null
             vm.showList()
             NodeBeings.listNode(vm.nodes.value)?.let { vm.webHolder(it).showList() }
             tab = Tab.Chats.name
             detail = null
             vm.pendingList.value = false
+        }
+    }
+    val pendingDiary by vm.pendingDiary.collectAsState()
+    LaunchedEffect(pendingDiary) {
+        if (pendingDiary) {
+            tab = Tab.Notes.name
+            detail = "diary"
+            vm.pendingDiary.value = false
         }
     }
     LaunchedEffect(Unit) {
@@ -354,7 +364,7 @@ private fun Root(vm: AppViewModel) {
         bottomBar = {
             if (detail == null && !(chatsUp && chatHidesBar)) TabBar {
                 Tab.entries.forEach {
-                    TabBarItem(selected = tab == it.name, onClick = { if (it == Tab.Chats) vm.showList(); tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
+                    TabBarItem(selected = tab == it.name, onClick = { vm.diaryBack.value = null; if (it == Tab.Chats) vm.showList(); tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
                 }
                 plugins.forEach { p ->
                     val key = PluginLogic.tabKey(p.name)
@@ -386,7 +396,8 @@ private fun Root(vm: AppViewModel) {
             when {
                 d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
-                d == "diary" -> DiaryScreen(vm, { detail = "note:$it" }) { detail = null }
+                // Saved, so a return from a line's chat finds the same day and scroll place.
+                d == "diary" -> saveHolder.SaveableStateProvider("diary") { DiaryScreen(vm, { detail = "note:$it" }) { detail = null } }
                 d != null && SettingsRoute.pageOf(d) != null -> {
                     val (node, route) = SettingsRoute.pageOf(d)!!
                     SettingsPage(vm, node, route) { detail = null }
@@ -394,7 +405,7 @@ private fun Root(vm: AppViewModel) {
                 d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                 pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
                 tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
-                    NotesScreen(vm, { detail = "diary" }) { detail = "note:${it ?: ""}" }
+                    NotesScreen(vm, { saveHolder.removeState("diary"); detail = "diary" }) { detail = "note:${it ?: ""}" }
                 }
                 tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
                 tab == Tab.Chats.name -> {}
