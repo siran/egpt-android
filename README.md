@@ -19,7 +19,7 @@ A native shell around your node's web UI (`/app/ui/`), plus the parts that need 
 - Pairing: enter the node URL and the 8-digit code returned by `/pair` in an operator chat. The token is stored
   encrypted with a non-exportable Android Keystore key.
 - Share target: shared text, links and files can go to a being; text and links can also become a note. Links are cleaned of tracking
-  parameters and redirect wrappers, and every shared link is logged in the Links tab (a daily note, `links-YYYY-MM-DD`).
+  parameters and redirect wrappers, and every shared link is logged in the Links tab (a daily note, `links-YYYY-MM-DD`). A share into a chat opens it at once, and the chat page shows and uploads it.
 - Microphone for the web UI, granted only to the paired node's own origin.
 - A small `Target` interface (`target/Target.kt`) is where other destinations can plug in. Only the eGPT node target exists today.
 

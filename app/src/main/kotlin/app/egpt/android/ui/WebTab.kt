@@ -78,6 +78,7 @@ import app.egpt.android.net.NodeBeings
 import app.egpt.android.net.NodeReads
 import app.egpt.android.net.ReadSlots
 import app.egpt.android.notify.Diag
+import app.egpt.android.share.ShareHandover
 import app.egpt.android.net.describeError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -89,7 +90,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.URI
+import kotlin.coroutines.resume
 
 private fun portOf(u: URI) = if (u.port != -1) u.port else if (u.scheme.equals("https", true)) 443 else 80
 
@@ -150,6 +154,23 @@ open class NativeBridge(
     init { PageSpeech.add(this) }
 
     protected fun onNode() = insideNode(pageUrl, origin)
+
+    /** The share this page is being offered (WebHolder.handOver): only its files can be read, only here. */
+    @Volatile var handover: ShareHandover? = null
+
+    /** The next bytes of a shared file, base64; "" when there are no more. */
+    @JavascriptInterface
+    fun sharedChunk(key: String): String = if (onNode()) handover?.chunk(key).orEmpty() else ""
+
+    /** The page has read and stored share [id]. True: it is the page's to send now, and the app will not. */
+    @JavascriptInterface
+    fun sharedClaim(id: String): Boolean = onNode() && handover?.takeIf { it.id == id }?.claim() == true
+
+    /** The page cannot take share [id]: the app sends it. */
+    @JavascriptInterface
+    fun sharedRefused(id: String) {
+        if (onNode()) handover?.takeIf { it.id == id }?.refuse()
+    }
 
     /** A call starts: what the page reads or plays stops. */
     @Synchronized
@@ -460,6 +481,8 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean): Ba
 internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
     chatsUp && state is WebState.Ready && chatOpen
 
+private const val LOAD_MS = 15_000L
+
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
 class WebHolder(
     private val appContext: Context,
@@ -730,6 +753,33 @@ class WebHolder(
 
     /** Show a chat in the web UI: set the hash if the page is up, else load with it. */
     fun navigateChat(chatId: String, hit: String? = null) = navigate(chatHash(chatId, hit))
+
+    /**
+     * Offers [share] for chat [chatId] to the page once it is up (window.egptShared(chatId, [manifest])). False: the page
+     * did not load, is an older one, or did not take it, and the share is still the app's. Main thread.
+     */
+    suspend fun handOver(chatId: String, manifest: String, share: ShareHandover): Boolean {
+        begin()
+        val page = withTimeoutOrNull(LOAD_MS) {
+            while (web == null || !pageLoaded) {
+                if (state.value is WebState.Failed || state.value == WebState.Revoked) return@withTimeoutOrNull null
+                delay(100)
+            }
+            web
+        } ?: return false
+        val takes = withTimeoutOrNull(2000L) {
+            suspendCancellableCoroutine<Boolean> { c -> page.evaluateJavascript("typeof window.egptShared==='function'") { c.resume(it == "true") } }
+        } == true
+        if (!takes) return false
+        bridge.handover = share
+        try {
+            page.evaluateJavascript("window.egptShared(${org.json.JSONObject.quote(chatId)},$manifest)", null)
+            return share.settled()
+        } finally {
+            bridge.handover = null
+            share.close()
+        }
+    }
 
     /** The address the page is at, hash included. */
     val pageUrl: String? get() = web?.url

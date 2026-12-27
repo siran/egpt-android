@@ -60,6 +60,8 @@ import app.egpt.android.notify.NotifyPrefs
 import app.egpt.android.notify.NotifyState
 import app.egpt.android.target.EgptNodeTarget
 import app.egpt.android.share.GroupDest
+import app.egpt.android.share.HandedFile
+import app.egpt.android.share.ShareHandover
 import app.egpt.android.share.ShareDests
 import app.egpt.android.share.ShareTo
 import app.egpt.android.target.Recipient
@@ -80,6 +82,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -625,7 +629,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun uploadUri(api: NodeApi, chatId: String, uri: Uri, caption: String, clientId: String, batch: UploadBatch?) {
+    /** A file to send: what it is called and weighs, and the Uri its bytes are read from (the original, with its location, when kept). */
+    private class Outgoing(val name: String, val mime: String, val size: Long, val src: Uri)
+
+    private suspend fun outgoing(uri: Uri): Outgoing {
         val cr = ctx.contentResolver
         var name = "file"
         var size = -1L
@@ -653,15 +660,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             if (size < 0) { src = uri; size = column }
         }
         if (size < 0) size = count(src)
+        return Outgoing(name, cr.getType(uri) ?: "application/octet-stream", size, src)
+    }
+
+    private fun open(f: Outgoing) = ctx.contentResolver.openInputStream(f.src) ?: throw IOException(str(R.string.cannot_read, f.name))
+
+    private suspend fun uploadUri(api: NodeApi, chatId: String, uri: Uri, caption: String, clientId: String, batch: UploadBatch?) {
+        val f = outgoing(uri)
+        val name = f.name
+        val size = f.size
         if (size > MAX_UPLOAD) throw IOException(str(R.string.file_too_big, name, size / 1048576))
-        val mime = cr.getType(uri) ?: "application/octet-stream"
-        val sent = src
         val report = progress(str(R.string.uploading, name))
         transfer.value = Transfer(str(R.string.uploading, name), 0f)
         try {
             api.upload(
-                chatId, name, mime, size, caption, clientId,
-                { cr.openInputStream(sent) ?: throw IOException(str(R.string.cannot_read, name)) },
+                chatId, name, f.mime, size, caption, clientId,
+                { open(f) },
                 batch = batch
             ) { report(it, size) }
         } finally {
@@ -899,6 +913,47 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Opens chat [chatId] and gives the share to its page, which shows it from the phone's copy and uploads it in its own
+     * queue, under the ids the app would use. When the page does not take it, the app sends it itself.
+     */
+    private suspend fun deliverShared(nodeId: String?, api: NodeApi, chatId: String, s: Shared, note: String, seed: String, handle: String?) {
+        val n = nodeById(nodeId)
+        if (n != null) {
+            selectNode(n.id)
+            pendingChat.value = OpenAt(n.id, chatId)
+            if (handOver(webHolder(n), chatId, s, note, seed, handle)) return
+        }
+        postShared(api, chatId, s, note, seed, handle)
+    }
+
+    private suspend fun handOver(page: WebHolder, chatId: String, s: Shared, note: String, seed: String, handle: String?): Boolean {
+        val text = s.text.orEmpty()
+        val message = ShareDests.message(handle, note, text)
+        val items = JSONArray()
+        val files = mutableListOf<HandedFile>()
+        if (s.uris.isEmpty()) {
+            if (text.isBlank() && note.isBlank()) return false
+            items.put(JSONObject().put("id", ShareDests.clientId(seed, chatId, "text")).put("text", message))
+        } else {
+            val captions = ShareDests.captions(s.uris.size, message)
+            val batch = ShareDests.clientId(seed, chatId, "batch")
+            s.uris.forEachIndexed { i, u ->
+                val f = outgoing(u)
+                // Too big: not copied into the page; the app's own send says so.
+                if (f.size < 0 || f.size > MAX_UPLOAD) return false
+                val file = HandedFile(UUID.randomUUID().toString(), f.name, f.mime, f.size) { open(f) }
+                files.add(file)
+                val item = JSONObject().put("id", ShareDests.clientId(seed, chatId, "$i")).put("text", captions[i])
+                    .put("key", file.key).put("name", file.name).put("type", file.mime).put("size", file.size)
+                if (s.uris.size > 1) item.put("batch", JSONObject().put("id", batch).put("count", s.uris.size).put("index", i))
+                items.put(item)
+            }
+        }
+        val share = ShareHandover(UUID.randomUUID().toString(), files)
+        return page.handOver(chatId, JSONObject().put("id", share.id).put("items", items).toString(), share)
+    }
+
     /** Closes the dialog and sends; a send that fails brings the share back with its note and destination. */
     private fun sending(s: Shared, post: suspend (ShareDraft) -> Unit) {
         if (shared.value !== s) return
@@ -919,13 +974,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Send shared text or files to a being on the chosen node, then show that chat in the Chats tab. */
+    /** Send shared text or files to a being on the chosen node, and show that chat in the Chats tab. */
     fun sendShared(to: Recipient, s: Shared) = sending(s) { draft ->
         rememberShareDest(ShareDests.ownKey(to))
         val api = apiFor(to.nodeId) ?: return@sending
         val chat = if (to.kind == "person") api.openPerson(to.id) else api.openChat(to.id, to.conversation)
-        postShared(api, chat.id, s, draft.note, draft.seed, to.id.takeIf { to.kind != "person" })
-        to.nodeId?.let { selectNode(it); pendingChat.value = OpenAt(it, chat.id) }
+        deliverShared(to.nodeId, api, chat.id, s, draft.note, draft.seed, to.id.takeIf { to.kind != "person" })
     }
 
     /** Post a share into a group; with [handle] through that being's door, addressed to it, else to the group alone. */
@@ -933,9 +987,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         rememberShareDest(ShareDests.groupKey(g))
         val api = apiFor(g.nodeId) ?: return@sending
         val chat = if (handle != null) api.openChat(handle, g.conversation) else api.openDoor(g.conversation)
-        postShared(api, chat.id, s, draft.note, draft.seed, handle)
-        selectNode(g.nodeId)
-        pendingChat.value = OpenAt(g.nodeId, chat.id)
+        deliverShared(g.nodeId, api, chat.id, s, draft.note, draft.seed, handle)
     }
 
     fun newNoteFromShare(text: String): String {
