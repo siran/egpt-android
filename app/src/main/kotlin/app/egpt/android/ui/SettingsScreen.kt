@@ -130,6 +130,7 @@ fun SettingsScreen(vm: AppViewModel, openStatus: () -> Unit, openPhone: () -> Un
             }
         }
         FoldSection(stringResource(R.string.photos), "photos") {
+            PhotoQualitySetting()
             LabelSwitch(stringResource(R.string.keep_photo_location), keepLocation) { on ->
                 if (!on || Build.VERSION.SDK_INT < 29 || PhotoOriginal.permitted(ctx)) {
                     keepLocation = on

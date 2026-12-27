@@ -21,6 +21,11 @@ object UiPrefs {
 
     fun setKeepPhotoLocation(c: Context, on: Boolean) = p(c).edit().putBoolean("keepPhotoLocation", on).apply()
 
+    /** How a photo is sent: "standard", "hd" (the default) or "original" (as a file). */
+    fun photoQuality(c: Context): String = p(c).getString("photoQuality", "")?.takeIf { it == "standard" || it == "original" } ?: "hd"
+
+    fun setPhotoQuality(c: Context, quality: String) = p(c).edit().putString("photoQuality", quality).apply()
+
     /** The app's language: "" while Automatic (the phone's), else "es" or "en". */
     fun language(c: Context): String = p(c).getString("language", "")?.takeIf { it == "es" || it == "en" } ?: ""
 

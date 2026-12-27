@@ -345,6 +345,11 @@
     <string name="editor_image_failed">Could not add the image: %1$s</string>
     <string name="editor_image_offline">The home node does not answer; the note must be synced before a picture can be added.</string>
     <string name="photos">Photos</string>
+    <string name="photo_quality">Photo quality</string>
+    <string name="photo_quality_standard">Standard (1600 px)</string>
+    <string name="photo_quality_hd">HD (4096 px)</string>
+    <string name="photo_quality_original">Original, as a file</string>
+    <string name="camera_attach_failed">The photo could not be prepared, so it was not attached.</string>
     <string name="keep_photo_location">Keep photo location</string>
     <string name="keep_photo_location_text">Whoever receives a photo you send can see where it was taken.</string>
     <string name="photo_location_denied">Photo location permission denied; the setting stays off</string>

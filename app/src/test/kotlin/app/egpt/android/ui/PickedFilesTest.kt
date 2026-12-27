@@ -10,5 +10,16 @@ class PickedFilesTest {
 
     @Test fun aFileInBothPlacesComesOnce() = assertEquals(listOf("a", "b"), PickedFiles.all(listOf("a", "b"), listOf("a")))
 
+    @Test fun imagesAndVideosAreThePhotoPicker() =
+        assertEquals(PickedFiles.Pick.GALLERY, PickedFiles.pick(listOf("image/*", "video/*"), false))
+
+    @Test fun captureOfAnImageIsTheCamera() = assertEquals(PickedFiles.Pick.CAMERA, PickedFiles.pick(listOf("image/*"), true))
+
+    @Test fun anythingElseIsTheFiles() {
+        for (accept in listOf(emptyList(), listOf("image/*"), listOf("image/*", "video/*", "application/pdf"), listOf("audio/*")))
+            assertEquals(PickedFiles.Pick.FILE, PickedFiles.pick(accept, false))
+        assertEquals(PickedFiles.Pick.FILE, PickedFiles.pick(emptyList(), true))
+    }
+
     @Test fun nothingPicked() = assertEquals(emptyList<String>(), PickedFiles.all(emptyList<String>(), emptyList()))
 }

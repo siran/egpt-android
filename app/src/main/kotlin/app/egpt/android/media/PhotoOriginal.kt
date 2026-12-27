@@ -3,6 +3,7 @@ package app.egpt.android.media
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -73,6 +74,17 @@ object PhotoOriginal {
             copy?.let { it.delete(); it.parentFile?.delete() }
             uri
         }
+    }
+
+    /** Takes the GPS out of a JPEG of ours (the camera's, which Android does not redact). Blocks; throws when it cannot. */
+    fun stripLocation(file: File) {
+        val exif = ExifInterface(file.absolutePath)
+        listOf(
+            ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF, ExifInterface.TAG_GPS_LONGITUDE,
+            ExifInterface.TAG_GPS_LONGITUDE_REF, ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
+            ExifInterface.TAG_GPS_TIMESTAMP, ExifInterface.TAG_GPS_DATESTAMP, ExifInterface.TAG_GPS_PROCESSING_METHOD
+        ).forEach { exif.setAttribute(it, null) }
+        exif.saveAttributes()
     }
 
     private fun purge(dir: File) {
