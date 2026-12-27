@@ -23,10 +23,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
-internal val DotUp = Color(0xFF2FA35A)
-internal val DotDown = Color(0xFFD99A00)
+internal val DotUp: Color @Composable get() = dotColor(ThemeLogic.looks[ThemeState.choice(LocalContext.current).mode]?.ok ?: 0x2FA35A)
+internal val DotDown: Color @Composable get() = dotColor(ThemeLogic.looks[ThemeState.choice(LocalContext.current).mode]?.warn ?: 0xD99A00)
+
+private fun dotColor(rgb: Int) = Color(0xFF000000.toInt() or rgb)
 
 /** A rounded group of rows. */
 @Composable

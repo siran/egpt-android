@@ -12,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -41,7 +42,7 @@ object ThemeState {
 
     /**
      * Makes the window theme (values / values-night) follow the app's choice, not the phone's, so the first frame has the right colour.
-     * API 31+: the system's night mode for this app. Older: [paintWindow] from each activity.
+     * API 31+: the system's night mode for this app. Older, and for the coffee looks: [paintWindow] from each activity.
      */
     fun applyNightMode(c: Context) {
         if (Build.VERSION.SDK_INT < 31) return
@@ -50,33 +51,47 @@ object ThemeState {
         } catch (_: Exception) {}
     }
 
-    /** Below API 31: the window's own background in the resolved mode, before setContent. */
+    /** The window's own background where the window theme has not got it, before setContent. */
     fun paintWindow(a: Activity) {
-        if (Build.VERSION.SDK_INT >= 31) return
+        val mode = UiPrefs.themeMode(a)
+        // API 31+: the window theme is right for Milk and Night; a coffee look is painted on every API.
+        if (Build.VERSION.SDK_INT >= 31 && mode !in ThemeLogic.looks) return
         val phoneDark = (a.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        val dark = ThemeLogic.isDark(UiPrefs.themeMode(a), phoneDark)
-        a.window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt() or ThemeLogic.windowBackground(dark)))
+        paint(a, ThemeLogic.windowBackground(mode, phoneDark))
     }
+
+    fun paint(a: Activity, rgb: Int) = a.window.setBackgroundDrawable(ColorDrawable(0xFF000000.toInt() or rgb))
 }
 
-/** The one theme of the app: light/dark by the mode in Settings, accent as primary, second accent as secondary/tertiary. */
+/** The one theme of the app: the look chosen in Settings, accent as primary, second accent as secondary/tertiary. */
 @Composable
 fun EgptTheme(content: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val ch = ThemeState.choice(ctx)
-    val dark = ThemeLogic.isDark(ch.mode, isSystemInDarkTheme())
-    val scheme = if (dark) darkColorScheme() else lightColorScheme()
-    val primary = ThemeLogic.accentFor(ch.accent, dark)
-    val second = ThemeLogic.accentFor(ch.accent2, dark)
-    var s = scheme
-    if (primary != null) s = s.copy(primary = rgb(primary), onPrimary = rgb(ThemeLogic.onColor(primary)))
+    val systemDark = isSystemInDarkTheme()
+    val dark = ThemeLogic.isDark(ch.mode, systemDark)
+    val look = ThemeLogic.looks[ch.mode]
+    // A picked accent in a coffee look is moved only as far as it takes to read there.
+    fun picked(hex: String, min: Double): Int? =
+        if (look == null) ThemeLogic.accentFor(hex, dark)
+        else if (hex.isEmpty()) null else ThemeLogic.readable(ThemeLogic.toInt(hex), look.panel, min)
+    val primary = picked(ch.accent, 3.0)
+    val second = picked(ch.accent2, 3.0)
+    var s = if (look != null) schemeOf(look) else if (dark) darkColorScheme() else lightColorScheme()
+    if (primary != null) {
+        // Material draws primary as text too.
+        val ink = if (look == null) primary else ThemeLogic.readable(primary, look.card, 4.5)
+        s = s.copy(primary = rgb(ink), onPrimary = rgb(ThemeLogic.onColor(ink)))
+        if (look != null) s = s.copy(primaryContainer = rgb(primary), onPrimaryContainer = rgb(ThemeLogic.onColor(primary)), surfaceTint = rgb(primary))
+    }
     if (second != null) s = s.copy(
         secondary = rgb(second), onSecondary = rgb(ThemeLogic.onColor(second)),
         tertiary = rgb(second), onTertiary = rgb(ThemeLogic.onColor(second))
     )
     // The bars follow the chosen mode, not only the phone's.
     val activity = ctx.findComponentActivity()
-    DisposableEffect(activity, dark) {
+    DisposableEffect(activity, dark, ch.mode) {
+        activity?.let { ThemeState.paint(it, ThemeLogic.windowBackground(ch.mode, systemDark)) }
         activity?.enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(AColor.TRANSPARENT, AColor.TRANSPARENT) { dark },
             navigationBarStyle = SystemBarStyle.auto(AColor.TRANSPARENT, AColor.TRANSPARENT) { dark }
@@ -87,6 +102,24 @@ fun EgptTheme(content: @Composable () -> Unit) {
 }
 
 private fun rgb(v: Int) = Color(0xFF000000.toInt() or v)
+
+private fun schemeOf(l: ThemeLogic.Look): ColorScheme = (if (l.dark) darkColorScheme() else lightColorScheme()).copy(
+    primary = rgb(l.link), onPrimary = rgb(l.onAccent),
+    primaryContainer = rgb(l.accent), onPrimaryContainer = rgb(l.onAccent), inversePrimary = rgb(l.accent),
+    secondary = rgb(l.accent2), onSecondary = rgb(l.onAccent2),
+    secondaryContainer = rgb(l.card), onSecondaryContainer = rgb(l.text),
+    tertiary = rgb(l.accent2), onTertiary = rgb(l.onAccent2),
+    tertiaryContainer = rgb(l.card), onTertiaryContainer = rgb(l.text),
+    background = rgb(l.panel), onBackground = rgb(l.text),
+    surface = rgb(l.panel), onSurface = rgb(l.text),
+    surfaceVariant = rgb(l.card), onSurfaceVariant = rgb(l.muted),
+    surfaceDim = rgb(l.field), surfaceBright = rgb(l.card),
+    surfaceContainerLowest = rgb(l.panel), surfaceContainerLow = rgb(l.panel), surfaceContainer = rgb(l.field),
+    surfaceContainerHigh = rgb(l.field), surfaceContainerHighest = rgb(l.card),
+    surfaceTint = rgb(l.accent), outline = rgb(l.muted), outlineVariant = rgb(l.border),
+    inverseSurface = rgb(l.text), inverseOnSurface = rgb(l.panel),
+    error = rgb(l.error), onError = rgb(l.errorBack), errorContainer = rgb(l.errorBack), onErrorContainer = rgb(l.error)
+)
 
 private tailrec fun Context.findComponentActivity(): ComponentActivity? = when (this) {
     is ComponentActivity -> this

@@ -31,7 +31,7 @@ object UiPrefs {
 
     fun setLanguage(c: Context, choice: String) = p(c).edit().putString("language", choice).apply()
 
-    /** "system" (default), "light" or "dark". */
+    /** "system" (default) or a look of [ThemeLogic.modes]. */
     fun themeMode(c: Context): String = ThemeLogic.mode(p(c).getString("themeMode", "") ?: "")
 
     /** Accent colours: "" = default, else "#rrggbb". */
