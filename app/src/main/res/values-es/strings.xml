@@ -307,6 +307,8 @@
     <string name="diary_next_day">Día siguiente</string>
     <string name="share_send_to">Enviar a…</string>
     <string name="share_to">Enviar a</string>
+    <string name="share_send_to_x">Enviar a %1$s</string>
+    <string name="share_note_hint">Añadir una nota</string>
     <string name="share_links">Enlaces</string>
     <string name="share_notes">Nota nueva</string>
     <string name="share_groups">Grupos</string>

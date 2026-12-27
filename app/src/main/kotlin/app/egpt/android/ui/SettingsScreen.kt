@@ -26,7 +26,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -149,7 +148,7 @@ private fun MainPage(vm: AppViewModel, scroll: ScrollState, openPhone: () -> Uni
                 RowDivider()
                 CardRow(
                     stringResource(R.string.phone_title), stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES),
-                    rememberVectorPainter(Icons.Filled.Phone), onClick = openPhone
+                    painterResource(R.drawable.ic_set_phone), onClick = openPhone
                 )
             }
         }

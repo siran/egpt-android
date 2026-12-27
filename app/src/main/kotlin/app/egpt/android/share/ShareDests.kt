@@ -3,6 +3,7 @@ package app.egpt.android.share
 import app.egpt.android.net.Being
 import app.egpt.android.target.Recipient
 import java.text.Normalizer
+import java.util.UUID
 
 /** A conversation of one node that beings live in; [beings] has the default being first. */
 data class GroupDest(
@@ -18,6 +19,9 @@ sealed interface ShareDest {
     data class Group(val g: GroupDest) : ShareDest { override val key = ShareDests.groupKey(g) }
     data class Own(val r: Recipient) : ShareDest { override val key = ShareDests.ownKey(r) }
 }
+
+/** A chosen chat, waiting for the note; [handle] is the being of a group that is addressed. */
+data class ShareTo(val dest: ShareDest, val handle: String? = null)
 
 object ShareDests {
     const val RECENT_MAX = 5
@@ -64,6 +68,20 @@ object ShareDests {
 
     /** The being a group's share goes to when the choice is skipped: the first listed. */
     fun defaultBeing(g: GroupDest): Being? = g.beings.firstOrNull()
+
+    /** The note, an empty line, then the shared text, with the being's handle in front of it all. No note: as [addressed]. */
+    fun message(handle: String?, note: String, text: String): String {
+        val n = note.trim()
+        if (n.isEmpty()) return addressed(handle, text)
+        return addressed(handle, listOf(n, text.trim()).filter { it.isNotEmpty() }.joinToString("\n\n"))
+    }
+
+    /** Several files are one message: the first carries the caption. */
+    fun captions(count: Int, message: String): List<String> = List(count) { if (it == 0) message else "" }
+
+    /** The same for every try of one share into one chat, so the node takes a retry only once. */
+    fun clientId(seed: String, chatId: String, part: String): String =
+        UUID.nameUUIDFromBytes("$seed $chatId $part".toByteArray()).toString()
 
     /** [text] with the being's handle in front, as one writes to a being in a group: "@handle text". No handle: unchanged. */
     fun addressed(handle: String?, text: String): String {
