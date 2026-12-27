@@ -12,6 +12,7 @@ import app.egpt.android.data.CrashLog
 import app.egpt.android.data.NotesStore
 import app.egpt.android.links.LinksLog
 import app.egpt.android.links.ShareText
+import app.egpt.android.net.NodeBeings
 import app.egpt.android.notify.Diag
 import java.time.LocalDateTime
 import app.egpt.android.ui.CrashScreen
@@ -308,13 +309,23 @@ private fun Root(vm: AppViewModel) {
     val pendingChat by vm.pendingChat.collectAsState()
     LaunchedEffect(pendingChat) {
         val pc = pendingChat
-        val node = pc?.let { vm.node(it.first) }
+        val node = pc?.let { vm.node(it.node) }
         if (pc != null && node != null) {
             vm.selectNode(node.id)
-            vm.webHolder(node).navigateChat(pc.second)
+            vm.webHolder(node).navigateChat(pc.chat, pc.hit)
             tab = Tab.Chats.name
             detail = null
             vm.pendingChat.value = null
+        }
+    }
+    val pendingList by vm.pendingList.collectAsState()
+    LaunchedEffect(pendingList) {
+        if (pendingList) {
+            vm.showList()
+            NodeBeings.listNode(vm.nodes.value)?.let { vm.webHolder(it).showList() }
+            tab = Tab.Chats.name
+            detail = null
+            vm.pendingList.value = false
         }
     }
     LaunchedEffect(Unit) {
@@ -339,7 +350,7 @@ private fun Root(vm: AppViewModel) {
         bottomBar = {
             if (detail == null) TabBar {
                 Tab.entries.forEach {
-                    TabBarItem(selected = tab == it.name, onClick = { tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
+                    TabBarItem(selected = tab == it.name, onClick = { if (it == Tab.Chats) vm.showList(); tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
                 }
                 plugins.forEach { p ->
                     val key = PluginLogic.tabKey(p.name)

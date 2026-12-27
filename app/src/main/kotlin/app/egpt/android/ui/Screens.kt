@@ -329,12 +329,12 @@ internal fun PairForm(vm: AppViewModel, busy: Boolean) {
 
 /** The node list as menu items: a tap selects that node. */
 @Composable
-fun NodeMenuItems(vm: AppViewModel, done: () -> Unit) {
+fun NodeMenuItems(vm: AppViewModel, pick: (String) -> Unit = { vm.selectNode(it) }, done: () -> Unit) {
     val nodes by vm.nodes.collectAsState()
     nodes.forEach { n ->
         DropdownMenuItem(
             text = { Text(n.nodeName.ifBlank { n.url } + if (n.home) stringResource(R.string.home_suffix) else "") },
-            onClick = { done(); vm.selectNode(n.id) }
+            onClick = { done(); pick(n.id) }
         )
     }
 }

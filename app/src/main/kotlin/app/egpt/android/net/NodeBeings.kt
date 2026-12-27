@@ -39,6 +39,18 @@ object NodeBeings {
         return nodes.firstOrNull { it.id == node }
     }
 
+    /** A linked node a page of [pageNode] may read or open: this device is an operator on both. */
+    fun linked(pageNode: String, nodes: List<Pairing>, node: String): Pairing? {
+        if (!allowed(nodes.firstOrNull { it.id == pageNode })) return null
+        return nodes.firstOrNull { it.id == node }?.takeIf { allowed(it) }
+    }
+
+    /** The node whose page shows the one Chats list: home if this device is an operator there, else the first where it is, else home. */
+    fun listNode(nodes: List<Pairing>): Pairing? {
+        val home = nodes.firstOrNull { it.home } ?: nodes.firstOrNull()
+        return home?.takeIf { allowed(it) } ?: nodes.firstOrNull { allowed(it) } ?: home
+    }
+
     private fun name(n: Pairing) = n.nodeName.ifBlank { "node" }
 
     /** One being a line, tab between its parts (no org.json: it is stubbed in JVM tests). */

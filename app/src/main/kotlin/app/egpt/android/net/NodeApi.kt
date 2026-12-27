@@ -161,6 +161,16 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
+    /** GET /app/[path] for a page (see [NodeReads]): status and body, status 0 when there was no answer within 10 s. */
+    suspend fun read(path: String): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val once = http.newBuilder().callTimeout(10, TimeUnit.SECONDS).followRedirects(false).build()
+        try {
+            once.newCall(req("/app/$path").build()).execute().use { r -> r.code to r.body?.string().orEmpty() }
+        } catch (e: Exception) {
+            0 to ""
+        }
+    }
+
     suspend fun status(): NodeStatus = parseStatus(JSONObject(call(req("/app/status"))))
 
     private fun parseStatus(o: JSONObject): NodeStatus {
