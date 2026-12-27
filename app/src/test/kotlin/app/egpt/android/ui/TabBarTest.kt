@@ -5,6 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TabBarTest {
+    @Test fun onlyAChatsAddressIsAnOpenChat() {
+        val ui = "https://node.example/app/ui/"
+        assertTrue(showsChat("$ui#/chat/app%3Ae"))
+        for (hash in listOf("", "#/", "#/chat", "#/chats", "#/view/a/b", "#/status", "#/goto/a/b", "#/new")) assertFalse(hash, showsChat(ui + hash))
+    }
+
     @Test fun anOpenChatHidesTheBar() {
         assertTrue(tabBarHidden(chatsUp = true, state = WebState.Ready, chatOpen = true))
     }
