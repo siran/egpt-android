@@ -467,11 +467,20 @@ internal fun encodedHashPart(s: String): String = java.net.URLEncoder.encode(s, 
 internal fun chatHash(chatId: String, hit: String? = null): String =
     if (hit == null) "#/chat/" + encodedHashPart(chatId) else "#/goto/" + encodedHashPart(chatId) + "/" + encodedHashPart(hit)
 
-internal enum class BackAction { NOTHING, LIST, HISTORY }
+/** Whether the page at [url] shows chat [chatId]: its route, or the goto on the way to it. */
+internal fun onChat(url: String?, chatId: String): Boolean {
+    val route = url?.substringAfter('#', "")?.split('/') ?: return false
+    if (route.getOrNull(1) != "chat" && route.getOrNull(1) != "goto") return false
+    val id = route.getOrNull(2)?.substringBefore('?') ?: return false
+    return runCatching { java.net.URLDecoder.decode(id, "UTF-8") }.getOrNull() == chatId
+}
+
+internal enum class BackAction { NOTHING, LIST, HISTORY, DIARY }
 
 /** Android's Back in the Chats tab, once the page has said whether it [handled] it itself. */
-internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean): BackAction = when {
+internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean, toDiary: Boolean = false): BackAction = when {
     handled -> BackAction.NOTHING
+    toDiary -> BackAction.DIARY
     !onList -> BackAction.LIST
     canBack -> BackAction.HISTORY
     else -> BackAction.NOTHING
@@ -1016,9 +1025,14 @@ fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> 
     // On the list node with no history it stays off, so Back leaves the app.
     val onList = p.id == list?.id
     val canBack by web.canBack.collectAsState()
-    BackHandler(enabled = active && (!onList || (canBack && webState is WebState.Ready))) {
+    val diaryBack by vm.diaryBack.collectAsState()
+    BackHandler(enabled = active && (diaryBack != null || !onList || (canBack && webState is WebState.Ready))) {
         web.askBack { handled ->
-            when (backAction(handled, onList, web.canBack.value)) {
+            val toDiary = vm.diaryBack.value?.let { onChat(web.pageUrl, it) } == true
+            // Gone elsewhere from the diary's chat: Back is the usual one again.
+            if (!handled && !toDiary) vm.diaryBack.value = null
+            when (backAction(handled, onList, web.canBack.value, toDiary)) {
+                BackAction.DIARY -> vm.returnToDiary()
                 BackAction.LIST -> vm.toList()
                 BackAction.HISTORY -> web.goBack()
                 BackAction.NOTHING -> {}

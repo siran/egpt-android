@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -24,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -111,6 +114,7 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     var base by remember(id) { mutableStateOf(stored ?: "") }
     val st = remember(id) { EditorState(stored ?: "") }
     var preview by rememberSaveable { mutableStateOf(false) }
+    val listState = rememberSaveable(dayText, saver = LazyListState.Saver) { LazyListState() }
 
     fun persist() {
         if (st.text != base && st.text.isNotBlank()) {
@@ -171,11 +175,14 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             else Icon(EyeIcon, contentDescription = stringResource(R.string.note_preview))
         }
     }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    // The note takes what its text needs, half the screen at most; the timeline has the rest.
+    val noteMax = maxHeight / 2
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f), api = imageApi)
+        Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f, fill = false), api = imageApi)
             else {
-                OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f), placeholder = { Text(stringResource(R.string.write_note)) })
+                OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false), placeholder = { Text(stringResource(R.string.write_note)) })
                 if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
                 EditorToolbar(st, image.launch, image.busy)
             }
@@ -196,9 +203,10 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
                 if (imageApi != null) galleryAt?.let { at ->
                     ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
                 }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
                     items(shown) { i ->
-                        TimelineRow(i, imageApi, { galleryAt = GalleryLogic.indexOfItem(shown, i) }) {
+                        val jump: (() -> Unit)? = if (i.chatId == null) null else ({ persist(); vm.openDiaryChat(i) })
+                        TimelineRow(i, imageApi, { galleryAt = GalleryLogic.indexOfItem(shown, i) }, jump) {
                             if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) } else vm.openDiaryItem(i)
                         }
                     }
@@ -206,10 +214,11 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             }
         }
     }
+    }
 }
 
 @Composable
-private fun TimelineRow(i: DiaryItem, api: NodeApi?, openImage: () -> Unit, onClick: () -> Unit) {
+private fun TimelineRow(i: DiaryItem, api: NodeApi?, openImage: () -> Unit, jump: (() -> Unit)?, onClick: () -> Unit) {
     val ctx = LocalContext.current
     val isImage = DiaryLabel.isImage(i) && i.url != null && api != null
     val thumbTarget = i.thumbUrl ?: i.url
@@ -221,16 +230,19 @@ private fun TimelineRow(i: DiaryItem, api: NodeApi?, openImage: () -> Unit, onCl
         }
     }
     val tap = if (isImage) openImage else onClick
-    Column(Modifier.fillMaxWidth().clickable(onClick = tap)) {
+    // The row goes to the message; its picture or icon opens the thing itself.
+    Column(Modifier.fillMaxWidth().clickable(onClick = jump ?: tap)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (isImage) {
-                val shape = RoundedCornerShape(8.dp)
-                val b = thumb
-                if (b != null) Image(b.asImageBitmap(), null, Modifier.size(56.dp).clip(shape), contentScale = ContentScale.Crop)
-                else Box(Modifier.size(56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                    Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
-                }
-            } else Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
+            Box(Modifier.clickable(onClick = tap)) {
+                if (isImage) {
+                    val shape = RoundedCornerShape(8.dp)
+                    val b = thumb
+                    if (b != null) Image(b.asImageBitmap(), null, Modifier.size(56.dp).clip(shape), contentScale = ContentScale.Crop)
+                    else Box(Modifier.size(56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+                        Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
+                    }
+                } else Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
+            }
             Column(Modifier.weight(1f)) {
                 Text(labelOf(i), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val sub = listOfNotNull(SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(i.ts)), i.chatTitle).joinToString(" \u00b7 ")
