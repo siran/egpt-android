@@ -610,4 +610,8 @@
     <string name="heartbeats_summary">Tareas programadas</string>
     <string name="status_summary">Salud, versión, asistentes</string>
     <string name="status_summary_guest">Versión, asistentes</string>
+    <string name="group_today">Hoy</string>
+    <string name="yesterday">Ayer</string>
+    <string name="group_pinned">Fijadas</string>
+    <string name="group_week">Esta semana</string>
 </resources>

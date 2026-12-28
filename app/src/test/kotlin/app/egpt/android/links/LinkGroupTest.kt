@@ -11,7 +11,6 @@ import org.junit.Test
 
 class LinkGroupTest {
     private val utc = ZoneId.of("UTC")
-    private val today = LocalDate.of(2026, 12, 20)
 
     private fun at(day: Int, h: Int, m: Int) = LocalDateTime.of(2026, 12, day, h, m).atZone(utc).toInstant().toEpochMilli()
 
@@ -69,30 +68,35 @@ class LinkGroupTest {
         url: String = "https://www.example.com/x?y=1"
     ) = LinkGroup(url, shares.first().ts, emptyList(), shares, sent.map { LinkMark(1, it) }, got.map { LinkMark(1, it) })
 
-    private fun line(x: LinkGroup) = LinkDisplay.foldedLine(x, utc, today)
+    private fun line(x: LinkGroup) = LinkDisplay.foldedLine(x)
 
-    @Test fun foldedLineTimeToday() = assertEquals("YouTube · 00:10", line(g()))
-
-    @Test fun foldedLineOtherDay() =
-        assertEquals("YouTube · Dec 19", line(g(shares = listOf(LinkShare(at(19, 23, 22), "YouTube")))))
+    @Test fun foldedLineNamesTheApp() = assertEquals("YouTube", line(g()))
 
     @Test fun foldedLineCountsShares() {
         val s = listOf(LinkShare(at(20, 0, 10), "YouTube"), LinkShare(at(19, 23, 37), "Chrome"), LinkShare(at(19, 23, 22), "YouTube"))
-        assertEquals("YouTube · 00:10 · ×3", line(g(shares = s)))
+        assertEquals("YouTube · ×3", line(g(shares = s)))
     }
 
-    @Test fun foldedLineWithoutAppUsesTheSite() = assertEquals("example.com · 00:10", line(g(shares = listOf(LinkShare(at(20, 0, 10), null)))))
+    @Test fun foldedLineWithoutAppUsesTheSite() = assertEquals("example.com", line(g(shares = listOf(LinkShare(at(20, 0, 10), null)))))
 
     @Test fun foldedLineSentGotBothNone() {
-        assertEquals("YouTube · 00:10 · → Dario", line(g(sent = listOf("Dario · whatsapp.1"))))
-        assertEquals("YouTube · 00:10 · ← Ada", line(g(got = listOf("Ada · Cora · telegram"))))
-        assertEquals("YouTube · 00:10 · → Dario · ← Ada", line(g(sent = listOf("Dario · whatsapp.1"), got = listOf("Ada · Cora · telegram"))))
+        assertEquals("YouTube · → Dario", line(g(sent = listOf("Dario · whatsapp.1"))))
+        assertEquals("YouTube · ← Ada", line(g(got = listOf("Ada · Cora · telegram"))))
+        assertEquals("YouTube · → Dario · ← Ada", line(g(sent = listOf("Dario · whatsapp.1"), got = listOf("Ada · Cora · telegram"))))
     }
 
     @Test fun foldedLineMoreThanOne() {
         val sent = listOf("Dario · whatsapp.1", "Cora · whatsapp.1", "Other · signal", "Dario · whatsapp.1")
-        assertEquals("YouTube · 00:10 · → Dario +2", line(g(sent = sent)))
-        assertEquals("YouTube · 00:10 · ← Ada +1", line(g(got = listOf("Ada · A · telegram", "Bo · A · telegram"))))
+        assertEquals("YouTube · → Dario +2", line(g(sent = sent)))
+        assertEquals("YouTube · ← Ada +1", line(g(got = listOf("Ada · A · telegram", "Bo · A · telegram"))))
+    }
+
+    @Test fun theTileShowsTheSite() {
+        assertTrue(LinkDisplay.isYouTube("https://m.youtube.com/watch?v=x"))
+        assertTrue(LinkDisplay.isYouTube("https://youtu.be/x"))
+        assertFalse(LinkDisplay.isYouTube("https://notyoutube.com/x"))
+        assertEquals("E", LinkDisplay.initial("https://www.example.com/x"))
+        assertEquals("?", LinkDisplay.initial(""))
     }
 
     @Test fun labelAndLines() {

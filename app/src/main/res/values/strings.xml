@@ -610,4 +610,8 @@
     <string name="heartbeats_summary">Scheduled tasks</string>
     <string name="status_summary">Health, version, beings</string>
     <string name="status_summary_guest">Version, beings</string>
+    <string name="group_today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="group_pinned">Pinned</string>
+    <string name="group_week">This week</string>
 </resources>

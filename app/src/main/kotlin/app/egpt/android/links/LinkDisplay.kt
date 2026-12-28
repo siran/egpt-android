@@ -92,14 +92,21 @@ object LinkDisplay {
         return if (d.isEmpty()) "" else d[0] + if (d.size > 1) " +${d.size - 1}" else ""
     }
 
-    /** The folded row's muted line: "YouTube · 00:10 · ×3 · → Dario +2 · ← Ada". */
-    fun foldedLine(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault(), today: java.time.LocalDate = java.time.LocalDate.now(zone)): String {
-        val parts = mutableListOf(g.shares.firstOrNull()?.source ?: host(g.url), when_(g.ts, today, zone))
+    /** The folded row's muted line, its time apart: "YouTube · ×3 · → Dario +2 · ← Ada". */
+    fun foldedLine(g: LinkGroup): String {
+        val parts = mutableListOf(g.shares.firstOrNull()?.source ?: host(g.url))
         if (g.shares.size > 1) parts += "\u00d7${g.shares.size}"
         if (g.sent.isNotEmpty()) parts += "\u2192 " + firstPlus(g.sent.map { fields(it.rest).first.joinToString(SEP) })
         if (g.got.isNotEmpty()) parts += "\u2190 " + firstPlus(g.got.map { fields(it.rest).first.firstOrNull().orEmpty() })
         return parts.joinToString(SEP)
     }
+
+    private fun site(url: String): String = host(url).lowercase(Locale.ROOT).removePrefix("m.")
+
+    fun isYouTube(url: String): Boolean = site(url).let { it == "youtu.be" || it == "youtube.com" || it.endsWith(".youtube.com") }
+
+    /** The site's first letter, for the row's tile; nothing is fetched for it. */
+    fun initial(url: String): String = site(url).firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?"
 
     /** Lower case, without accents. */
     fun fold(s: String): String =

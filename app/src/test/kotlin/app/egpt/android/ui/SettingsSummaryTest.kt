@@ -25,10 +25,10 @@ class SettingsSummaryTest {
     }
 
     @Test fun aboutLine() {
-        assertEquals(AboutState.UPDATE, aboutState(true, false))
-        assertEquals(AboutState.UP_TO_DATE, aboutState(false, true))
-        assertEquals(AboutState.UNKNOWN, aboutState(false, null))
-        assertEquals(AboutState.UNKNOWN, aboutState(false, false))
+        assertEquals(AboutState.UPDATE, aboutState(true, null, 0))
+        assertEquals(AboutState.UP_TO_DATE, aboutState(false, 1_000, 1_000 + UPDATE_FRESH_MS - 1))
+        assertEquals(AboutState.UNKNOWN, aboutState(false, 1_000, 1_000 + UPDATE_FRESH_MS))
+        assertEquals(AboutState.UNKNOWN, aboutState(false, null, 0))
     }
 
     @Test fun photosLineNamesTheQualityAndTheLocation() {

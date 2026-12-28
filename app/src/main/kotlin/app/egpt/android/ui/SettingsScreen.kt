@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -52,6 +53,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.media.PhotoOriginal
@@ -75,7 +79,16 @@ fun SettingsScreen(vm: AppViewModel, openStatus: (String) -> Unit, openPhone: ()
             delay(30000)
         }
     }
-    LaunchedEffect(nodes.isNotEmpty()) { if (nodes.isNotEmpty()) vm.checkUpdate(quiet = true) }
+    // Asked while Settings is in front, on opening it and on coming back to it; the view model keeps it to once a minute.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(nodes.isNotEmpty()) {
+        if (nodes.isNotEmpty()) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                vm.checkUpdate(quiet = true)
+                delay(30000)
+            }
+        }
+    }
     val back = { route = SettingsRoute.parent(route) }
     BackHandler(enabled = route != SettingsRoute.MAIN, onBack = back)
 
@@ -117,26 +130,62 @@ private fun MainPage(vm: AppViewModel, scroll: ScrollState, openPhone: () -> Uni
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
     val offer by vm.stableOffer.collectAsState()
-    val upToDate by vm.upToDate.collectAsState()
+    val answeredAt by vm.upToDateAt.collectAsState()
+    val (state, names) = nodesSummary(nodes.map { it.nodeName.ifBlank { stringResource(R.string.node_default) } to reach[it.id]?.up })
+    val who = joinNames(names, stringResource(R.string.list_and))
+    val prefs = NotifyPrefs(ctx)
+    val muted = mutedChatCount(prefs.muted, nodes.map { it.id }.toSet())
+    val about = when (aboutState(offer != null, answeredAt, SystemClock.elapsedRealtime())) {
+        AboutState.UPDATE -> R.string.about_update
+        AboutState.UP_TO_DATE -> R.string.about_up_to_date
+        AboutState.UNKNOWN -> R.string.about_version
+    }
+    SettingsContent(
+        SettingsValues(
+            nodesState = state,
+            nodes = when (state) {
+                NodesState.NONE -> stringResource(R.string.nodes_none)
+                NodesState.CHECKING -> stringResource(R.string.nodes_checking, who)
+                NodesState.DOWN -> stringResource(R.string.nodes_down, who)
+                NodesState.UP -> stringResource(R.string.nodes_connected, who)
+            },
+            phone = if (nodes.any { !it.guest }) stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES) else null,
+            notifications = when {
+                !prefs.enabled -> stringResource(R.string.notif_off)
+                muted == 0 -> stringResource(R.string.notif_all)
+                else -> stringResource(R.string.notif_muted, muted)
+            },
+            call = callSummary(),
+            voices = voicesSummary(),
+            appearance = stringResource(modeLabel(ThemeState.choice(ctx).mode)),
+            language = stringResource(languageLabel(UiPrefs.language(ctx))),
+            photos = photosSummary(
+                UiPrefs.photoQuality(ctx), stringResource(R.string.photo_quality_standard_short), stringResource(R.string.photo_quality_original_short),
+                stringResource(if (photoLocationKept(ctx)) R.string.photos_location_kept else R.string.photos_location_dropped)
+            ),
+            about = stringResource(about, vm.installedName)
+        ),
+        scroll, openPhone, open
+    )
+}
 
+/** What each row of the main screen says. [phone] null leaves its row out. */
+internal class SettingsValues(
+    val nodesState: NodesState, val nodes: String, val phone: String?, val notifications: String, val call: String, val voices: String,
+    val appearance: String, val language: String, val photos: String, val about: String
+)
+
+@Composable
+internal fun SettingsContent(v: SettingsValues, scroll: ScrollState, openPhone: () -> Unit, open: (String) -> Unit) {
     Header(stringResource(R.string.tab_settings))
     Column(
         Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         SettingsCard {
-            val (state, names) = nodesSummary(nodes.map { it.nodeName.ifBlank { stringResource(R.string.node_default) } to reach[it.id]?.up })
-            val who = joinNames(names, stringResource(R.string.list_and))
             CardRow(
-                stringResource(R.string.nodes),
-                when (state) {
-                    NodesState.NONE -> stringResource(R.string.nodes_none)
-                    NodesState.CHECKING -> stringResource(R.string.nodes_checking, who)
-                    NodesState.DOWN -> stringResource(R.string.nodes_down, who)
-                    NodesState.UP -> stringResource(R.string.nodes_connected, who)
-                },
-                painterResource(R.drawable.ic_set_nodes),
-                dot = when (state) {
+                stringResource(R.string.nodes), v.nodes, painterResource(R.drawable.ic_set_nodes),
+                dot = when (v.nodesState) {
                     NodesState.NONE -> null
                     NodesState.CHECKING -> MaterialTheme.colorScheme.outline
                     NodesState.DOWN -> DotDown
@@ -144,34 +193,21 @@ private fun MainPage(vm: AppViewModel, scroll: ScrollState, openPhone: () -> Uni
                 },
                 onClick = { open(SettingsRoute.NODES) }
             )
-            if (nodes.any { !it.guest }) {
+            if (v.phone != null) {
                 RowDivider()
-                CardRow(
-                    stringResource(R.string.phone_title), stringResource(R.string.phone_summary, PhonePrefs.onCount(ctx), PhonePrefs.SWITCHES),
-                    painterResource(R.drawable.ic_set_phone), onClick = openPhone
-                )
+                CardRow(stringResource(R.string.phone_title), v.phone, painterResource(R.drawable.ic_set_phone), onClick = openPhone)
             }
         }
         SettingsCard {
-            val prefs = NotifyPrefs(ctx)
-            val muted = mutedChatCount(prefs.muted, nodes.map { it.id }.toSet())
-            CardRow(
-                stringResource(R.string.notifications),
-                when {
-                    !prefs.enabled -> stringResource(R.string.notif_off)
-                    muted == 0 -> stringResource(R.string.notif_all)
-                    else -> stringResource(R.string.notif_muted, muted)
-                },
-                rememberVectorPainter(Icons.Filled.Notifications), onClick = { open(SettingsRoute.NOTIFICATIONS) }
-            )
+            CardRow(stringResource(R.string.notifications), v.notifications, rememberVectorPainter(Icons.Filled.Notifications), onClick = { open(SettingsRoute.NOTIFICATIONS) })
             RowDivider()
-            CardRow(stringResource(R.string.call_title), callSummary(), rememberVectorPainter(Icons.Filled.Call), onClick = { open(SettingsRoute.CALLS) })
+            CardRow(stringResource(R.string.call_title), v.call, rememberVectorPainter(Icons.Filled.Call), onClick = { open(SettingsRoute.CALLS) })
             RowDivider()
-            CardRow(stringResource(R.string.voices), voicesSummary(), painterResource(R.drawable.ic_set_voices), onClick = { open(SettingsRoute.VOICES) })
+            CardRow(stringResource(R.string.voices), v.voices, painterResource(R.drawable.ic_set_voices), onClick = { open(SettingsRoute.VOICES) })
         }
         SettingsCard {
             CardRow(
-                stringResource(R.string.appearance), stringResource(modeLabel(ThemeState.choice(ctx).mode)),
+                stringResource(R.string.appearance), v.appearance,
                 painterResource(R.drawable.ic_set_appearance), onClick = { open(SettingsRoute.APPEARANCE) },
                 trailing = {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -181,30 +217,12 @@ private fun MainPage(vm: AppViewModel, scroll: ScrollState, openPhone: () -> Uni
                 }
             )
             RowDivider()
-            CardRow(
-                stringResource(R.string.language), stringResource(languageLabel(UiPrefs.language(ctx))),
-                painterResource(R.drawable.ic_set_language), onClick = { open(SettingsRoute.LANGUAGE) }
-            )
+            CardRow(stringResource(R.string.language), v.language, painterResource(R.drawable.ic_set_language), onClick = { open(SettingsRoute.LANGUAGE) })
             RowDivider()
-            CardRow(
-                stringResource(R.string.photos),
-                photosSummary(
-                    UiPrefs.photoQuality(ctx), stringResource(R.string.photo_quality_standard_short), stringResource(R.string.photo_quality_original_short),
-                    stringResource(if (photoLocationKept(ctx)) R.string.photos_location_kept else R.string.photos_location_dropped)
-                ),
-                painterResource(R.drawable.ic_set_photos), onClick = { open(SettingsRoute.PHOTOS) }
-            )
+            CardRow(stringResource(R.string.photos), v.photos, painterResource(R.drawable.ic_set_photos), onClick = { open(SettingsRoute.PHOTOS) })
         }
         SettingsCard {
-            val about = when (aboutState(offer != null, upToDate)) {
-                AboutState.UPDATE -> R.string.about_update
-                AboutState.UP_TO_DATE -> R.string.about_up_to_date
-                AboutState.UNKNOWN -> R.string.about_version
-            }
-            CardRow(
-                stringResource(R.string.about), stringResource(about, vm.installedName),
-                rememberVectorPainter(Icons.Filled.Info), onClick = { open(SettingsRoute.ABOUT) }
-            )
+            CardRow(stringResource(R.string.about), v.about, rememberVectorPainter(Icons.Filled.Info), onClick = { open(SettingsRoute.ABOUT) })
         }
     }
 }
@@ -303,12 +321,12 @@ private fun AboutSettings(vm: AppViewModel) {
     val nodes by vm.nodes.collectAsState()
     val busy by vm.busy.collectAsState()
     val offer by vm.stableOffer.collectAsState()
-    val upToDate by vm.upToDate.collectAsState()
+    val answeredAt by vm.upToDateAt.collectAsState()
     val cand by vm.candidate.collectAsState()
     val shown = offer
     if (shown != null) {
         Text(stringResource(R.string.update_available_x, shown.versionName), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-    } else if (upToDate == true) {
+    } else if (aboutState(false, answeredAt, SystemClock.elapsedRealtime()) == AboutState.UP_TO_DATE) {
         Text(stringResource(R.string.up_to_date_now, vm.installedName), style = MaterialTheme.typography.titleSmall)
     }
     NavRow(stringResource(R.string.app_version), "${vm.installedName} (${vm.installedCode})")

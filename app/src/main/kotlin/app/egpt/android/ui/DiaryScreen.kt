@@ -2,14 +2,14 @@ package app.egpt.android.ui
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,12 +32,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
@@ -57,10 +54,19 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.platform.LocalConfiguration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.data.NotesSync
@@ -72,24 +78,21 @@ import app.egpt.android.notes.MarkdownParse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.DateFormat
-import java.text.SimpleDateFormat
 import java.time.LocalDate
-import java.util.Date
 import java.util.Locale
 
 private const val SAVE_DELAY_MS = 800L
 
 private const val POLL_MS = 60_000L
 
-private fun kindIcon(i: DiaryItem) = when (i.kind) {
-    "link" -> "\uD83D\uDD17"
-    "note" -> "\uD83D\uDCDD"
+private fun kindIcon(i: DiaryItem): ImageVector = when (i.kind) {
+    "link" -> AppIcons.Link
+    "note" -> AppIcons.Note
     else -> when (DiaryLabel.typeOf(i)) {
-        DiaryLabel.Type.VOICE -> "\uD83C\uDFA4"
-        DiaryLabel.Type.PHOTO -> "\uD83D\uDDBC"
-        DiaryLabel.Type.VIDEO -> "\uD83C\uDFAC"
-        DiaryLabel.Type.DOCUMENT -> "\uD83D\uDCC4"
+        DiaryLabel.Type.VOICE -> AppIcons.Mic
+        DiaryLabel.Type.PHOTO -> AppIcons.Image
+        DiaryLabel.Type.VIDEO -> AppIcons.Video
+        DiaryLabel.Type.DOCUMENT -> AppIcons.Note
     }
 }
 
@@ -177,19 +180,71 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
         }
     }
 
-    Header(
-        DateFormat.getDateInstance(DateFormat.FULL).format(Date.from(date.atStartOfDay(java.time.ZoneId.systemDefault()).toInstant())),
-        onBack = { persist(); back() }
-    ) {
-        val prev = stringResource(R.string.diary_prev_day)
-        val next = stringResource(R.string.diary_next_day)
-        IconButton(onClick = { persist(); dayText = DiaryLogic.shift(date, -1).toString() }) {
-            Text("\u2039", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = prev })
+    val r = result
+    val rows = r?.items.orEmpty()
+    val narrowed = DiaryLogic.narrowed(rows, onlyKey)
+    val found = narrowed.map { it to labelOf(it) }
+        .filter { (i, label) -> DiaryLogic.matches(i, label, i.note?.let { n -> notes.firstOrNull { it.id == n }?.text }, query) }
+    val shown = found.map { it.first }
+    val labels = found.map { it.second }
+    val chats = DiaryLogic.chatsOf(rows).let { l -> onlyKey?.takeIf { k -> k != DiaryLogic.NOTES && l.none { it.key == k } }?.let { listOf(DiaryChat(it, onlyLabel)) + l } ?: l }
+    val offered = DiaryLogic.offersChips(rows, onlyKey)
+    var galleryAt by remember(id) { mutableStateOf<Int?>(null) }
+    if (imageApi != null) galleryAt?.let { at ->
+        ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
+    }
+    // The row's picture or icon opens the thing itself; a row with no message to go to does the same.
+    fun openThing(i: DiaryItem) {
+        if (imageApi != null && DiaryLabel.isImage(i) && i.url != null) galleryAt = GalleryLogic.indexOfItem(shown, i)
+        else if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) }
+        else vm.openDiaryItem(i)
+    }
+    DiaryContent(
+        date = date, today = LocalDate.now(), zone = ZoneId.systemDefault(), preview = preview, searching = searching, query = query,
+        result = r, rows = found, narrowedEmpty = narrowed.isEmpty(), chats = if (offered) chats else emptyList(),
+        notesChip = offered && DiaryLogic.offersNotes(rows, onlyKey), onlyKey = onlyKey, listState = listState, askFocus = askFocus,
+        note = { modifier ->
+            if (preview) DiaryCard(modifier) {
+                MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().padding(16.dp), api = imageApi)
+            }
+            else DiaryNoteBox(st, image.busy, image.launch, modifier)
+        },
+        thumb = { timelineThumb(it, imageApi) },
+        actions = DiaryActions(
+            back = { persist(); back() },
+            shift = { step -> persist(); dayText = DiaryLogic.shift(date, step).toString() },
+            togglePreview = { preview = !preview },
+            openSearch = { askFocus = true; searching = true },
+            closeSearch = { closeSearch() },
+            query = { query = it },
+            chip = { key, label -> onlyKey = if (key == onlyKey) null else key; if (label != null) onlyLabel = label },
+            focused = { askFocus = false },
+            row = { i -> if (i.chatId != null) { persist(); vm.openDiaryChat(i) } else openThing(i) },
+            mark = { openThing(it) }
+        )
+    )
+}
+
+internal class DiaryActions(
+    val back: () -> Unit, val shift: (Long) -> Unit, val togglePreview: () -> Unit, val openSearch: () -> Unit, val closeSearch: () -> Unit,
+    val query: (String) -> Unit, val chip: (String, String?) -> Unit, val focused: () -> Unit, val row: (DiaryItem) -> Unit, val mark: (DiaryItem) -> Unit
+)
+
+@Composable
+internal fun DiaryContent(
+    date: LocalDate, today: LocalDate, zone: ZoneId, preview: Boolean, searching: Boolean, query: String,
+    result: DiaryResult?, rows: List<Pair<DiaryItem, String>>, narrowedEmpty: Boolean, chats: List<DiaryChat>, notesChip: Boolean, onlyKey: String?,
+    listState: LazyListState, askFocus: Boolean, note: @Composable (Modifier) -> Unit, thumb: @Composable (DiaryItem) -> Bitmap?,
+    actions: DiaryActions
+) {
+    Header(ListTimes.dayTitle(date, today, LocalConfiguration.current.locales[0]), onBack = actions.back) {
+        IconButton(onClick = { actions.shift(-1) }) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.diary_prev_day))
         }
-        IconButton(onClick = { persist(); dayText = DiaryLogic.shift(date, 1).toString() }) {
-            Text("\u203A", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = next })
+        IconButton(onClick = { actions.shift(1) }) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.diary_next_day))
         }
-        IconButton(onClick = { preview = !preview }) {
+        IconButton(onClick = actions.togglePreview) {
             if (preview) Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.note_edit))
             else Icon(EyeIcon, contentDescription = stringResource(R.string.note_preview))
         }
@@ -198,63 +253,43 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     // The note takes what its text needs, half the screen at most; the timeline has the rest, and all of it in a search.
     val noteMax = maxHeight / 2
     Column(Modifier.fillMaxSize()) {
-        if (!searching) Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f, fill = false), api = imageApi)
-            else {
-                OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false), placeholder = { Text(stringResource(R.string.write_note)) })
-                if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
-                EditorToolbar(st, image.launch, image.busy)
-            }
+        if (!searching) Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp).padding(top = 12.dp)) {
+            note(Modifier.fillMaxWidth().weight(1f, fill = false))
         }
-        HorizontalDivider()
         if (searching) {
             val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { if (askFocus) { askFocus = false; focus.requestFocus() } }
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text(stringResource(R.string.diary_search)) },
-                trailingIcon = { IconButton(onClick = { closeSearch() }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close)) } },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).padding(horizontal = 16.dp, vertical = 4.dp)
+            LaunchedEffect(Unit) { if (askFocus) { actions.focused(); focus.requestFocus() } }
+            SearchPill(
+                query, actions.query, stringResource(R.string.diary_search), stringResource(R.string.close),
+                Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), Modifier.focusRequester(focus), onClose = actions.closeSearch
             )
         } else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.diary_timeline), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            IconButton(onClick = { askFocus = true; searching = true }) { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search)) }
+            GroupTitle(stringResource(R.string.diary_timeline), Modifier.weight(1f))
+            IconButton(onClick = actions.openSearch) {
+                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search), tint = mutedInk())
+            }
         }
-        val r = result
-        val rows = r?.items
+        val lines = result?.items
+        val said = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
         when {
-            r == null -> Text(stringResource(R.string.loading), modifier = Modifier.padding(16.dp))
-            rows == null -> Text(stringResource(R.string.diary_offline_none), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            result == null -> Text(stringResource(R.string.loading), color = mutedInk(), modifier = said)
+            lines == null -> Text(stringResource(R.string.diary_offline_none), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = said)
             else -> {
-                if (!r.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                if (rows.isEmpty()) Text(stringResource(R.string.diary_nothing), modifier = Modifier.padding(16.dp))
-                val chats = DiaryLogic.chatsOf(rows).let { l -> onlyKey?.takeIf { k -> k != DiaryLogic.NOTES && l.none { it.key == k } }?.let { listOf(DiaryChat(it, onlyLabel)) + l } ?: l }
-                if (DiaryLogic.offersChips(rows, onlyKey)) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (DiaryLogic.offersNotes(rows, onlyKey)) item(key = DiaryLogic.NOTES) {
-                        val on = onlyKey == DiaryLogic.NOTES
-                        FilterChip(selected = on, onClick = { onlyKey = if (on) null else DiaryLogic.NOTES }, label = { Text("\uD83D\uDCDD " + stringResource(R.string.tab_notes)) })
+                if (!result.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = Modifier.padding(horizontal = 24.dp))
+                if (lines.isEmpty()) Text(stringResource(R.string.diary_nothing), color = mutedInk(), modifier = said)
+                if (chats.isNotEmpty() || notesChip) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (notesChip) item(key = DiaryLogic.NOTES) {
+                        FilterPill(stringResource(R.string.tab_notes), onlyKey == DiaryLogic.NOTES, { actions.chip(DiaryLogic.NOTES, null) }, AppIcons.Note)
                     }
-                    items(chats, key = { it.key }) { c ->
-                        val on = c.key == onlyKey
-                        FilterChip(selected = on, onClick = { onlyKey = if (on) null else c.key; onlyLabel = c.label }, label = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) })
-                    }
+                    items(chats, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { actions.chip(c.key, c.label) }) }
                 }
-                val narrowed = DiaryLogic.narrowed(rows, onlyKey)
-                if (rows.isNotEmpty() && narrowed.isEmpty()) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), modifier = Modifier.padding(16.dp))
-                val all = narrowed.map { it to labelOf(it) }
-                val found = all.filter { (i, label) -> DiaryLogic.matches(i, label, i.note?.let { n -> notes.firstOrNull { it.id == n }?.text }, query) }
-                if (narrowed.isNotEmpty() && found.isEmpty()) Text(stringResource(R.string.diary_nothing_match), modifier = Modifier.padding(16.dp))
-                val shown = found.map { it.first }
-                val labels = found.map { it.second }
-                var galleryAt by remember(id) { mutableStateOf<Int?>(null) }
-                if (imageApi != null) galleryAt?.let { at ->
-                    ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
-                }
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState) {
-                    items(shown) { i ->
-                        val jump: (() -> Unit)? = if (i.chatId == null) null else ({ persist(); vm.openDiaryChat(i) })
-                        TimelineRow(i, imageApi, { galleryAt = GalleryLogic.indexOfItem(shown, i) }, jump) {
-                            if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) } else vm.openDiaryItem(i)
+                if (lines.isNotEmpty() && narrowedEmpty) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), color = mutedInk(), modifier = said)
+                if (!narrowedEmpty && rows.isEmpty()) Text(stringResource(R.string.diary_nothing_match), color = mutedInk(), modifier = said)
+                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
+                    items(rows.size) { at ->
+                        val (i, label) = rows[at]
+                        CardSlice(first = at == 0, last = at == rows.lastIndex) {
+                            TimelineRow(i, label, zone, thumb(i), { actions.mark(i) }, { actions.row(i) })
                         }
                     }
                 }
@@ -264,38 +299,64 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     }
 }
 
+/** The note's card: the lists' shape, with a thin quiet border. */
 @Composable
-private fun TimelineRow(i: DiaryItem, api: NodeApi?, openImage: () -> Unit, jump: (() -> Unit)?, onClick: () -> Unit) {
-    val ctx = LocalContext.current
-    val isImage = DiaryLabel.isImage(i) && i.url != null && api != null
-    val thumbTarget = i.thumbUrl ?: i.url
-    var thumb by remember(api?.baseUrl, thumbTarget) { mutableStateOf<Bitmap?>(null) }
-    if (isImage && thumbTarget != null) {
-        LaunchedEffect(api?.baseUrl, thumbTarget) {
-            val w = if (i.thumbUrl != null) 240 else ctx.resources.displayMetrics.widthPixels
-            thumb = NoteImages.cached(api!!.baseUrl, thumbTarget) ?: withContext(Dispatchers.IO) { NoteImages.load(ctx, api, thumbTarget, w) }
-        }
+internal fun DiaryCard(modifier: Modifier, content: @Composable () -> Unit) = Surface(
+    modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
+    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content
+)
+
+/** The day's note, written here: a card with a thin quiet border, its toolbar under it. */
+@Composable
+internal fun DiaryNoteBox(st: EditorState, uploading: Boolean, onImage: (() -> Unit)?, modifier: Modifier) {
+    Column(modifier) {
+        val s = MaterialTheme.colorScheme
+        OutlinedTextField(
+            st.value, { st.onChange(it) }, readOnly = uploading, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
+            placeholder = { Text(stringResource(R.string.write_note), color = mutedInk()) }, shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = s.surfaceContainer, unfocusedContainerColor = s.surfaceContainer,
+                focusedBorderColor = s.outline, unfocusedBorderColor = s.outlineVariant
+            )
+        )
+        if (uploading) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
+        EditorToolbar(st, onImage, uploading)
     }
-    val tap = if (isImage) openImage else onClick
-    // The row goes to the message; its picture or icon opens the thing itself.
-    Column(Modifier.fillMaxWidth().clickable(onClick = jump ?: tap)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.clickable(onClick = tap)) {
-                if (isImage) {
-                    val shape = RoundedCornerShape(8.dp)
-                    val b = thumb
-                    if (b != null) Image(b.asImageBitmap(), null, Modifier.size(56.dp).clip(shape), contentScale = ContentScale.Crop)
-                    else Box(Modifier.size(56.dp).clip(shape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
-                        Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
-                    }
-                } else Text(kindIcon(i), style = MaterialTheme.typography.titleMedium)
-            }
-            Column(Modifier.weight(1f)) {
-                Text(labelOf(i), style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val sub = listOfNotNull(SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(i.ts)), i.chatTitle).joinToString(" \u00b7 ")
-                Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+}
+
+/** The small picture of an image line, once the node has given it. */
+@Composable
+private fun timelineThumb(i: DiaryItem, api: NodeApi?): Bitmap? {
+    val ctx = LocalContext.current
+    val target = i.thumbUrl ?: i.url
+    if (!DiaryLabel.isImage(i) || i.url == null || api == null || target == null) return null
+    var thumb by remember(api.baseUrl, target) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(api.baseUrl, target) {
+        val w = if (i.thumbUrl != null) 240 else ctx.resources.displayMetrics.widthPixels
+        thumb = NoteImages.cached(api.baseUrl, target) ?: withContext(Dispatchers.IO) { NoteImages.load(ctx, api, target, w) }
+    }
+    return thumb
+}
+
+// The row goes to the message; its picture or icon opens the thing itself.
+@Composable
+private fun TimelineRow(i: DiaryItem, label: String, zone: ZoneId, thumb: Bitmap?, onMark: () -> Unit, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(start = 10.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onMark), contentAlignment = Alignment.Center) {
+            if (thumb != null) Image(thumb.asImageBitmap(), null, Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
+            else IconTile(rememberVectorPainter(kindIcon(i)))
         }
-        HorizontalDivider()
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val time = Instant.ofEpochMilli(i.ts).atZone(zone).format(DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT))
+            Text(
+                listOfNotNull(time, i.chatTitle).joinToString(" \u00b7 "), style = MaterialTheme.typography.bodySmall,
+                color = mutedInk(), maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
