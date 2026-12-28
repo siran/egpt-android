@@ -159,6 +159,9 @@
     <string name="no_links">No links yet. Share a link to eGPT from any app.</string>
     <string name="search_links">Search links</string>
     <string name="clear_search">Clear search</string>
+    <string name="search_notes">Search notes</string>
+    <string name="no_note_match">No note matches.</string>
+    <string name="no_link_match">No link matches.</string>
     <string name="link_shared">Shared: %1$s</string>
     <string name="link_sent">Sent to: %1$s</string>
     <string name="link_got">Got from: %1$s</string>

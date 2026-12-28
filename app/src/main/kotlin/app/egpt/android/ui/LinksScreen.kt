@@ -5,18 +5,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +44,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import app.egpt.android.AppViewModel
+import app.egpt.android.links.LinkChat
 import app.egpt.android.links.LinkDisplay
 import app.egpt.android.links.LinksLog
 import app.egpt.android.links.groupLinks
@@ -73,18 +78,36 @@ fun LinksScreen(vm: AppViewModel) {
             dismissButton = { TextButton(onClick = { editing = null }) { Text(stringResource(R.string.cancel)) } }
         )
     }
-    val shown = remember(links, query) { links.filter { LinkDisplay.matches(it, query) } }
+    var onlyKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var onlyLabel by rememberSaveable { mutableStateOf("") }
+    val chats = remember(links) { LinkDisplay.chatsOf(links) }
+    val shown = remember(links, query, onlyKey) {
+        links.filter { g -> onlyKey.let { it == null || it in LinkDisplay.chatKeys(g) } && LinkDisplay.matches(g, query) }
+    }
+    val listState = rememberLazyListState()
+    fun search(q: String) { query = q; listState.requestScrollToItem(0) }
     if (links.isEmpty()) Text(stringResource(R.string.no_links), modifier = Modifier.padding(16.dp))
     if (links.isNotEmpty()) OutlinedTextField(
-        value = query, onValueChange = { query = it }, singleLine = true,
+        value = query, onValueChange = { search(it) }, singleLine = true,
         placeholder = { Text(stringResource(R.string.search_links)) },
         trailingIcon = {
-            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search)) }
+            if (query.isNotEmpty()) IconButton(onClick = { search("") }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search)) }
         },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     )
+    val chips = onlyKey?.takeIf { k -> chats.none { it.key == k } }?.let { listOf(LinkChat(it, onlyLabel)) + chats } ?: chats
+    if (links.isNotEmpty() && (chips.size > 1 || onlyKey != null)) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(chips, key = { it.key }) { c ->
+            val on = c.key == onlyKey
+            FilterChip(
+                selected = on,
+                onClick = { onlyKey = if (on) null else c.key; onlyLabel = c.label; listState.requestScrollToItem(0) },
+                label = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) }
+            )
+        }
+    }
+    if (links.isNotEmpty() && shown.isEmpty()) Text(stringResource(R.string.no_link_match), modifier = Modifier.padding(16.dp))
     val nodes by vm.nodes.collectAsState()
-    val listState = rememberLazyListState()
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
         items(shown, key = { it.url }) { g ->
             val unfolded = open == g.url
@@ -93,7 +116,7 @@ fun LinksScreen(vm: AppViewModel) {
                     Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                         Text(
                             LinkDisplay.label(g), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                            maxLines = if (unfolded) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis
+                            maxLines = if (unfolded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis
                         )
                         if (!unfolded) g.notes.firstOrNull()?.let { n ->
                             Text(n, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
