@@ -76,6 +76,41 @@ class DiaryLogicTest {
         assertEquals("Club", DiaryLogic.chatKey(of(1, "Club", null)))
     }
 
+    private val mixed = listOf(
+        DiaryItem(10, "media", "20261221-090000-ana-image-m1.jpg", chatTitle = "Club", url = "/app/files/abc", caption = "La estación", chatId = "telegram/1"),
+        DiaryItem(30, "note", "Compras", note = "n1"),
+        DiaryItem(20, "link", "https://example.com/trenes", chatTitle = "Ada", url = "https://example.com/trenes", chatId = "whatsapp/2")
+    )
+
+    @Test fun theNotesFilterShowsTheNotesAlone() {
+        assertEquals(listOf("Compras"), DiaryLogic.narrowed(mixed, DiaryLogic.NOTES).map { it.title })
+        assertEquals(listOf(10L), DiaryLogic.narrowed(mixed, "telegram/1").map { it.ts })
+        assertEquals(listOf(30L, 20L, 10L), DiaryLogic.narrowed(mixed, null).map { it.ts })
+    }
+
+    @Test fun chipsAreOfferedWhenThereIsSomethingToChooseOrToClear() {
+        val note = mixed[1]
+        val oneChat = listOf(mixed[0])
+        assertFalse(DiaryLogic.offersChips(oneChat, null))
+        assertTrue(DiaryLogic.offersChips(oneChat + note, null))
+        assertFalse(DiaryLogic.offersChips(listOf(note), null))
+        assertTrue(DiaryLogic.offersChips(oneChat, DiaryLogic.NOTES))
+        assertFalse(DiaryLogic.offersNotes(oneChat, null))
+        assertTrue(DiaryLogic.offersNotes(oneChat, DiaryLogic.NOTES))
+        assertTrue(DiaryLogic.offersNotes(listOf(note), null))
+    }
+
+    @Test fun theSearchTakesEveryWordWhateverCaseAndAccents() {
+        val (photo, note, link) = mixed
+        assertTrue(DiaryLogic.matches(photo, "La estación", null, "ESTACION club"))
+        assertFalse(DiaryLogic.matches(photo, "La estación", null, "estacion ada"))
+        assertFalse(DiaryLogic.matches(photo, "La estación", null, "abc"))
+        assertFalse(DiaryLogic.matches(photo, "La estación", null, "20261221"))
+        assertTrue(DiaryLogic.matches(link, link.title, null, "example trenes ada"))
+        assertTrue(DiaryLogic.matches(note, "Compras", "# Compras\n\nmás azúcar", "compras azucar"))
+        assertTrue(DiaryLogic.matches(note, "Compras", null, "  "))
+    }
+
     @Test fun timelineIsNewestFirstAndDaysShift() {
         val items = listOf(DiaryItem(10, "link", "a"), DiaryItem(30, "media", "b"), DiaryItem(20, "note", "c"))
         assertEquals(listOf("b", "c", "a"), DiaryLogic.newestFirst(items).map { it.title })

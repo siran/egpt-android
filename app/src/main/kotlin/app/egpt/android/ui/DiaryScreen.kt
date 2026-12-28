@@ -1,6 +1,7 @@
 package app.egpt.android.ui
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +37,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedTextField
@@ -50,6 +53,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -119,9 +124,15 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     var base by remember(id) { mutableStateOf(stored ?: "") }
     val st = remember(id) { EditorState(stored ?: "") }
     var preview by rememberSaveable { mutableStateOf(false) }
-    // The one chat the timeline is narrowed to; kept from day to day.
+    // The one chat (or DiaryLogic.NOTES) the timeline is narrowed to; kept from day to day, as the search is.
     var onlyKey by rememberSaveable { mutableStateOf<String?>(null) }
     var onlyLabel by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Set by the tap alone, so coming back to an open search does not raise the keyboard.
+    var askFocus by remember { mutableStateOf(false) }
+    fun closeSearch() { searching = false; query = "" }
+    BackHandler(enabled = searching) { closeSearch() }
     val listState = rememberSaveable(dayText, saver = LazyListState.Saver) { LazyListState() }
 
     fun persist() {
@@ -184,10 +195,10 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // The note takes what its text needs, half the screen at most; the timeline has the rest.
+    // The note takes what its text needs, half the screen at most; the timeline has the rest, and all of it in a search.
     val noteMax = maxHeight / 2
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (!searching) Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f, fill = false), api = imageApi)
             else {
                 OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false), placeholder = { Text(stringResource(R.string.write_note)) })
@@ -196,7 +207,19 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             }
         }
         HorizontalDivider()
-        Text(stringResource(R.string.diary_timeline), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        if (searching) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (askFocus) { askFocus = false; focus.requestFocus() } }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text(stringResource(R.string.diary_search)) },
+                trailingIcon = { IconButton(onClick = { closeSearch() }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.close)) } },
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+        } else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.diary_timeline), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+            IconButton(onClick = { askFocus = true; searching = true }) { Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search)) }
+        }
         val r = result
         val rows = r?.items
         when {
@@ -205,16 +228,24 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
             else -> {
                 if (!r.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (rows.isEmpty()) Text(stringResource(R.string.diary_nothing), modifier = Modifier.padding(16.dp))
-                val chats = DiaryLogic.chatsOf(rows).let { l -> onlyKey?.takeIf { k -> l.none { it.key == k } }?.let { listOf(DiaryChat(it, onlyLabel)) + l } ?: l }
-                if (chats.size > 1 || onlyKey != null) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val chats = DiaryLogic.chatsOf(rows).let { l -> onlyKey?.takeIf { k -> k != DiaryLogic.NOTES && l.none { it.key == k } }?.let { listOf(DiaryChat(it, onlyLabel)) + l } ?: l }
+                if (DiaryLogic.offersChips(rows, onlyKey)) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (DiaryLogic.offersNotes(rows, onlyKey)) item(key = DiaryLogic.NOTES) {
+                        val on = onlyKey == DiaryLogic.NOTES
+                        FilterChip(selected = on, onClick = { onlyKey = if (on) null else DiaryLogic.NOTES }, label = { Text("\uD83D\uDCDD " + stringResource(R.string.tab_notes)) })
+                    }
                     items(chats, key = { it.key }) { c ->
                         val on = c.key == onlyKey
                         FilterChip(selected = on, onClick = { onlyKey = if (on) null else c.key; onlyLabel = c.label }, label = { Text(c.label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp)) })
                     }
                 }
-                val shown = DiaryLogic.newestFirst(rows).filter { onlyKey == null || DiaryLogic.chatKey(it) == onlyKey }
-                if (rows.isNotEmpty() && shown.isEmpty()) Text(stringResource(R.string.diary_nothing_chat), modifier = Modifier.padding(16.dp))
-                val labels = shown.map { labelOf(it) }
+                val narrowed = DiaryLogic.narrowed(rows, onlyKey)
+                if (rows.isNotEmpty() && narrowed.isEmpty()) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), modifier = Modifier.padding(16.dp))
+                val all = narrowed.map { it to labelOf(it) }
+                val found = all.filter { (i, label) -> DiaryLogic.matches(i, label, i.note?.let { n -> notes.firstOrNull { it.id == n }?.text }, query) }
+                if (narrowed.isNotEmpty() && found.isEmpty()) Text(stringResource(R.string.diary_nothing_match), modifier = Modifier.padding(16.dp))
+                val shown = found.map { it.first }
+                val labels = found.map { it.second }
                 var galleryAt by remember(id) { mutableStateOf<Int?>(null) }
                 if (imageApi != null) galleryAt?.let { at ->
                     ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
