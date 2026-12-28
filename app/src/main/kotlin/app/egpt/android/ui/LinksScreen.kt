@@ -111,7 +111,6 @@ internal fun LinksContent(
     today: LocalDate, zone: ZoneId, listState: LazyListState, onQuery: (String) -> Unit, onChip: (LinkChat) -> Unit, actions: LinkActions
 ) {
     val locale = LocalConfiguration.current.locales[0]
-    val yesterday = stringResource(R.string.yesterday)
     val groups = ListTimes.group(shown, { it.ts }, today, zone)
     Header(stringResource(R.string.tab_links))
     if (!any) {
@@ -129,7 +128,7 @@ internal fun LinksContent(
             items(rows.size, key = { rows[it].url }) { at ->
                 val g = rows[at]
                 CardSlice(first = at == 0, last = at == rows.lastIndex) {
-                    LinkRow(g, unfoldedUrl == g.url, ListTimes.short(g.ts, today, zone, locale, yesterday), paired, actions)
+                    LinkRow(g, unfoldedUrl == g.url, ListTimes.short(g.ts, today, zone, locale, null), paired, actions)
                 }
             }
         }

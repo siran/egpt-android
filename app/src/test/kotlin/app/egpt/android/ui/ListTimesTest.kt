@@ -17,6 +17,7 @@ class ListTimesTest {
     @Test fun theShortTime() {
         assertEquals("19:03", short(at(2026, 12, 27)))
         assertEquals("Yesterday", short(at(2026, 12, 26)))
+        assertEquals("under its own title", "19:03", ListTimes.short(at(2026, 12, 26), today, utc, Locale.ENGLISH, null))
         assertEquals("Dec 25", short(at(2026, 12, 25)))
         assertEquals("Dec 25, 2025", short(at(2025, 12, 25)))
         assertTrue(short(at(2026, 12, 25), Locale("es")).startsWith("25 dic"))

@@ -129,7 +129,7 @@ internal fun NotesContent(
                         val pinned = n.id in pins
                         CardSlice(first = at == 0, last = at == rows.lastIndex) {
                             Box {
-                                NoteRow(n, pinned, ListTimes.short(n.updatedAt, today, zone, locale, yesterday), { open(n.id) }, { pinMenu = n.id })
+                                NoteRow(n, pinned, ListTimes.short(n.updatedAt, today, zone, locale, yesterday.takeIf { pinned }), { open(n.id) }, { pinMenu = n.id })
                                 DropdownMenu(expanded = pinMenu == n.id, onDismissRequest = { pinMenu = null }) {
                                     DropdownMenuItem(
                                         text = { Text(stringResource(if (pinned) R.string.unpin else R.string.pin)) },

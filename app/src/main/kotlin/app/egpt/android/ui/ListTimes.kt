@@ -38,13 +38,13 @@ internal object ListTimes {
 
     private fun dayMonth(locale: Locale) = if (locale.language == "es") "d MMM" else "MMM d"
 
-    /** "19:03", "Yesterday", "Dec 26", and with its year when that is not today's. */
-    fun short(ts: Long, today: LocalDate, zone: ZoneId, locale: Locale, yesterday: String): String {
+    /** "19:03", [yesterday] (null, under a title that says it: the time), "Dec 26", and with its year when that is not today's. */
+    fun short(ts: Long, today: LocalDate, zone: ZoneId, locale: Locale, yesterday: String?): String {
         val t = at(ts, zone)
         val day = t.toLocalDate()
         val pattern = when {
             day == today -> "HH:mm"
-            day == today.minusDays(1) -> return yesterday
+            day == today.minusDays(1) -> if (yesterday != null) return yesterday else "HH:mm"
             day.year == today.year -> dayMonth(locale)
             else -> dayMonth(locale) + (if (locale.language == "es") " yyyy" else ", yyyy")
         }
