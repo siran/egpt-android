@@ -77,6 +77,7 @@ import app.egpt.android.net.NodeBeings
 import app.egpt.android.net.NodeReads
 import app.egpt.android.net.ReadSlots
 import app.egpt.android.notify.Diag
+import app.egpt.android.notify.NotifyState
 import app.egpt.android.share.ShareHandover
 import app.egpt.android.net.describeError
 import kotlinx.coroutines.Dispatchers
@@ -142,8 +143,11 @@ open class NativeBridge(
     protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
-    /** The page shows an open chat, by its address ([showsChat]). */
+    /** The page shows an open chat: its address and what it last said ([viewing]) must agree, so a missed one shows the tab bar. */
     val chatOpen = MutableStateFlow(false)
+    private val open = ChatOnPage()
+    fun addressed(url: String) { chatOpen.value = open.addressed(url) }
+    fun loading(url: String) { chatOpen.value = open.loading(url) }
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<String, String, Locale?>? = null
@@ -193,6 +197,9 @@ open class NativeBridge(
     @JavascriptInterface
     fun viewing(chatId: String?) {
         if (!onNode()) return
+        // A page hidden with the app says null too: not a chat closed.
+        if (!chatId.isNullOrBlank() && chatId != "null") chatOpen.value = open.said(true)
+        else if (NotifyState.foreground) chatOpen.value = open.said(false)
         vm.setViewing(nodeId, chatId)
     }
 
@@ -482,8 +489,19 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean, toD
     else -> BackAction.NOTHING
 }
 
-/** A chat's own page. Every move inside the page changes its address, so nothing has to be said or waited for. */
+/** A chat's own page. */
 internal fun showsChat(url: String): Boolean = url.substringAfter('#', "").startsWith("/chat/")
+
+/** Is a chat open on the page? Only when its address and its own word both say so; until it has spoken, its address. */
+internal class ChatOnPage {
+    private var address = false
+    private var word: Boolean? = null
+
+    @Synchronized fun loading(url: String): Boolean { word = null; return addressed(url) }
+    @Synchronized fun addressed(url: String): Boolean { address = showsChat(url); return both() }
+    @Synchronized fun said(chat: Boolean): Boolean { word = chat; return both() }
+    private fun both() = address && word != false
+}
 
 /** The tab bar gives its room to an open chat: only while its page is the one on screen and up. */
 internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
@@ -887,12 +905,12 @@ class WebHolder(
                 note("page started $url")
                 failed = false
                 bridge.pageUrl = url
-                bridge.chatOpen.value = showsChat(url)
+                bridge.loading(url)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 bridge.pageUrl = url
-                bridge.chatOpen.value = showsChat(url)
+                bridge.addressed(url)
                 _canBack.value = view.canGoBack()
             }
 
