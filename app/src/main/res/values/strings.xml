@@ -21,7 +21,6 @@
     <string name="home_suffix"> (home)</string>
     <string name="search">Search</string>
     <string name="cannot_open">Cannot open: %1$s</string>
-    <string name="new_">New</string>
     <string name="no_notes">No notes yet.</string>
     <string name="conflict_copy">Conflict copy: both versions were kept</string>
     <string name="outbox_to">outbox: to %1$s on %2$s</string>
