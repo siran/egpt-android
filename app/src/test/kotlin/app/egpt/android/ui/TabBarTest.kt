@@ -11,6 +11,21 @@ class TabBarTest {
         for (hash in listOf("", "#/", "#/chat", "#/chats", "#/view/a/b", "#/status", "#/goto/a/b", "#/new")) assertFalse(hash, showsChat(ui + hash))
     }
 
+    @Test fun aChatIsOpenOnlyWhileAddressAndPageAgree() {
+        val list = "https://node.example/app/ui/#/"
+        val chat = "https://node.example/app/ui/#/chat/app%3Ae"
+        val on = ChatOnPage()
+        assertTrue("an older page says nothing", on.loading(chat))
+        assertTrue(on.said(true))
+        assertFalse("back to the list, only the page said so", on.said(false))
+        assertTrue(on.said(true))
+        assertFalse("back to the list, only the address said so", on.addressed(list))
+        assertFalse(on.said(false))
+        assertFalse("a chat opened: the address first", on.addressed(chat))
+        assertTrue(on.said(true))
+        assertFalse(on.loading(list))
+    }
+
     @Test fun anOpenChatHidesTheBar() {
         assertTrue(tabBarHidden(chatsUp = true, state = WebState.Ready, chatOpen = true))
     }
