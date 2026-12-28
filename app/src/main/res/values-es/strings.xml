@@ -305,6 +305,9 @@
     <string name="diary_timeline">Línea de tiempo</string>
     <string name="diary_nothing">Nada en la línea de tiempo de este día.</string>
     <string name="diary_nothing_chat">Nada de este chat en este día.</string>
+    <string name="diary_nothing_notes">No hay notas este día.</string>
+    <string name="diary_search">Buscar en la línea de tiempo</string>
+    <string name="diary_nothing_match">Nada coincide.</string>
     <string name="diary_offline_none">Sin conexión: no hay línea de tiempo guardada de este día.</string>
     <string name="diary_offline_stale">Sin conexión: la última línea de tiempo recibida.</string>
     <string name="diary_prev_day">Día anterior</string>

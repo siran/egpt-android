@@ -108,13 +108,14 @@ object LinkDisplay {
     /** The same over a grouped link: every title it ever had, its URL, and the names of every share. */
     fun matches(g: LinkGroup, query: String): Boolean = matchesAll(g.titles + g.url + g.notes, g.sent + g.got, query)
 
-    private fun matchesAll(texts: List<String>, marks: List<LinkMark>, query: String): Boolean {
+    /** Every word of the query occurs in [text]; case and accents do not matter. */
+    fun hasWords(text: String, query: String): Boolean {
         val words = fold(query).split(' ').filter { it.isNotEmpty() }
         if (words.isEmpty()) return true
-        val hay = fold(buildString {
-            append(texts.joinToString("\n"))
-            for (m in marks) { append('\n'); append(fields(m.rest).first.joinToString(SEP)) }
-        })
+        val hay = fold(text)
         return words.all { it in hay }
     }
+
+    private fun matchesAll(texts: List<String>, marks: List<LinkMark>, query: String): Boolean =
+        hasWords((texts + marks.map { fields(it.rest).first.joinToString(SEP) }).joinToString("\n"), query)
 }

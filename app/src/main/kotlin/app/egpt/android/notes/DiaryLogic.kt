@@ -88,6 +88,32 @@ object DiaryLogic {
         }
     }
 
+    /** The filter that is no chat: the day's notes alone. */
+    const val NOTES = "\u0001notes"
+
+    /** Newest first, narrowed to [only]: null for all, [NOTES], or a chat's key. */
+    fun narrowed(items: List<DiaryItem>, only: String?): List<DiaryItem> = newestFirst(items).filter {
+        when (only) {
+            null -> true
+            NOTES -> it.kind == "note"
+            else -> chatKey(it) == only
+        }
+    }
+
+    fun offersNotes(items: List<DiaryItem>, only: String?): Boolean = only == NOTES || items.any { it.kind == "note" }
+
+    /** There is something to choose between, or something chosen to clear. */
+    fun offersChips(items: List<DiaryItem>, only: String?): Boolean =
+        only != null || chatsOf(items).size + (if (offersNotes(items, only)) 1 else 0) > 1
+
+    /** The search over one row: its [label], words, chat name and link address; a note's whole [noteText]. */
+    fun matches(i: DiaryItem, label: String, noteText: String?, query: String): Boolean {
+        val file = i.kind == "media" || i.kind == "voice"
+        val name = i.title.takeUnless { file && DiaryLabel.isAutoName(it) }
+        val address = i.url.takeIf { i.kind == "link" }
+        return LinkDisplay.hasWords(listOfNotNull(label, name, i.caption, i.chatTitle, address, noteText).joinToString("\n"), query)
+    }
+
     /** The day before or after, by [step] days. */
     fun shift(date: LocalDate, step: Long): LocalDate = date.plusDays(step)
 }
