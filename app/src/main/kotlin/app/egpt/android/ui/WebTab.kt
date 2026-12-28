@@ -552,10 +552,16 @@ class WebHolder(
     private val _canBack = MutableStateFlow(false)
     val canBack: StateFlow<Boolean> = _canBack
 
+    /** The bridge knows the address first: the page asks for its theme and language before onPageStarted comes. */
+    private fun load(w: WebView, url: String) {
+        bridge.pageUrl = url
+        w.loadUrl(url)
+    }
+
     fun begin() {
         if (started) return
         started = true
-        if (exchangeFirst) exchange() else { webView().loadUrl(startUrl); state.value = WebState.Ready }
+        if (exchangeFirst) exchange() else { load(webView(), startUrl); state.value = WebState.Ready }
     }
 
     @Volatile private var autoAttempts = 0
@@ -589,7 +595,7 @@ class WebHolder(
         renewal = scope.launch {
             try {
                 fetchSession()
-                if (retryLoadAfterRenew && !pageLoaded) web?.loadUrl(startUrl)
+                if (retryLoadAfterRenew && !pageLoaded) web?.let { load(it, startUrl) }
                 web?.evaluateJavascript("window.dispatchEvent(new Event('egpt-session'))", null)
             } catch (e: Exception) {
                 if (e is ApiException && e.code == 401) state.value = WebState.Revoked
@@ -609,7 +615,7 @@ class WebHolder(
                 note("session exchange")
                 fetchSession()
                 note("loading $startUrl")
-                webView().loadUrl(startUrl + pendingHash.orEmpty())
+                load(webView(), startUrl + pendingHash.orEmpty())
                 pendingHash = null
                 state.value = WebState.Ready
             } catch (e: Exception) {
@@ -617,7 +623,7 @@ class WebHolder(
                 else if (UiPrefs.webReady(appContext, nodeId)) {
                     // The node does not answer, but the page has its own copy (service worker): load it as usual.
                     note("node not answering, loading its offline copy")
-                    webView().loadUrl(startUrl + pendingHash.orEmpty())
+                    load(webView(), startUrl + pendingHash.orEmpty())
                     pendingHash = null
                     state.value = WebState.Ready
                 } else state.value = WebState.Failed(describeError(e))
