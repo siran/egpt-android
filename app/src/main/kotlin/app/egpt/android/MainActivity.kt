@@ -1,6 +1,15 @@
 package app.egpt.android
 
 import app.egpt.android.ui.EgptTheme
+import app.egpt.android.ui.AppTabBar
+import app.egpt.android.ui.BarTab
+import app.egpt.android.ui.BarSpec
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import app.egpt.android.ui.Lang
 import android.content.Context
 import androidx.annotation.StringRes
@@ -44,27 +53,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -96,34 +87,11 @@ import app.egpt.android.ui.PluginTab
 import app.egpt.android.plugins.PluginLogic
 import app.egpt.android.plugins.TabPrefs
 import app.egpt.android.notify.EXTRA_PLUGIN
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
 private enum class Tab(@StringRes val label: Int) {
     Notes(R.string.tab_notes), Links(R.string.tab_links), Chats(R.string.tab_chats), Settings(R.string.tab_settings)
-}
-
-/** The bottom bar, text only (NavigationBar is a fixed 80dp tall): 52dp plus the system inset. */
-@Composable
-private fun TabBar(items: @Composable RowScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.windowInsetsPadding(WindowInsets.navigationBars).fillMaxWidth().height(52.dp).selectableGroup(), content = items)
-    }
-}
-
-@Composable
-private fun RowScope.TabBarItem(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
-    Box(Modifier.weight(1f).fillMaxHeight().selectable(selected, onClick = onClick, role = Role.Tab), contentAlignment = Alignment.Center) {
-        val pill = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-        val ink = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-        Box(Modifier.clip(RoundedCornerShape(16.dp)).background(pill).padding(horizontal = 14.dp, vertical = 6.dp)) {
-            CompositionLocalProvider(LocalContentColor provides ink) {
-                ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium)) { label() }
-            }
-        }
-    }
 }
 
 /** Detail screens on top of the tabs: "note:<id or empty>", "status:<node>", "phone", "page:<node>/<route>" (a page the node serves). */
@@ -354,7 +322,25 @@ private fun Root(vm: AppViewModel) {
     }
     // Chats stays composed under the other tabs so its page is never rebuilt; hidden, it draws nothing and takes no input.
     val chatsUp = tab == Tab.Chats.name && detail == null && pluginName == null
-    var chatHidesBar by remember { mutableStateOf(false) }
+    var barGone by remember { mutableStateOf(false) }
+    // A Chats page that draws the bar itself gets the WebView down to the window's bottom, under whichever tab is up.
+    var pageDraws by remember { mutableStateOf(false) }
+    var webHeight by remember { mutableStateOf(0) }
+    val barTabs = Tab.entries.map { BarTab(it.name, stringResource(it.label)) } +
+        plugins.map { BarTab(PluginLogic.tabKey(it.name), it.title, it.pending) }
+    val bar = BarSpec(barTabs, Tab.Chats.name, webHeight, WindowInsets.navigationBars.getBottom(LocalDensity.current))
+    val pick = { key: String ->
+        if (Tab.entries.any { it.name == key }) vm.diaryBack.value = null
+        if (key == Tab.Chats.name) vm.showList()
+        tab = key
+    }
+    val tapped by vm.tappedTab.collectAsState()
+    LaunchedEffect(tapped) {
+        tapped?.let { key ->
+            if (chatsUp && barTabs.any { it.key == key }) pick(key)
+            vm.tappedTab.value = null
+        }
+    }
 
     ShareDialog(vm) { id -> tab = Tab.Notes.name; detail = "note:$id" }
     UpdateDialog(vm)
@@ -362,20 +348,13 @@ private fun Root(vm: AppViewModel) {
     Scaffold(
         snackbarHost = { SnackbarHost(snack) },
         bottomBar = {
-            if (detail == null && !(chatsUp && chatHidesBar)) TabBar {
-                Tab.entries.forEach {
-                    TabBarItem(selected = tab == it.name, onClick = { vm.diaryBack.value = null; if (it == Tab.Chats) vm.showList(); tab = it.name }) { Text(stringResource(it.label), maxLines = 1) }
-                }
-                plugins.forEach { p ->
-                    val key = PluginLogic.tabKey(p.name)
-                    TabBarItem(selected = tab == key, onClick = { tab = key }) {
-                        BadgedBox(badge = { if (p.pending > 0) Badge { Text("${p.pending}") } }) { Text(p.title, maxLines = 1) }
-                    }
-                }
-            }
+            if (detail == null && !(chatsUp && barGone)) AppTabBar(barTabs, tab, pick)
         }
     ) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
+        val direction = LocalLayoutDirection.current
+        val sides = PaddingValues(start = pad.calculateStartPadding(direction), top = pad.calculateTopPadding(), end = pad.calculateEndPadding(direction))
+        val under = PaddingValues(bottom = pad.calculateBottomPadding())
+        Column(Modifier.fillMaxSize().padding(sides).consumeWindowInsets(sides)) {
             val d = detail
             if (tab != Tab.Settings.name || d != null) lastError?.let {
                 Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
@@ -385,14 +364,15 @@ private fun Root(vm: AppViewModel) {
                 if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
                 else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
-            Box(Modifier.fillMaxSize().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
-                WebTab(vm, active = chatsUp) { chatHidesBar = it }
+            Box(Modifier.weight(1f, fill = true).fillMaxWidth().onSizeChanged { webHeight = it.height }) {
+            val web = if (pageDraws) Modifier else Modifier.padding(under).consumeWindowInsets(under)
+            Box(Modifier.fillMaxSize().then(web).imePadding().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
+                WebTab(vm, active = chatsUp, bar = bar, onPageDraws = { pageDraws = it }) { barGone = it }
                 if (!chatsUp) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                 })
             }
-            Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().padding(under).consumeWindowInsets(under).imePadding()) {
             when {
                 d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
                 d == "phone" -> PhoneScreen(vm) { detail = null }
