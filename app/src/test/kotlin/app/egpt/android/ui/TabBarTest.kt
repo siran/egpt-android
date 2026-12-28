@@ -43,4 +43,11 @@ class TabBarTest {
         assertFalse(tabBarHidden(chatsUp = true, state = WebState.Revoked, chatOpen = true))
         assertFalse(tabBarHidden(chatsUp = true, state = WebState.Failed("x"), chatOpen = true))
     }
+
+    @Test fun aPageThatDrewTheBarTakesItFromTheListToo() {
+        assertTrue(tabBarHidden(chatsUp = true, state = WebState.Ready, chatOpen = false, pageBar = true))
+        assertFalse(tabBarHidden(chatsUp = false, state = WebState.Ready, chatOpen = false, pageBar = true))
+        assertFalse(tabBarHidden(chatsUp = true, state = WebState.Loading, chatOpen = false, pageBar = true))
+        assertFalse(tabBarHidden(chatsUp = true, state = WebState.Failed("x"), chatOpen = false, pageBar = true))
+    }
 }

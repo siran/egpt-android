@@ -5,6 +5,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
+import java.io.File
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -159,6 +164,28 @@ class ScreenshotTest {
     @Test fun diary() {
         shoot("diary") { diaryScreen() }
         shoot("diary-search", looks.take(1)) { diaryScreen(preview = true, searching = true, query = "hill", onlyKey = "Ride Club") }
+    }
+
+    /** The bar alone, and beside it what the Chats page is given to draw the same (bar-<look>.json). */
+    @Test fun tabBar() {
+        val tabs = listOf(
+            BarTab("Notes", "Notes"), BarTab("Links", "Links"), BarTab("Chats", "Chats"), BarTab("Settings", "Settings"),
+            BarTab("plugin:demo", "Demo", 3)
+        )
+        val given = HashMap<String, String>()
+        for (look in looks) {
+            ThemeState.set(RuntimeEnvironment.getApplication(), look.mode, look.accent, look.accent2)
+            captureRoboImage("build/screenshots/bar-${look.name}.png") {
+                EgptTheme {
+                    given[look.name] = pageBar(BarSpec(tabs, "Chats", 2340, 0), 100)
+                    Surface(Modifier.size(360.dp, 780.dp)) { Box(contentAlignment = Alignment.BottomCenter) { AppTabBar(tabs, "Chats") {} } }
+                }
+            }
+            val json = JSONObject(given.getValue(look.name))
+            assertEquals(780.0, json.getDouble("height"), 0.01)
+            assertEquals("Demo", json.getJSONArray("tabs").getJSONObject(4).getString("label"))
+            File("build/screenshots/bar-${look.name}.json").writeText(json.toString())
+        }
     }
 
     @Test fun settings() {

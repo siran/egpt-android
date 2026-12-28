@@ -147,7 +147,12 @@ open class NativeBridge(
     val chatOpen = MutableStateFlow(false)
     private val open = ChatOnPage()
     fun addressed(url: String) { chatOpen.value = open.addressed(url) }
-    fun loading(url: String) { chatOpen.value = open.loading(url) }
+    fun loading(url: String) { chatOpen.value = open.loading(url); barSaid.value = false; barShown.value = false }
+    /** The app's tab bar for this page to draw ([pageBarJson]); "" on a page that is not offered it. */
+    @Volatile var bar: String = ""
+    /** The page draws the bar ([barInPage]), and it is on screen ([barShown]): until it loads again. */
+    val barSaid = MutableStateFlow(false)
+    val barShown = MutableStateFlow(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<String, String, Locale?>? = null
@@ -430,6 +435,27 @@ class MainBridge(
         if (onNode() && countOf() > 1) onPick()
     }
 
+    /** The Chats page's copy of the tab bar; a change is the window event egpt-tabs. */
+    @JavascriptInterface
+    fun tabs(): String = if (onNode()) bar else ""
+
+    @JavascriptInterface
+    fun openTab(key: String) {
+        if (onNode() && bar.isNotEmpty()) vm.tappedTab.value = key
+    }
+
+    /** The page draws the bar under everything but an open chat: its WebView then reaches the window's bottom. */
+    @JavascriptInterface
+    fun barInPage(on: Boolean) {
+        if (onNode() && bar.isNotEmpty()) barSaid.value = on
+    }
+
+    /** The page's bar is painted in the grown WebView: the app's own goes. */
+    @JavascriptInterface
+    fun drewBar() {
+        if (onNode() && bar.isNotEmpty()) barShown.value = true
+    }
+
     /** Pages call it; the app draws no row over a page that is shown, whatever they say. */
     @JavascriptInterface
     fun headerHasNode(on: Boolean) {}
@@ -503,9 +529,12 @@ internal class ChatOnPage {
     private fun both() = address && word != false
 }
 
-/** The tab bar gives its room to an open chat: only while its page is the one on screen and up. */
-internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean): Boolean =
-    chatsUp && state is WebState.Ready && chatOpen
+/**
+ * The app draws no tab bar while the Chats page on screen is up and either draws the bar itself ([pageBar]) or, not doing
+ * so, shows an open chat.
+ */
+internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean, pageBar: Boolean = false): Boolean =
+    chatsUp && state is WebState.Ready && (chatOpen || pageBar)
 
 private const val LOAD_MS = 15_000L
 
@@ -536,6 +565,17 @@ class WebHolder(
         )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
     val chatOpen: StateFlow<Boolean> get() = bridge.chatOpen
+    val barSaid: StateFlow<Boolean> get() = bridge.barSaid
+    val barShown: StateFlow<Boolean> get() = bridge.barShown
+
+    /** The page's text is scaled by this much (percent): the system's font size. */
+    val textZoom: Int get() = web?.settings?.textZoom ?: 100
+
+    fun offerBar(json: String) {
+        if (json == bridge.bar) return
+        bridge.bar = json
+        evalJs("window.dispatchEvent(new Event('egpt-tabs'))")
+    }
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -996,7 +1036,7 @@ class WebHolder(
 }
 
 @Composable
-fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> Unit = {}) {
+fun WebTab(vm: AppViewModel, active: Boolean = true, bar: BarSpec? = null, onPageDraws: (Boolean) -> Unit = {}, onHideTabBar: (Boolean) -> Unit = {}) {
     val chosen by vm.chatNode.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
@@ -1030,7 +1070,7 @@ fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> 
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
-        SideEffect { onHideTabBar(false) }
+        SideEffect { onPageDraws(false); onHideTabBar(false) }
         if (active) OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
@@ -1039,7 +1079,14 @@ fun WebTab(vm: AppViewModel, active: Boolean = true, onHideTabBar: (Boolean) -> 
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
     val chatOpen by web.chatOpen.collectAsState()
-    SideEffect { onHideTabBar(tabBarHidden(active, webState, chatOpen)) }
+    val barSaid by web.barSaid.collectAsState()
+    val barShown by web.barShown.collectAsState()
+    val json = bar?.let { pageBar(it, web.textZoom) }.orEmpty()
+    SideEffect {
+        web.offerBar(json)
+        onPageDraws(barSaid && webState is WebState.Ready)
+        onHideTabBar(tabBarHidden(active, webState, chatOpen, barShown))
+    }
     // The tab selected, another node's page left or come to, the app resumed.
     LifecycleResumeEffect(web, active) {
         if (active) web.tellShown()
