@@ -4,8 +4,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The Android library Robolectric runs the screenshot tests on: resolved and cached by Gradle, not fetched by the tests.
-val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
+// The Android libraries Robolectric runs the screenshot tests on, resolved and cached by Gradle instead of fetched by the
+// tests: their sdk (34) and the newest one it supports, which it always opens. Each alone, or Gradle keeps only the newer.
+val robolectricAndroid = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map {
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$it")).apply { isTransitive = false }
+}
 val robolectricDir = layout.buildDirectory.dir("robolectric")
 val robolectricJars by tasks.registering(Sync::class) {
     from(robolectricAndroid)
@@ -79,7 +82,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
-    robolectricAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")   // the tests' sdk = 34
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.2")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
 }
