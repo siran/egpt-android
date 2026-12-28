@@ -1,5 +1,9 @@
 package app.egpt.android.ui
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.Icon
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -102,6 +106,11 @@ class EditorState(initial: String = "") {
 }
 
 @Composable
+private fun ToolButton(icon: ImageVector, description: String, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled) { Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp)) }
+}
+
+@Composable
 private fun ToolButton(label: String, description: String, enabled: Boolean = true, bold: Boolean = false, italic: Boolean = false, onClick: () -> Unit) {
     IconButton(onClick = onClick, enabled = enabled) {
         Text(
@@ -123,9 +132,9 @@ fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = 
         ToolButton("\u2022", stringResource(R.string.editor_bullet)) { st.apply { EditorLogic.list(it, EditorLogic.Kind.Bullet) } }
         ToolButton("1.", stringResource(R.string.editor_numbered)) { st.apply { EditorLogic.list(it, EditorLogic.Kind.Numbered) } }
         ToolButton("\u2610", stringResource(R.string.editor_checkbox)) { st.apply { EditorLogic.list(it, EditorLogic.Kind.Check) } }
-        ToolButton("\uD83D\uDD17", stringResource(R.string.editor_link)) { st.apply { EditorLogic.link(it) } }
+        ToolButton(AppIcons.Link, stringResource(R.string.editor_link)) { st.apply { EditorLogic.link(it) } }
         ToolButton("<>", stringResource(R.string.editor_code)) { st.apply { EditorLogic.wrap(it, "`") } }
-        if (onImage != null) ToolButton("\uD83D\uDDBC", stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
+        if (onImage != null) ToolButton(AppIcons.Image, stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
     }
 }
 

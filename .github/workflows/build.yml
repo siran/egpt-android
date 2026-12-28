@@ -30,6 +30,12 @@ jobs:
           gradle-version: '8.10.2'
       - name: Unit tests and debug build
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: app/build/screenshots
   # mer and N push with deploy keys, which cannot open a PR: their branches open their own.
   pr:
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/mer/') || startsWith(github.ref, 'refs/heads/n/'))

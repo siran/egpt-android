@@ -108,6 +108,9 @@ object ThemeLogic {
         return if (up) 0xFFFFFF else 0x000000
     }
 
+    /** [muted] as text that must read on both [card] and [back]. */
+    fun mutedOn(muted: Int, card: Int, back: Int): Int = readable(readable(muted, card, 4.5), back, 4.5)
+
     /** WCAG relative luminance. */
     fun luminance(rgb: Int): Double {
         fun lin(shift: Int): Double {

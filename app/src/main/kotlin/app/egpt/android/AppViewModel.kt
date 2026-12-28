@@ -1,5 +1,7 @@
 package app.egpt.android
 
+import app.egpt.android.ui.UPDATE_ASK_MS
+import android.os.SystemClock
 import androidx.annotation.StringRes
 import app.egpt.android.voice.VoiceWidgetProvider
 import app.egpt.android.ui.Lang
@@ -775,15 +777,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun tryCandidate() { candidate.value?.let { update.value = it } }
 
-    /** Null until a check has answered; then whether the installed build is the stable one. */
-    val upToDate = MutableStateFlow<Boolean?>(null)
+    /** When (SystemClock.elapsedRealtime) a node last answered that there is nothing newer; null when the last ask did not. */
+    val upToDateAt = MutableStateFlow<Long?>(null)
     val stableOffer = MutableStateFlow<UpdateInfo?>(null)
+    private var updateAskedAt: Long? = null
 
-    /** Asks the home node first; if it does not answer, the other operator nodes. Installs stable only. [quiet] only fills [upToDate]. */
-    fun checkUpdate(quiet: Boolean = false) = run {
+    /** Installs stable only. [quiet] is Settings asking by itself: at most once a minute, and nothing is said. */
+    fun checkUpdate(quiet: Boolean = false) {
+        if (!quiet) { run { askForUpdate(quiet = false) }; return }
+        if (updateAskedAt?.let { SystemClock.elapsedRealtime() - it < UPDATE_ASK_MS } == true) return
+        viewModelScope.launch {
+            try { askForUpdate(quiet = true) } catch (e: Exception) { Log.w("egpt", "update check failed", e) }
+        }
+    }
+
+    /** Asks the home node first; if it does not answer, the other operator nodes. */
+    private suspend fun askForUpdate(quiet: Boolean) {
         val eligible = _nodes.value.filter { !it.guest }
         val home = eligible.firstOrNull { it.home } ?: eligible.firstOrNull()
-        if (home == null) { if (!quiet) info.value = str(R.string.updates_operator_only); return@run }
+        if (home == null) { if (!quiet) info.value = str(R.string.updates_operator_only); return }
+        updateAskedAt = SystemClock.elapsedRealtime()
         val candidates = listOf(home) + eligible.filter { it.id != home.id && it.role.equals("operator", ignoreCase = true) }
         var lastError: Exception? = null
         for (n in candidates) {
@@ -793,19 +806,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 updateFrom.value = n.nodeName
                 candidate.value = cand?.takeIf { it.versionCode > installedCode }
                 stableOffer.value = stable?.takeIf { it.versionCode > installedCode }
-                upToDate.value = stable == null || stable.versionCode <= installedCode
+                upToDateAt.value = if (stable != null && stable.versionCode <= installedCode) SystemClock.elapsedRealtime() else null
                 if (!quiet) when {
                     stable == null -> info.value = str(R.string.no_stable_update, n.nodeName.ifBlank { str(R.string.node_the_cap) })
                     stable.versionCode <= installedCode -> info.value = str(R.string.up_to_date, installedName)
                     else -> update.value = stable
                 }
-                return@run
+                return
             } catch (e: Exception) {
                 lastError = e
                 Log.w("egpt", "update check failed on ${n.nodeName}", e)
             }
         }
-        if (!quiet) throw lastError ?: IOException("No node to ask")
+        upToDateAt.value = null
+        throw lastError ?: IOException("No node to ask")
     }
 
     fun installUpdate(u: UpdateInfo) = run {

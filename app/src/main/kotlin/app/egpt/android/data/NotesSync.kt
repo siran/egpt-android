@@ -36,6 +36,8 @@ import java.util.Locale
 object NotesSync {
     private val lock = Mutex()
     val status = MutableStateFlow("")
+    /** Whether the last run left a node behind: the list then says so up top. */
+    val failed = MutableStateFlow(false)
     @Volatile var lastOkAt = 0L
 
     private const val DEL = "DEL"
@@ -93,6 +95,7 @@ object NotesSync {
         if (nodes.isEmpty()) {
             store.all().filter { it.deleted }.forEach { store.removeHard(it.id) }
             status.value = Lang.str(ctx, R.string.sync_local)
+            failed.value = false
             return@withLock false
         }
         status.value = Lang.str(ctx, R.string.syncing)
@@ -131,6 +134,7 @@ object NotesSync {
             hr?.error != null -> Lang.str(ctx, R.string.sync_fail, name, hr.error) + if (others.isNotEmpty()) " ($others)" else ""
             else -> Lang.str(ctx, R.string.sync_unreachable, name) + if (others.isNotEmpty()) " ($others)" else ""
         }
+        failed.value = nodes.any { results[it.id]?.ok != true && it.id !in covered }
         hr?.ok == true
     }
 

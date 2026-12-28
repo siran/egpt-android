@@ -51,9 +51,14 @@ internal fun mutedChatCount(muted: Set<String>, nodeIds: Set<String>): Int =
 
 internal enum class AboutState { UNKNOWN, UP_TO_DATE, UPDATE }
 
-internal fun aboutState(offered: Boolean, upToDate: Boolean?): AboutState = when {
+/** The update question is asked at most this often by itself, and its "nothing newer" is believed this long. */
+internal const val UPDATE_ASK_MS = 60_000L
+internal const val UPDATE_FRESH_MS = 2 * 60_000L
+
+/** [upToDateAt]: when a node last answered that there is nothing newer, on the clock [now] is read from; null when it did not. */
+internal fun aboutState(offered: Boolean, upToDateAt: Long?, now: Long): AboutState = when {
     offered -> AboutState.UPDATE
-    upToDate == true -> AboutState.UP_TO_DATE
+    upToDateAt != null && now - upToDateAt < UPDATE_FRESH_MS -> AboutState.UP_TO_DATE
     else -> AboutState.UNKNOWN
 }
 

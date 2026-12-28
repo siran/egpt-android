@@ -21,7 +21,6 @@
     <string name="home_suffix"> (principal)</string>
     <string name="search">Buscar</string>
     <string name="cannot_open">No se puede abrir: %1$s</string>
-    <string name="new_">Nueva</string>
     <string name="no_notes">Todavía no hay notas.</string>
     <string name="conflict_copy">Copia por conflicto: se han guardado las dos versiones</string>
     <string name="outbox_to">bandeja de salida: para %1$s en %2$s</string>
@@ -610,4 +609,8 @@
     <string name="heartbeats_summary">Tareas programadas</string>
     <string name="status_summary">Salud, versión, asistentes</string>
     <string name="status_summary_guest">Versión, asistentes</string>
+    <string name="group_today">Hoy</string>
+    <string name="yesterday">Ayer</string>
+    <string name="group_pinned">Fijadas</string>
+    <string name="group_week">Esta semana</string>
 </resources>
