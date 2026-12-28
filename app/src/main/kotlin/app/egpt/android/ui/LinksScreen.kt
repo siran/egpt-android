@@ -139,14 +139,15 @@ internal fun LinksContent(
 @Composable
 private fun LinkRow(g: LinkGroup, unfolded: Boolean, time: String, paired: Boolean, actions: LinkActions) {
     Column(Modifier.fillMaxWidth().clickable { actions.toggle(g.url) }) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 8.dp)) {
+        // The open button's touch area gives the right column its own room below, so only the other two take the bottom padding.
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 10.dp)) {
             IconTile {
                 val ink = MaterialTheme.colorScheme.onSecondaryContainer
                 if (LinkDisplay.isYouTube(g.url)) Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = ink, modifier = Modifier.size(22.dp))
                 else Text(LinkDisplay.initial(g.url), style = MaterialTheme.typography.titleMedium, color = ink)
             }
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(bottom = 12.dp)) {
                 Text(
                     LinkDisplay.label(g), style = MaterialTheme.typography.titleSmall,
                     maxLines = if (unfolded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis

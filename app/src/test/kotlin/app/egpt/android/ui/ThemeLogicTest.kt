@@ -100,4 +100,13 @@ class ThemeLogicTest {
         assertEquals("{\"mode\":\"light\",\"look\":\"french-toast\"}", ThemeLogic.json("french-toast", "", ""))
         assertEquals("{\"mode\":\"dark\",\"look\":\"italian\"}", ThemeLogic.json("italian", "", ""))
     }
+
+    @Test fun mutedTextReadsOnCardAndBackgroundInEveryLook() {
+        for ((name, l) in ThemeLogic.looks) {
+            val muted = ThemeLogic.mutedOn(l.muted, l.field, l.panel)
+            for (on in listOf(l.field, l.panel)) assertTrue(name, ThemeLogic.contrast(muted, on) >= 4.5)
+            assertTrue(name, ThemeLogic.contrast(l.text, l.card) >= 4.5)
+            assertTrue(name, ThemeLogic.contrast(l.onAccent, l.accent) >= 4.5)
+        }
+    }
 }

@@ -21,6 +21,7 @@ import app.egpt.android.links.LinkMark
 import app.egpt.android.links.LinkShare
 import app.egpt.android.notes.DiaryChat
 import app.egpt.android.notes.DiaryItem
+import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
 import app.egpt.android.notes.NotesFilter
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -132,18 +133,19 @@ class ScreenshotTest {
     private val day = listOf(
         DiaryItem(at(12, 27, 19, 3), "note", "Call the plumber about the kitchen sink"),
         DiaryItem(at(12, 27, 19, 0), "media", "IMG.jpg", "Ride Club", caption = "the view from the top of the hill, worth every metre"),
-        DiaryItem(at(12, 27, 17, 40), "voice", "voice.ogg", "Family"),
+        DiaryItem(at(12, 27, 17, 40), "voice", "20261227-174000-voice.ogg", "Family", caption = "Voice note from Sasha"),
         DiaryItem(at(12, 27, 17, 35), "link", "https://www.example.org/recipes/lentil-soup-with-lemon-and-cumin", "Robin"),
         DiaryItem(at(12, 27, 12, 10), "media", "tickets.pdf", "Family"),
         DiaryItem(at(12, 27, 9, 5), "media", "clip.mp4", "Ride Club")
     )
-    private val dayChats = listOf(DiaryChat("a", "Ride Club"), DiaryChat("b", "Family"), DiaryChat("c", "Robin"))
+    private val dayChats = listOf("Ride Club", "Family", "Robin").map { DiaryChat(it, it) }
 
     @Composable
     private fun diaryScreen(preview: Boolean = false, searching: Boolean = false, query: String = "", onlyKey: String? = null) {
         val picture = picture()
+        val rows = DiaryLogic.narrowed(day, onlyKey).map { it to (it.caption ?: it.title) }.filter { (i, label) -> DiaryLogic.matches(i, label, null, query) }
         DiaryContent(
-            today, today, zone, preview, searching, query, DiaryResult(day, true), day.map { it to (it.caption ?: it.title) }, false,
+            today, today, zone, preview, searching, query, DiaryResult(day, true), rows, false,
             dayChats, true, onlyKey, LazyListState(), false,
             { modifier ->
                 if (preview) DiaryCard(modifier) { MarkdownPreview("# 2026-12-27\n\nQuiet day. Fixed the gate.", {}, Modifier.padding(16.dp), api = null) }
@@ -156,7 +158,7 @@ class ScreenshotTest {
 
     @Test fun diary() {
         shoot("diary") { diaryScreen() }
-        shoot("diary-search", looks.take(1)) { diaryScreen(preview = true, searching = true, query = "hill", onlyKey = "a") }
+        shoot("diary-search", looks.take(1)) { diaryScreen(preview = true, searching = true, query = "hill", onlyKey = "Ride Club") }
     }
 
     @Test fun settings() {

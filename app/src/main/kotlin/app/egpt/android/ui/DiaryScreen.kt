@@ -264,7 +264,7 @@ internal fun DiaryContent(
                 Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), Modifier.focusRequester(focus), onClose = actions.closeSearch
             )
         } else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GroupTitle(stringResource(R.string.diary_timeline), Modifier.weight(1f))
+            GroupTitle(stringResource(R.string.diary_timeline), Modifier.weight(1f), top = 6.dp)
             IconButton(onClick = actions.openSearch) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search), tint = mutedInk())
             }

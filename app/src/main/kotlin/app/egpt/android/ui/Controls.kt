@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The muted colour for text on the background and on a card: the theme's, moved only as far as 4.5:1 takes. */
@@ -110,7 +111,7 @@ internal fun AddButton(label: String, onClick: () -> Unit, modifier: Modifier = 
 
 /** The small muted title of a group of cards. */
 @Composable
-internal fun GroupTitle(text: String, modifier: Modifier = Modifier) = Text(
+internal fun GroupTitle(text: String, modifier: Modifier = Modifier, top: Dp = 16.dp) = Text(
     text, style = MaterialTheme.typography.labelLarge, color = mutedInk(),
-    modifier = modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp).semantics { heading() }
+    modifier = modifier.padding(start = 8.dp, top = top, bottom = 6.dp).semantics { heading() }
 )
