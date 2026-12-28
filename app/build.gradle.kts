@@ -4,6 +4,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The Android libraries Robolectric runs the screenshot tests on, resolved and cached by Gradle instead of fetched by the
+// tests: their sdk (34) and the newest one it supports, which it always opens. Each alone, or Gradle keeps only the newer.
+val robolectricAndroid = listOf("14-robolectric-10818077-i7", "15-robolectric-12650502-i7").map {
+    configurations.detachedConfiguration(dependencies.create("org.robolectric:android-all-instrumented:$it")).apply { isTransitive = false }
+}
+val robolectricDir = layout.buildDirectory.dir("robolectric")
+val robolectricJars by tasks.registering(Sync::class) {
+    from(robolectricAndroid)
+    into(robolectricDir)
+}
+
 android {
     namespace = "app.egpt.android"
     compileSdk = 35
@@ -50,6 +61,9 @@ android {
             all {
                 it.systemProperty("roborazzi.test.record", "true")
                 it.maxHeapSize = "2g"
+                it.dependsOn(robolectricJars)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.path)
             }
         }
     }
