@@ -6,6 +6,9 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** A chat links came from or went to, to filter them by. */
+data class LinkChat(val key: String, val label: String)
+
 /** Text shown for a link's details, and the search over them. Pure, so it is tested without a screen. */
 object LinkDisplay {
     private const val SEP = " \u00b7 "
@@ -114,6 +117,29 @@ object LinkDisplay {
         if (words.isEmpty()) return true
         val hay = fold(text)
         return words.all { it in hay }
+    }
+
+    private data class Heard(val name: String, val net: String?, val at: Long) {
+        val key get() = "$name\n${net.orEmpty()}"
+    }
+
+    /** A got: in a group is the group's, in a 1:1 the sender's; a sent: is its destination's. */
+    private fun heard(g: LinkGroup): List<Heard> {
+        fun of(m: LinkMark, got: Boolean): Heard {
+            val (names, net) = fields(m.rest)
+            val name = (if (got && names.size >= 2) names.drop(1) else names).joinToString(SEP)
+            return Heard(name, net?.let { network(it) }, m.at)
+        }
+        return (g.got.map { of(it, true) } + g.sent.map { of(it, false) }).filter { it.name.isNotEmpty() }
+    }
+
+    fun chatKeys(g: LinkGroup): Set<String> = heard(g).map { it.key }.toSet()
+
+    /** The chats of [groups], the one heard last first; two of the same name are told apart by their network. */
+    fun chatsOf(groups: List<LinkGroup>): List<LinkChat> {
+        val seen = groups.flatMap { heard(it) }.sortedByDescending { it.at }.distinctBy { it.key }
+        val twice = seen.groupingBy { it.name }.eachCount()
+        return seen.map { LinkChat(it.key, if (it.net != null && twice[it.name] != 1) "${it.name}$SEP${it.net}" else it.name) }
     }
 
     private fun matchesAll(texts: List<String>, marks: List<LinkMark>, query: String): Boolean =

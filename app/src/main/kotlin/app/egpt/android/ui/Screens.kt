@@ -11,10 +11,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.text.style.TextOverflow
+import app.egpt.android.notes.NotesFilter
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -89,24 +94,52 @@ fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit
     Header(stringResource(R.string.tab_notes)) { Button(onClick = { open(null) }) { Text(stringResource(R.string.new_)) } }
     val sync by NotesSync.status.collectAsState()
     Text(sync.ifEmpty { stringResource(R.string.sync_never) }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
-    if (notes.isEmpty()) Text(stringResource(R.string.no_notes), modifier = pad)
+    var query by rememberSaveable { mutableStateOf("") }
+    var only by rememberSaveable { mutableStateOf<NotesFilter.Kind?>(null) }
     val listState = rememberLazyListState()
+    // Back to the top, or the list would hold its place and leave the Diary row above it.
+    fun search(q: String) { query = q; listState.requestScrollToItem(0) }
+    OutlinedTextField(
+        value = query, onValueChange = { search(it) }, singleLine = true,
+        placeholder = { Text(stringResource(R.string.search_notes)) },
+        trailingIcon = {
+            if (query.isNotEmpty()) IconButton(onClick = { search("") }) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.clear_search)) }
+        },
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+    val chips = remember(notes, only) { NotesFilter.chips(notes, only) }
+    if (chips.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(chips, key = { it.name }) { k ->
+            val label = when (k) {
+                NotesFilter.Kind.Own -> R.string.tab_notes
+                NotesFilter.Kind.Diary -> R.string.diary
+                NotesFilter.Kind.Links -> R.string.tab_links
+            }
+            FilterChip(
+                selected = only == k,
+                onClick = { only = if (only == k) null else k; listState.requestScrollToItem(0) },
+                label = { Text(stringResource(label)) }
+            )
+        }
+    }
+    val shown = remember(notes, only, query) { NotesFilter.shown(notes, only, query) }
+    if (shown.isEmpty()) Text(stringResource(if (query.isBlank() && only == null) R.string.no_notes else R.string.no_note_match), modifier = pad)
     LazyColumn(Modifier.fillMaxSize(), state = listState) {
-        item(key = "diary") {
+        if (query.isBlank()) item(key = "diary") {
             Column(Modifier.fillMaxWidth().clickable(onClick = openDiary).padding(16.dp)) {
                 Text("\uD83D\uDCD3 " + stringResource(R.string.diary), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                 Text(DateFormat.getDateInstance(DateFormat.FULL).format(Date()), style = MaterialTheme.typography.bodySmall)
             }
             HorizontalDivider()
         }
-        items(notes, key = { it.id }) { n ->
+        items(shown, key = { it.id }) { n ->
             val o = n.outbox
             val pinned = n.id in pins
             Box {
             Column(Modifier.fillMaxWidth().combinedClickable(onClick = { open(n.id) }, onLongClick = { pinMenu = n.id }).padding(16.dp)) {
                 Text(
                     (if (pinned) "\uD83D\uDCCC " else "") + (if (n.isConflict) "\u26A0 " else "") + (if (o == null) "" else if (o.sent) "\u2713 " else "\uD83D\uDD52 ") + n.title,
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1
+                    style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis
                 )
                 if (n.isConflict) Text(stringResource(R.string.conflict_copy), style = MaterialTheme.typography.bodySmall)
                 if (o != null) {
