@@ -195,10 +195,10 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    // The note takes what its text needs, half the screen at most; the timeline has the rest.
+    // The note takes what its text needs, half the screen at most; the timeline has the rest, and all of it in a search.
     val noteMax = maxHeight / 2
     Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        if (!searching) Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (preview) MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().weight(1f, fill = false), api = imageApi)
             else {
                 OutlinedTextField(st.value, { st.onChange(it) }, readOnly = image.busy, modifier = Modifier.fillMaxWidth().weight(1f, fill = false), placeholder = { Text(stringResource(R.string.write_note)) })
