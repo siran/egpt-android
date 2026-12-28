@@ -4,6 +4,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// The Android library Robolectric runs the screenshot tests on: resolved and cached by Gradle, not fetched by the tests.
+val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
+val robolectricDir = layout.buildDirectory.dir("robolectric")
+val robolectricJars by tasks.registering(Sync::class) {
+    from(robolectricAndroid)
+    into(robolectricDir)
+}
+
 android {
     namespace = "app.egpt.android"
     compileSdk = 35
@@ -50,6 +58,9 @@ android {
             all {
                 it.systemProperty("roborazzi.test.record", "true")
                 it.maxHeapSize = "2g"
+                it.dependsOn(robolectricJars)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.path)
             }
         }
     }
@@ -68,6 +79,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    robolectricAndroid("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")   // the tests' sdk = 34
     testImplementation("io.github.takahirom.roborazzi:roborazzi:1.32.2")
     testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.32.2")
 }
