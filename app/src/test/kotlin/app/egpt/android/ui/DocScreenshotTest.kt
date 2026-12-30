@@ -77,7 +77,8 @@ class DocScreenshotTest {
     @Test fun unsavedChanges() {
         for ((label, mode) in looks) {
             look(mode)
-            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+            val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+            val activity = controller.get()
             val state = EditorState(letter)
             val asking = ui("letter.txt", DocKind.Plain).copy(editing = true, askLeave = true)
             activity.setContent {
@@ -90,7 +91,11 @@ class DocScreenshotTest {
             }
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
             captureScreenRoboImage("build/screenshots/doc-unsaved-$label.png")
-            activity.finish()
+            // Nothing may be left on the looper: Compose's one dispatcher would stall for the tests after this one.
+            activity.setContent {}
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            controller.pause().stop().destroy()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
         }
     }
 }

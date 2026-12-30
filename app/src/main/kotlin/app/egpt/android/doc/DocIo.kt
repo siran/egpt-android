@@ -3,7 +3,6 @@ package app.egpt.android.doc
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
@@ -114,9 +113,7 @@ object DocIo {
     /** Whether writing back is worth offering; the write itself has the last word. */
     fun writable(c: Context, uri: Uri, intentFlags: Int): Boolean {
         if (uri.authority?.substringAfterLast('@') == "${c.packageName}.files") return false
-        val granted = intentFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0 ||
-            c.checkCallingOrSelfUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return false
+        if (intentFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION == 0) return false
         return try {
             if (!DocumentsContract.isDocumentUri(c, uri)) true
             else c.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_FLAGS), null, null, null)?.use {
