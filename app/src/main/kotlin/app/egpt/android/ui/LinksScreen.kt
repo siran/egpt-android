@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -118,9 +117,7 @@ internal fun LinksContent(
         return
     }
     SearchPill(query, onQuery, stringResource(R.string.search_links), stringResource(R.string.clear_search), Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
-    if (chips.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(chips, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { onChip(c) }) }
-    }
+    if (chips.isNotEmpty()) ChipRow(chips.map { Chip(it.key, it.label) }, onlyKey, { onChip(LinkChat(it.key, it.label)) }, PaddingValues(horizontal = 16.dp))
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
         if (shown.isEmpty()) item(key = "none") { Text(stringResource(R.string.no_link_match), color = mutedInk(), modifier = Modifier.padding(8.dp)) }
         for ((group, rows) in groups) {

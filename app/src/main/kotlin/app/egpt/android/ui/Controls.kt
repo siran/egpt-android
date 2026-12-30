@@ -1,5 +1,11 @@
 package app.egpt.android.ui
 
+import app.egpt.android.notes.ChipLogic
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -122,6 +128,19 @@ internal fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit, i
         Row(Modifier.heightIn(min = 32.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) Icon(icon, contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(16.dp))
             Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+        }
+    }
+}
+
+internal class Chip(val key: String, val label: String, val icon: ImageVector? = null)
+
+/** A row of filters: the [chosen] one first, and the row back at its start when one is tapped. */
+@Composable
+internal fun ChipRow(chips: List<Chip>, chosen: String?, onPick: (Chip) -> Unit, padding: PaddingValues = PaddingValues()) {
+    val state = rememberLazyListState()
+    LazyRow(state = state, contentPadding = padding, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(ChipLogic.chosenFirst(chips) { it.key == chosen }, key = { it.key }) { c ->
+            FilterPill(c.label, c.key == chosen, { state.requestScrollToItem(0); onPick(c) }, c.icon)
         }
     }
 }

@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -210,7 +209,7 @@ internal fun ColumnScope.DiaryView(
             openSearch = { askFocus = true; searching = true; listState.requestScrollToItem(0) },
             closeSearch = { closeSearch() },
             query = { query = it },
-            chip = { key, label -> onlyKey = if (key == onlyKey) null else key; if (label != null) onlyLabel = label },
+            chip = { key, label -> onlyKey = if (key == onlyKey) null else key; onlyLabel = label },
             focused = { askFocus = false },
             row = { tap(it, mark = false) },
             mark = { tap(it, mark = true) }
@@ -220,7 +219,7 @@ internal fun ColumnScope.DiaryView(
 
 internal class DiaryActions(
     val day: (LocalDate) -> Unit, val month: (YearMonth) -> Unit, val today: () -> Unit, val edit: () -> Unit, val check: (Int) -> Unit,
-    val openSearch: () -> Unit, val closeSearch: () -> Unit, val query: (String) -> Unit, val chip: (String, String?) -> Unit,
+    val openSearch: () -> Unit, val closeSearch: () -> Unit, val query: (String) -> Unit, val chip: (String, String) -> Unit,
     val focused: () -> Unit, val row: (DiaryItem) -> Unit, val mark: (DiaryItem) -> Unit
 )
 
@@ -270,12 +269,9 @@ internal fun DiaryContent(
                     Column {
                         if (!result.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = Modifier.padding(horizontal = 8.dp))
                         if (lines.isEmpty()) Text(stringResource(R.string.diary_nothing), color = mutedInk(), modifier = said)
-                        if (chats.isNotEmpty() || notesChip) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (notesChip) item(key = DiaryLogic.NOTES) {
-                                FilterPill(stringResource(R.string.tab_notes), onlyKey == DiaryLogic.NOTES, { actions.chip(DiaryLogic.NOTES, null) }, AppIcons.Note)
-                            }
-                            items(chats, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { actions.chip(c.key, c.label) }) }
-                        }
+                        val notesLabel = stringResource(R.string.tab_notes)
+                        val chips = listOfNotNull(Chip(DiaryLogic.NOTES, notesLabel, AppIcons.Note).takeIf { notesChip }) + chats.map { Chip(it.key, it.label) }
+                        if (chips.isNotEmpty()) ChipRow(chips, onlyKey, { actions.chip(it.key, it.label) })
                         if (lines.isNotEmpty() && narrowedEmpty) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), color = mutedInk(), modifier = said)
                         if (!narrowedEmpty && rows.isEmpty()) Text(stringResource(R.string.diary_nothing_match), color = mutedInk(), modifier = said)
                     }
