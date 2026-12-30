@@ -143,16 +143,6 @@ open class NativeBridge(
     protected val evalJs: (String) -> Unit
 ) {
     @Volatile var pageUrl: String = ""
-    /** The page shows an open chat: its address and what it last said ([viewing]) must agree, so a missed one shows the tab bar. */
-    val chatOpen = MutableStateFlow(false)
-    private val open = ChatOnPage()
-    fun addressed(url: String) { chatOpen.value = open.addressed(url) }
-    fun loading(url: String) { chatOpen.value = open.loading(url); barSaid.value = false; barShown.value = false }
-    /** The app's tab bar for this page to draw ([pageBarJson]); "" on a page that is not offered it. */
-    @Volatile var bar: String = ""
-    /** The page draws the bar ([barInPage]), and it is on screen ([barShown]): until it loads again. */
-    val barSaid = MutableStateFlow(false)
-    val barShown = MutableStateFlow(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pending: Triple<String, String, Locale?>? = null
@@ -201,11 +191,7 @@ open class NativeBridge(
 
     @JavascriptInterface
     fun viewing(chatId: String?) {
-        if (!onNode()) return
-        // A page hidden with the app says null too: not a chat closed.
-        if (!chatId.isNullOrBlank() && chatId != "null") chatOpen.value = open.said(true)
-        else if (NotifyState.foreground) chatOpen.value = open.said(false)
-        vm.setViewing(nodeId, chatId)
+        if (onNode()) vm.setViewing(nodeId, chatId)
     }
 
     /** The page's offline copy is in place (its service worker is active): from now on this node's page opens with no node. */
@@ -435,27 +421,6 @@ class MainBridge(
         if (onNode() && countOf() > 1) onPick()
     }
 
-    /** The Chats page's copy of the tab bar; a change is the window event egpt-tabs. */
-    @JavascriptInterface
-    fun tabs(): String = if (onNode()) bar else ""
-
-    @JavascriptInterface
-    fun openTab(key: String) {
-        if (onNode() && bar.isNotEmpty()) vm.tappedTab.value = key
-    }
-
-    /** The page draws the bar under everything but an open chat: its WebView then reaches the window's bottom. */
-    @JavascriptInterface
-    fun barInPage(on: Boolean) {
-        if (onNode() && bar.isNotEmpty()) barSaid.value = on
-    }
-
-    /** The page's bar is painted in the grown WebView: the app's own goes. */
-    @JavascriptInterface
-    fun drewBar() {
-        if (onNode() && bar.isNotEmpty()) barShown.value = true
-    }
-
     /** Pages call it; the app draws no row over a page that is shown, whatever they say. */
     @JavascriptInterface
     fun headerHasNode(on: Boolean) {}
@@ -515,27 +480,6 @@ internal fun backAction(handled: Boolean, onList: Boolean, canBack: Boolean, toD
     else -> BackAction.NOTHING
 }
 
-/** A chat's own page. */
-internal fun showsChat(url: String): Boolean = url.substringAfter('#', "").startsWith("/chat/")
-
-/** Is a chat open on the page? Only when its address and its own word both say so; until it has spoken, its address. */
-internal class ChatOnPage {
-    private var address = false
-    private var word: Boolean? = null
-
-    @Synchronized fun loading(url: String): Boolean { word = null; return addressed(url) }
-    @Synchronized fun addressed(url: String): Boolean { address = showsChat(url); return both() }
-    @Synchronized fun said(chat: Boolean): Boolean { word = chat; return both() }
-    private fun both() = address && word != false
-}
-
-/**
- * The app draws no tab bar while the Chats page on screen is up and either draws the bar itself ([pageBar]) or, not doing
- * so, shows an open chat.
- */
-internal fun tabBarHidden(chatsUp: Boolean, state: WebState, chatOpen: Boolean, pageBar: Boolean = false): Boolean =
-    chatsUp && state is WebState.Ready && (chatOpen || pageBar)
-
 private const val LOAD_MS = 15_000L
 
 /** Owns the single WebView so it survives tab switches; lives in the ViewModel. */
@@ -564,18 +508,6 @@ class WebHolder(
             onClosePage = { scope.launch(Dispatchers.Main) { onSettingsClose?.invoke() } }
         )
         else NativeBridge(vm, nodeId, origin, { scope.launch { renew() } }, appContext, ::evalJs)
-    val chatOpen: StateFlow<Boolean> get() = bridge.chatOpen
-    val barSaid: StateFlow<Boolean> get() = bridge.barSaid
-    val barShown: StateFlow<Boolean> get() = bridge.barShown
-
-    /** The page's text is scaled by this much (percent): the system's font size. */
-    val textZoom: Int get() = web?.settings?.textZoom ?: 100
-
-    fun offerBar(json: String) {
-        if (json == bridge.bar) return
-        bridge.bar = json
-        evalJs("window.dispatchEvent(new Event('egpt-tabs'))")
-    }
     private var web: WebView? = null
     private var retried = false
     private var started = false
@@ -629,8 +561,8 @@ class WebHolder(
         cm.flush()
     }
 
-    /** Renew the session cookie without touching the page; at most one renewal in flight. */
-    fun renew() {
+    /** Renew the session cookie without touching the page; at most one renewal in flight. [quiet]: a node that does not answer is not said. */
+    fun renew(quiet: Boolean = false) {
         if (renewal?.isActive == true) return
         renewal = scope.launch {
             try {
@@ -640,6 +572,7 @@ class WebHolder(
             } catch (e: Exception) {
                 if (e is ApiException && e.code == 401) state.value = WebState.Revoked
                 else if (retryLoadAfterRenew && !pageLoaded) state.value = failState(describeError(e), isNetwork(e))
+                else if (quiet) note("session not renewed: ${describeError(e)}")
                 else vm.error.value = describeError(e)
             } finally {
                 retryLoadAfterRenew = false
@@ -647,26 +580,23 @@ class WebHolder(
         }
     }
 
-    /** Re-run the cookie exchange, then (re)load the UI. */
+    /**
+     * (Re)load the UI. A page the phone has a copy of loads at once, the session renewed beside it (a 401 meanwhile asks by
+     * itself); one it has not waits for the session.
+     */
     private fun exchange() {
-        state.value = WebState.Loading
+        val copy = UiPrefs.webReady(appContext, nodeId)
+        if (!copy) state.value = WebState.Loading
         scope.launch {
             try {
-                note("session exchange")
-                fetchSession()
+                if (!copy) { note("session exchange"); fetchSession() }
                 note("loading $startUrl")
                 load(webView(), startUrl + pendingHash.orEmpty())
                 pendingHash = null
                 state.value = WebState.Ready
+                if (copy) renew(quiet = true)
             } catch (e: Exception) {
-                if (e is ApiException && e.code == 401) state.value = WebState.Revoked
-                else if (UiPrefs.webReady(appContext, nodeId)) {
-                    // The node does not answer, but the page has its own copy (service worker): load it as usual.
-                    note("node not answering, loading its offline copy")
-                    load(webView(), startUrl + pendingHash.orEmpty())
-                    pendingHash = null
-                    state.value = WebState.Ready
-                } else state.value = WebState.Failed(describeError(e))
+                state.value = if (e is ApiException && e.code == 401) WebState.Revoked else WebState.Failed(describeError(e))
             }
         }
     }
@@ -819,6 +749,7 @@ class WebHolder(
 
     /** Hide the page while another tab is up, keeping its layout and state (INVISIBLE, not detached). */
     fun setShown(on: Boolean) {
+        if (shown && !on) vm.setViewing(nodeId, null)   // no chat of a hidden page is on screen; shown again, it says so
         shown = on
         web?.visibility = if (on) android.view.View.VISIBLE else android.view.View.INVISIBLE
     }
@@ -951,12 +882,10 @@ class WebHolder(
                 note("page started $url")
                 failed = false
                 bridge.pageUrl = url
-                bridge.loading(url)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                 bridge.pageUrl = url
-                bridge.addressed(url)
                 _canBack.value = view.canGoBack()
             }
 
@@ -1036,7 +965,7 @@ class WebHolder(
 }
 
 @Composable
-fun WebTab(vm: AppViewModel, active: Boolean = true, bar: BarSpec? = null, onPageDraws: (Boolean) -> Unit = {}, onHideTabBar: (Boolean) -> Unit = {}) {
+fun WebTab(vm: AppViewModel, active: Boolean = true) {
     val chosen by vm.chatNode.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val reach by vm.reach.collectAsState()
@@ -1070,7 +999,6 @@ fun WebTab(vm: AppViewModel, active: Boolean = true, bar: BarSpec? = null, onPag
     }
 
     if (p == null || (allDown && !hasCopy) || (offlineActive && draft.isNotBlank())) {
-        SideEffect { onPageDraws(false); onHideTabBar(false) }
         if (active) OfflineChats(vm, nodeBack = !allDown && p != null, onOpenChats = { vm.leaveOffline() })
         return
     }
@@ -1078,15 +1006,6 @@ fun WebTab(vm: AppViewModel, active: Boolean = true, bar: BarSpec? = null, onPag
     val menu by web.nodeMenu.collectAsState()
     val webState by web.state.collectAsState()
     SideEffect { web.setShown(active) }
-    val chatOpen by web.chatOpen.collectAsState()
-    val barSaid by web.barSaid.collectAsState()
-    val barShown by web.barShown.collectAsState()
-    val json = bar?.let { pageBar(it, web.textZoom) }.orEmpty()
-    SideEffect {
-        web.offerBar(json)
-        onPageDraws(barSaid && webState is WebState.Ready)
-        onHideTabBar(tabBarHidden(active, webState, chatOpen, barShown))
-    }
     // The tab selected, another node's page left or come to, the app resumed.
     LifecycleResumeEffect(web, active) {
         if (active) web.tellShown()

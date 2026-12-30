@@ -5,10 +5,22 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Alignment
-import java.io.File
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -166,26 +178,84 @@ class ScreenshotTest {
         shoot("diary-search", looks.take(1)) { diaryScreen(preview = true, searching = true, query = "hill", onlyKey = "Ride Club") }
     }
 
-    /** The bar alone, and beside it what the Chats page is given to draw the same (bar-<look>.json). */
-    @Test fun tabBar() {
-        val tabs = listOf(
-            BarTab("Notes", "Notes"), BarTab("Links", "Links"), BarTab("Chats", "Chats"), BarTab("Settings", "Settings"),
-            BarTab("plugin:demo", "Demo", 3)
-        )
-        val given = HashMap<String, String>()
-        for (look in looks) {
+    private val barTabs = listOf(
+        BarTab("Notes", "Notes"), BarTab("Links", "Links"), BarTab("Chats", "Chats"), BarTab("Settings", "Settings"),
+        BarTab("plugin:demo", "Demo", 3)
+    )
+
+    private val names = listOf("Robin", "Sasha", "Ride Club", "Family", "Lake house", "Huerta", "Demo")
+
+    /** What stands for the page: the list with its + button, or a chat with its message box, both against its bottom edge. */
+    @Composable
+    private fun standIn(chat: Boolean, at: (Rect) -> Unit) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned { at(it.boundsInRoot()) }.background(MaterialTheme.colorScheme.background)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Text(if (chat) "Robin" else "Chats", style = MaterialTheme.typography.titleLarge)
+                names.forEach { Text(if (chat) "A line from $it" else it, maxLines = 1) }
+            }
+            if (chat) Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Text("Message", Modifier.padding(16.dp))
+            }
+            else Surface(Modifier.align(Alignment.BottomEnd).padding(16.dp).size(56.dp), color = MaterialTheme.colorScheme.primary) {
+                Box(contentAlignment = Alignment.Center) { Text("+") }
+            }
+        }
+    }
+
+    /** The app's frame with the system's insets (px, at 3 per dp) as the window would give them; returns the page's place. */
+    private fun frame(name: String, chat: Boolean, nav: Insets, ime: Int = 0, width: Int = 360, height: Int = 780, only: List<Look> = looks.take(1)): Rect {
+        var page = Rect.Zero
+        for (look in only) {
             ThemeState.set(RuntimeEnvironment.getApplication(), look.mode, look.accent, look.accent2)
-            captureRoboImage("build/screenshots/bar-${look.name}.png") {
+            captureRoboImage("build/screenshots/$name-${look.name}.png") {
                 EgptTheme {
-                    given[look.name] = pageBar(BarSpec(tabs, "Chats", 2340, 0), 100)
-                    Surface(Modifier.size(360.dp, 780.dp)) { Box(contentAlignment = Alignment.BottomCenter) { AppTabBar(tabs, "Chats") {} } }
+                    Box(Modifier.size(width.dp, height.dp)) {
+                        AppFrame(barTabs, "Chats", detail = false, onPick = {}) { standIn(chat) { page = it } }
+                    }
+                    val view = LocalView.current
+                    LaunchedEffect(Unit) {
+                        ViewCompat.dispatchApplyWindowInsets(
+                            view,
+                            WindowInsetsCompat.Builder()
+                                .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
+                                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, ime))
+                                .build()
+                        )
+                    }
                 }
             }
-            val json = JSONObject(given.getValue(look.name))
-            assertEquals(780.0, json.getDouble("height"), 0.01)
-            assertEquals("Demo", json.getJSONArray("tabs").getJSONObject(4).getString("label"))
-            File("build/screenshots/bar-${look.name}.json").writeText(json.toString())
         }
+        return page
+    }
+
+    private val buttons = Insets.of(0, 0, 0, 144)
+    private val gesture = Insets.of(0, 0, 0, 72)
+    private val barPx = 156f
+
+    @Test fun theBarUnderTheListAndUnderAnOpenChat() {
+        for (chat in listOf(false, true)) {
+            val of = if (chat) "frame-chat" else "frame-list"
+            assertEquals(2340f - barPx - 144f, frame("$of-buttons", chat, buttons, only = looks).bottom, 1f)
+            assertEquals(2340f - barPx - 72f, frame("$of-gesture", chat, gesture).bottom, 1f)
+        }
+    }
+
+    @Test fun theKeyboardCoversTheBarAndThePageEndsOnIt() {
+        assertEquals(2340f - 900f, frame("frame-chat-keyboard", true, buttons, ime = 900).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w780dp-h360dp-xxhdpi")
+    fun landscapeWithButtonsAtTheSide() {
+        val page = frame("frame-list-landscape", false, Insets.of(0, 0, 144, 0), width = 780, height = 360)
+        assertEquals(2340f - 144f, page.right, 1f)
+        assertEquals(1080f - barPx, page.bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h390dp-xxhdpi")
+    fun halfAScreen() {
+        assertEquals(1170f - barPx, frame("frame-chat-split", true, Insets.of(0, 0, 0, 0), height = 390).bottom, 1f)
     }
 
     @Test fun settings() {
