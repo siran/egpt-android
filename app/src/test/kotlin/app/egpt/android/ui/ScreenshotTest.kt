@@ -4,6 +4,10 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Looper
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -11,11 +15,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -42,6 +44,7 @@ import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
 import app.egpt.android.notes.NotesFilter
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -49,6 +52,8 @@ import java.util.TimeZone
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -202,28 +207,33 @@ class ScreenshotTest {
         }
     }
 
+    private fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+
     /** The app's frame with the system's insets (px, at 3 per dp) as the window would give them; returns the page's place. */
     private fun frame(name: String, chat: Boolean, nav: Insets, ime: Int = 0, width: Int = 360, height: Int = 780, only: List<Look> = looks.take(1)): Rect {
         var page = Rect.Zero
         for (look in only) {
             ThemeState.set(RuntimeEnvironment.getApplication(), look.mode, look.accent, look.accent2)
-            captureRoboImage("build/screenshots/$name-${look.name}.png") {
+            // An activity of its own: the insets are given after the first layout, and the picture taken after the next.
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+            activity.setContent {
                 EgptTheme {
-                    Box(Modifier.size(width.dp, height.dp)) {
+                    Surface(Modifier.size(width.dp, height.dp)) {
                         AppFrame(barTabs, "Chats", detail = false, onPick = {}) { standIn(chat) { page = it } }
-                    }
-                    val view = LocalView.current
-                    LaunchedEffect(Unit) {
-                        ViewCompat.dispatchApplyWindowInsets(
-                            view,
-                            WindowInsetsCompat.Builder()
-                                .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
-                                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, ime))
-                                .build()
-                        )
                     }
                 }
             }
+            idle()
+            val view = (activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0)
+            ViewCompat.dispatchApplyWindowInsets(
+                view,
+                WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), nav)
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, ime))
+                    .build()
+            )
+            idle()
+            view.captureRoboImage("build/screenshots/$name-${look.name}.png")
         }
         return page
     }
