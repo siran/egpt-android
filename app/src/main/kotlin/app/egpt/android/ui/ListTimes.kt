@@ -21,8 +21,10 @@ internal object ListTimes {
 
     private fun at(ts: Long, zone: ZoneId): LocalDateTime = Instant.ofEpochMilli(ts).atZone(zone).toLocalDateTime()
 
+    fun day(ts: Long, zone: ZoneId): LocalDate = at(ts, zone).toLocalDate()
+
     fun groupOf(ts: Long, today: LocalDate, zone: ZoneId): Group {
-        val day = at(ts, zone).toLocalDate()
+        val day = day(ts, zone)
         val ago = ChronoUnit.DAYS.between(day, today)
         return when {
             ago <= 0 -> Group.Today

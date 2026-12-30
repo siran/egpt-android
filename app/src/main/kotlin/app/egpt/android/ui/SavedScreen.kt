@@ -93,6 +93,13 @@ internal fun SavedContent(
         LinkDisplay.hasWords("${r.title}\n${if (r.mine) you else r.who}\n${row.saved.text}", query)
     }
     var menu by remember { mutableStateOf<String?>(null) }
+    val yesterday = stringResource(R.string.yesterday)
+    // The message's own time; the hour alone only under its own day.
+    fun time(row: SavedRow): String {
+        val ts = row.saved.ref.ts
+        val sameDay = ListTimes.day(ts, zone) == ListTimes.day(row.savedAt, zone)
+        return ListTimes.short(ts, today, zone, locale, yesterday.takeUnless { sameDay })
+    }
     SearchPill(query, onQuery, stringResource(R.string.search_saved), stringResource(R.string.clear_search), Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
         if (shown.isEmpty()) item(key = "none") {
@@ -104,7 +111,7 @@ internal fun SavedContent(
                 val row = rows[at]
                 CardSlice(first = at == 0, last = at == rows.lastIndex) {
                     Box {
-                        SavedLine(row, ListTimes.short(row.savedAt, today, zone, locale, null), you, { open(row) }, { menu = row.id }, { copy(row) })
+                        SavedLine(row, time(row), you, { open(row) }, { menu = row.id }, { copy(row) })
                         DropdownMenu(expanded = menu == row.id, onDismissRequest = { menu = null }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.unsave)) }, onClick = { menu = null; unsave(row) })
                         }
