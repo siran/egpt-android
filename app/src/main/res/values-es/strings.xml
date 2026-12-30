@@ -624,4 +624,22 @@
     <string name="cal_today">hoy</string>
     <string name="cal_wrote">escribiste</string>
     <string name="cal_happened">pasó algo</string>
+    <string name="doc_document">Documento</string>
+    <string name="doc_text">Texto</string>
+    <string name="doc_page">Página</string>
+    <string name="doc_save_copy">Guardar copia</string>
+    <string name="doc_discard">Descartar</string>
+    <string name="doc_leave_title">¿Guardar los cambios?</string>
+    <string name="doc_not_text">Este archivo no es texto, así que no se muestra.</string>
+    <string name="doc_cant_open">No se pudo abrir este archivo.</string>
+    <string name="doc_cut">Archivo grande: solo se muestran sus primeros %1$d MB y no se puede editar aquí.</string>
+    <string name="doc_too_big_to_edit">Demasiado grande para editarlo aquí (más de %1$s caracteres).</string>
+    <string name="doc_markdown_as_text">Se muestra como texto: el Markdown se dibuja hasta %1$s caracteres.</string>
+    <string name="doc_html_as_text">Se muestra como texto: una página se dibuja hasta %1$s caracteres.</string>
+    <string name="doc_blocks">Documento largo: el texto se selecciona de a un bloque.</string>
+    <string name="doc_save_failed">No se pudo guardar. El archivo no cambió y tu texto sigue aquí.</string>
+    <string name="doc_save_damaged">No se pudo guardar y el archivo puede estar incompleto. Tu texto sigue aquí: guarda una copia.</string>
+    <string name="doc_gone">El archivo ya no se puede leer. Tu texto sin guardar está aquí: guarda una copia.</string>
+    <string name="doc_utf8">Este archivo es Windows-1252, que no admite algunos caracteres del texto. ¿Guardarlo como UTF-8?</string>
+    <string name="doc_utf8_save">Guardar como UTF-8</string>
 </resources>
