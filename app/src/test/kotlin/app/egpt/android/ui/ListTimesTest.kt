@@ -37,7 +37,7 @@ class ListTimesTest {
     }
 
     @Test fun theDiaryHeader() {
-        assertEquals("Sun, Dec 27", ListTimes.dayTitle(today, today, Locale.ENGLISH))
-        assertEquals("Dec 27, 2025", ListTimes.dayTitle(today.minusYears(1), today, Locale.ENGLISH))
+        assertEquals("Sunday, December 27", ListTimes.dayTitle(today, today, Locale.ENGLISH))
+        assertEquals("Saturday, December 27, 2025", ListTimes.dayTitle(today.minusYears(1), today, Locale.ENGLISH))
     }
 }

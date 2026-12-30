@@ -312,8 +312,6 @@
     <string name="diary_nothing_match">Nada coincide.</string>
     <string name="diary_offline_none">Sin conexión: no hay línea de tiempo guardada de este día.</string>
     <string name="diary_offline_stale">Sin conexión: la última línea de tiempo recibida.</string>
-    <string name="diary_prev_day">Día anterior</string>
-    <string name="diary_next_day">Día siguiente</string>
     <string name="share_send_to">Enviar a…</string>
     <string name="share_to">Enviar a</string>
     <string name="share_send_to_x">Enviar a %1$s</string>
@@ -613,4 +611,17 @@
     <string name="yesterday">Ayer</string>
     <string name="group_pinned">Fijadas</string>
     <string name="group_week">Esta semana</string>
+    <string name="saved">Guardados</string>
+    <string name="search_saved">Buscar guardados</string>
+    <string name="no_saved">Todavía no hay nada guardado. Mantén pulsado un mensaje y elige Guardar.</string>
+    <string name="no_saved_match">Ningún mensaje guardado coincide.</string>
+    <string name="saved_you">Tú</string>
+    <string name="unsave">Quitar de guardados</string>
+    <string name="unsaved">Quitado de guardados.</string>
+    <string name="saved_on_node">En %1$s</string>
+    <string name="cal_prev_month">Mes anterior</string>
+    <string name="cal_next_month">Mes siguiente</string>
+    <string name="cal_today">hoy</string>
+    <string name="cal_wrote">escribiste</string>
+    <string name="cal_happened">pasó algo</string>
 </resources>

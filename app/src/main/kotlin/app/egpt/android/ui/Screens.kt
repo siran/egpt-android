@@ -70,7 +70,8 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () 
 @Composable
 fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close: () -> Unit) {
     var noteId by remember { mutableStateOf(id) }
-    val st = remember { EditorState(id?.let { vm.notes.get(it)?.text } ?: "") }
+    // A diary day not yet written opens on its heading, which alone is not saved.
+    val st = remember { EditorState(id?.let { vm.notes.get(it)?.text ?: DiaryLogic.dateOfId(it)?.let(DiaryLogic::newBody) } ?: "") }
     var preview by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -113,7 +114,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
 
     val image = rememberImageInsert(vm, st) {
         persist()
-        noteId
+        noteId?.also { if (vm.notes.get(it) == null) vm.notes.save(it, st.text) }
     }
 
     // What the store takes in while the editor holds no unsaved change replaces the text.

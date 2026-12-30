@@ -264,7 +264,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** One at a time; the node shown changes only once the chat opened. */
-    private fun openThere(n: Pairing, hit: String? = null, diary: Boolean = false, chat: suspend () -> String) {
+    private fun openThere(n: Pairing, hit: String? = null, fromNotes: Boolean = false, chat: suspend () -> String) {
         if (openingChat) return
         openingChat = true
         run {
@@ -272,7 +272,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = chat()
                 if (node(n.id) == null) return@run
                 selectNode(n.id)
-                pendingChat.value = OpenAt(n.id, id, hit, diary)
+                pendingChat.value = OpenAt(n.id, id, hit, fromNotes)
             } finally {
                 openingChat = false
             }
@@ -494,13 +494,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** The chat to show in the Chats tab, set by a notification tap, a share or a page. */
     val pendingChat = MutableStateFlow<OpenAt?>(null)
 
-    /** The chat the diary opened, while Back there returns to the diary; then [pendingDiary] asks the activity to show it. */
-    val diaryBack = MutableStateFlow<String?>(null)
-    val pendingDiary = MutableStateFlow(false)
+    /** The chat Notes opened (a diary line, a saved message), while Back there returns; then [pendingNotes] asks the activity to show Notes. */
+    val notesBack = MutableStateFlow<String?>(null)
+    val pendingNotes = MutableStateFlow(false)
 
-    fun returnToDiary() {
-        diaryBack.value = null
-        pendingDiary.value = true
+    fun returnToNotes() {
+        notesBack.value = null
+        pendingNotes.value = true
     }
 
     /** Set by the hosting activity, which registers its result launcher before it is STARTED. */
@@ -731,13 +731,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The days of [month] with something in their timeline, as last heard. */
+    fun diaryMonthCached(month: java.time.YearMonth): Set<java.time.LocalDate> = app.egpt.android.data.DiaryCache.loadMonth(ctx, month)
+
+    /** The same, asked of the home operator node; when it does not answer (or is too old to), the saved copy. */
+    suspend fun diaryMonth(month: java.time.YearMonth): Set<java.time.LocalDate> {
+        val n = homeNode()?.takeIf { !it.guest } ?: return diaryMonthCached(month)
+        return try {
+            val raw = NodeApi(n.url, n.token).diaryMonth(month.toString(), java.time.ZoneId.systemDefault().id)
+            val days = app.egpt.android.net.parseDiaryMonth(raw)
+            app.egpt.android.data.DiaryCache.saveMonth(ctx, month, raw)
+            days
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            diaryMonthCached(month)
+        }
+    }
+
+    /** [chat] (an app chat's id, else a conversation) of node [n], at the message [hit] names; Back there returns to Notes. */
+    private fun openFromNotes(n: Pairing, chat: String, hit: String?) = openThere(n, hit, fromNotes = true) {
+        if (app.egpt.android.notes.DiaryLogic.isAppChat(chat)) chat else NodeApi(n.url, n.token).openDoor(chat).id
+    }
+
     /** The chat a timeline line came from, at its message; the diary's are the home node's. */
     fun openDiaryChat(i: app.egpt.android.notes.DiaryItem) {
-        val n = homeNode() ?: return
-        val id = i.chatId ?: return
-        openThere(n, i.hit, diary = true) {
-            if (app.egpt.android.notes.DiaryLogic.isAppChat(id)) id else NodeApi(n.url, n.token).openDoor(id).id
-        }
+        openFromNotes(homeNode() ?: return, i.chatId ?: return, i.hit)
+    }
+
+    /** The conversation of a saved message, at it. */
+    fun openSaved(s: app.egpt.android.notes.Saved) {
+        val n = app.egpt.android.notes.SavedLogic.nodeFor(s.ref, _nodes.value, { it.nodeName }, homeNode()) ?: return
+        openFromNotes(n, s.ref.conversation ?: s.ref.chat ?: return, app.egpt.android.notes.SavedLogic.hit(s))
     }
 
     /** A timeline line's target: a link in the browser, a file downloaded from the home node and shown by the phone's viewer. */
@@ -1069,7 +1094,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 /** A chat of a node to show, at the message [hit] names when there is one. */
-data class OpenAt(val node: String, val chat: String, val hit: String? = null, val diary: Boolean = false)
+data class OpenAt(val node: String, val chat: String, val hit: String? = null, val fromNotes: Boolean = false)
 
 /** Where the share dialog is for one share, and what was written in it. */
 class ShareDraft {

@@ -111,10 +111,8 @@ class DiaryLogicTest {
         assertTrue(DiaryLogic.matches(note, "Compras", null, "  "))
     }
 
-    @Test fun timelineIsNewestFirstAndDaysShift() {
+    @Test fun timelineIsNewestFirst() {
         val items = listOf(DiaryItem(10, "link", "a"), DiaryItem(30, "media", "b"), DiaryItem(20, "note", "c"))
         assertEquals(listOf("b", "c", "a"), DiaryLogic.newestFirst(items).map { it.title })
-        assertEquals(LocalDate.of(2026, 12, 20), DiaryLogic.shift(d, -1))
-        assertEquals(LocalDate.of(2027, 1, 1), DiaryLogic.shift(d, 11))
     }
 }

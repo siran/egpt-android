@@ -1,8 +1,10 @@
 package app.egpt.android.notes
 
+import app.egpt.android.data.Note
 import app.egpt.android.links.LinkDisplay
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 
 /** One line of a day's timeline, as the node's GET /app/diary/<day> gives it. [kind]: media, voice, link or note. */
@@ -45,6 +47,22 @@ object DiaryLogic {
         else try { LocalDate.parse(id.substring(ID_PREFIX.length, ID_PREFIX.length + 10)) } catch (_: Exception) { null }
 
     fun newBody(date: LocalDate) = "# $date\n"
+
+    /** [text] with its `# date` heading's line blanked: the line numbers stay. */
+    fun body(date: LocalDate, text: String): String {
+        val lines = text.split("\n")
+        val at = lines.indexOfFirst { it.isNotBlank() }
+        if (at < 0 || lines[at].trim() != "# $date") return text
+        return lines.mapIndexed { i, l -> if (i == at) "" else l }.joinToString("\n")
+    }
+
+    /** Something is written beyond the heading. */
+    fun written(date: LocalDate, text: String): Boolean = body(date, text).isNotBlank()
+
+    /** The days of [month] whose diary note has something written. */
+    fun writtenDays(notes: List<Note>, month: YearMonth): Set<LocalDate> = notes.mapNotNull { n ->
+        dateOfId(n.id)?.takeIf { n.id == noteId(it) && YearMonth.from(it) == month && written(it, n.text) }
+    }.toSet()
 
     /** Minutes east of UTC at the start of [date], for the node's ?tz=. */
     fun tzMinutes(date: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Int =
@@ -114,6 +132,4 @@ object DiaryLogic {
         return LinkDisplay.hasWords(listOfNotNull(label, name, i.caption, i.chatTitle, address, noteText).joinToString("\n"), query)
     }
 
-    /** The day before or after, by [step] days. */
-    fun shift(date: LocalDate, step: Long): LocalDate = date.plusDays(step)
 }

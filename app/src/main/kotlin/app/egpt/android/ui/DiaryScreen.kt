@@ -1,13 +1,29 @@
 package app.egpt.android.ui
 
+import android.content.res.Resources
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import app.egpt.android.notes.Block
+import app.egpt.android.notes.MonthLogic
+import java.time.DayOfWeek
+import java.time.YearMonth
+import java.time.format.TextStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,11 +51,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,7 +74,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalConfiguration
@@ -69,7 +82,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import app.egpt.android.AppViewModel
 import app.egpt.android.R
-import app.egpt.android.data.NotesSync
 import app.egpt.android.notes.DiaryChat
 import app.egpt.android.notes.DiaryItem
 import app.egpt.android.notes.DiaryLogic
@@ -80,8 +92,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.Locale
-
-private const val SAVE_DELAY_MS = 800L
 
 private const val POLL_MS = 60_000L
 
@@ -112,21 +122,18 @@ private fun labelOf(i: DiaryItem): String = when (val p = DiaryLabel.pick(i)) {
     }
 }
 
-/** One day: its note, written here, and under it the timeline the node builds from the day's files, links and notes. */
+/** A month to choose a day from, then that day: its note, and the timeline the node builds from its files, links and notes. */
 @Composable
-fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) {
-    val ctx = LocalContext.current
-    var dayText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-    val date = remember(dayText) { LocalDate.parse(dayText) }
-    val id = remember(date) { DiaryLogic.noteId(date) }
+internal fun ColumnScope.DiaryView(
+    vm: AppViewModel, day: String?, shownMonth: String?, onDay: (String?) -> Unit, onMonth: (String?) -> Unit, open: (String?) -> Unit
+) {
+    val today = LocalDate.now()
+    val date = day?.let { LocalDate.parse(it) } ?: today
+    val month = shownMonth?.let { YearMonth.parse(it) } ?: YearMonth.from(date)
+    val id = DiaryLogic.noteId(date)
     val notes by vm.notes.notes.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val imageApi = remember(nodes) { vm.imageApi() }
-    val stored = notes.firstOrNull { it.id == id }?.text
-    // `base` is the text the store had when this screen last took it or wrote it; `text` runs ahead of it while the user types.
-    var base by remember(id) { mutableStateOf(stored ?: "") }
-    val st = remember(id) { EditorState(stored ?: "") }
-    var preview by rememberSaveable { mutableStateOf(false) }
     // The one chat (or DiaryLogic.NOTES) the timeline is narrowed to; kept from day to day, as the search is.
     var onlyKey by rememberSaveable { mutableStateOf<String?>(null) }
     var onlyLabel by rememberSaveable { mutableStateOf("") }
@@ -136,38 +143,15 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     var askFocus by remember { mutableStateOf(false) }
     fun closeSearch() { searching = false; query = "" }
     BackHandler(enabled = searching) { closeSearch() }
-    val listState = rememberSaveable(dayText, saver = LazyListState.Saver) { LazyListState() }
+    val listState = rememberLazyListState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
-    fun persist() {
-        if (st.text != base && st.text.isNotBlank()) {
-            // Joined to what the store took in since (a quick note, a voice note, a sync) instead of written over it.
-            val now = vm.notes.saveMerged(id, base, st.text)
-            if (now != st.text) st.replaceText(now)
-            base = now
-        }
-    }
-
-    val image = rememberImageInsert(vm, st) {
-        persist()
-        if (vm.notes.get(id) == null) vm.notes.edit(id) { it ?: DiaryLogic.newBody(date) }
-        id
-    }
-
-    // What arrives from the store (another device by sync, the widget) replaces the text unless the user is in the middle of typing.
-    LaunchedEffect(stored) {
-        if (stored != null && stored != base && st.text == base) { st.replaceText(stored); base = stored }
-    }
-    // The day's note is made when its diary is first opened, today's alone; a past day waits for its first words.
-    LaunchedEffect(id) {
-        if (date == LocalDate.now() && vm.notes.get(id) == null) {
-            withContext(Dispatchers.IO) { try { NotesSync.syncAll(ctx) } catch (_: Exception) {} }
-            if (vm.notes.get(id) == null) vm.notes.edit(id) { it ?: DiaryLogic.newBody(date) }
-        }
-    }
-    LaunchedEffect(st.text) { delay(SAVE_DELAY_MS); persist() }
+    // Asked when the month is shown and when the screen comes back.
+    val wrote = remember(notes, month) { DiaryLogic.writtenDays(notes, month) }
+    var happened by remember(month) { mutableStateOf(vm.diaryMonthCached(month)) }
+    LaunchedEffect(month) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { happened = vm.diaryMonth(month) } }
 
     var result by remember(date) { mutableStateOf<DiaryResult?>(null) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
     // Loads on open and on day change; again whenever the screen comes back, and every minute while it shows today.
     LaunchedEffect(date) {
         result = DiaryResult(vm.diaryCached(date), false).takeIf { it.items != null }
@@ -196,131 +180,191 @@ fun DiaryScreen(vm: AppViewModel, openNote: (String) -> Unit, back: () -> Unit) 
     // The row's picture or icon opens the thing itself; a row with no message to go to does the same.
     fun openThing(i: DiaryItem) {
         if (imageApi != null && DiaryLabel.isImage(i) && i.url != null) galleryAt = GalleryLogic.indexOfItem(shown, i)
-        else if (i.kind == "note" && i.note != null) { persist(); openNote(i.note) }
+        else if (i.kind == "note" && i.note != null) open(i.note)
         else vm.openDiaryItem(i)
     }
+    val phone = Resources.getSystem().configuration.locales[0]
     DiaryContent(
-        date = date, today = LocalDate.now(), zone = ZoneId.systemDefault(), preview = preview, searching = searching, query = query,
+        date = date, today = today, zone = ZoneId.systemDefault(), month = month,
+        firstDay = MonthLogic.firstDay(LocalConfiguration.current.locales[0], phone?.country.orEmpty()), wrote = wrote, happened = happened,
+        note = notes.firstOrNull { it.id == id }?.text, api = imageApi, searching = searching, query = query,
         result = r, rows = found, narrowedEmpty = narrowed.isEmpty(), chats = if (offered) chats else emptyList(),
         notesChip = offered && DiaryLogic.offersNotes(rows, onlyKey), onlyKey = onlyKey, listState = listState, askFocus = askFocus,
-        note = { modifier ->
-            if (preview) DiaryCard(modifier) {
-                MarkdownPreview(st.text, { line -> st.replaceText(MarkdownParse.toggleCheck(st.text, line)); persist() }, Modifier.fillMaxWidth().padding(16.dp), api = imageApi)
-            }
-            else DiaryNoteBox(st, image.busy, image.launch, modifier)
-        },
         thumb = { timelineThumb(it, imageApi) },
         actions = DiaryActions(
-            back = { persist(); back() },
-            shift = { step -> persist(); dayText = DiaryLogic.shift(date, step).toString() },
-            togglePreview = { preview = !preview },
-            openSearch = { askFocus = true; searching = true },
+            day = { onDay(it.toString()) },
+            month = { onMonth(it.toString()) },
+            today = { onDay(null) },
+            edit = { open(id) },
+            check = { line -> vm.notes.edit(id) { MarkdownParse.toggleCheck(it.orEmpty(), line) } },
+            openSearch = { askFocus = true; searching = true; listState.requestScrollToItem(0) },
             closeSearch = { closeSearch() },
             query = { query = it },
             chip = { key, label -> onlyKey = if (key == onlyKey) null else key; if (label != null) onlyLabel = label },
             focused = { askFocus = false },
-            row = { i -> if (i.chatId != null) { persist(); vm.openDiaryChat(i) } else openThing(i) },
+            row = { i -> if (i.chatId != null) vm.openDiaryChat(i) else openThing(i) },
             mark = { openThing(it) }
         )
     )
 }
 
 internal class DiaryActions(
-    val back: () -> Unit, val shift: (Long) -> Unit, val togglePreview: () -> Unit, val openSearch: () -> Unit, val closeSearch: () -> Unit,
-    val query: (String) -> Unit, val chip: (String, String?) -> Unit, val focused: () -> Unit, val row: (DiaryItem) -> Unit, val mark: (DiaryItem) -> Unit
+    val day: (LocalDate) -> Unit, val month: (YearMonth) -> Unit, val today: () -> Unit, val edit: () -> Unit, val check: (Int) -> Unit,
+    val openSearch: () -> Unit, val closeSearch: () -> Unit, val query: (String) -> Unit, val chip: (String, String?) -> Unit,
+    val focused: () -> Unit, val row: (DiaryItem) -> Unit, val mark: (DiaryItem) -> Unit
 )
 
+/** Calendar, note and timeline, one list; a search has it all for the timeline. */
 @Composable
 internal fun DiaryContent(
-    date: LocalDate, today: LocalDate, zone: ZoneId, preview: Boolean, searching: Boolean, query: String,
+    date: LocalDate, today: LocalDate, zone: ZoneId, month: YearMonth, firstDay: DayOfWeek, wrote: Set<LocalDate>, happened: Set<LocalDate>,
+    note: String?, api: NodeApi?, searching: Boolean, query: String,
     result: DiaryResult?, rows: List<Pair<DiaryItem, String>>, narrowedEmpty: Boolean, chats: List<DiaryChat>, notesChip: Boolean, onlyKey: String?,
-    listState: LazyListState, askFocus: Boolean, note: @Composable (Modifier) -> Unit, thumb: @Composable (DiaryItem) -> Bitmap?,
+    listState: LazyListState, askFocus: Boolean, thumb: @Composable (DiaryItem) -> Bitmap?,
     actions: DiaryActions
 ) {
-    Header(ListTimes.dayTitle(date, today, LocalConfiguration.current.locales[0]), onBack = actions.back) {
-        IconButton(onClick = { actions.shift(-1) }) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.diary_prev_day))
+    val locale = LocalConfiguration.current.locales[0]
+    val lines = result?.items
+    val said = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp)) {
+        if (!searching) {
+            item(key = "calendar") { CalendarCard(month, today, date, firstDay, wrote, happened, actions.day, actions.month) }
+            item(key = "day") {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GroupTitle(ListTimes.dayTitle(date, today, locale), Modifier.weight(1f), top = 6.dp)
+                    if (date != today || month != YearMonth.from(today)) TextButton(onClick = actions.today) { Text(stringResource(R.string.group_today)) }
+                }
+            }
+            item(key = "note") { DayNote(date, note, api, actions.edit, actions.check) }
         }
-        IconButton(onClick = { actions.shift(1) }) {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.diary_next_day))
-        }
-        IconButton(onClick = actions.togglePreview) {
-            if (preview) Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.note_edit))
-            else Icon(EyeIcon, contentDescription = stringResource(R.string.note_preview))
-        }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    // The note takes what its text needs, half the screen at most; the timeline has the rest, and all of it in a search.
-    val noteMax = maxHeight / 2
-    Column(Modifier.fillMaxSize()) {
-        if (!searching) Column(Modifier.fillMaxWidth().heightIn(max = noteMax).padding(horizontal = 16.dp).padding(top = 12.dp)) {
-            note(Modifier.fillMaxWidth().weight(1f, fill = false))
-        }
-        if (searching) {
-            val focus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { if (askFocus) { actions.focused(); focus.requestFocus() } }
-            SearchPill(
-                query, actions.query, stringResource(R.string.diary_search), stringResource(R.string.close),
-                Modifier.padding(horizontal = 16.dp).padding(top = 8.dp), Modifier.focusRequester(focus), onClose = actions.closeSearch
-            )
-        } else Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GroupTitle(stringResource(R.string.diary_timeline), Modifier.weight(1f), top = 6.dp)
-            IconButton(onClick = actions.openSearch) {
-                Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search), tint = mutedInk())
+        item(key = "timeline") {
+            if (searching) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { if (askFocus) { actions.focused(); focus.requestFocus() } }
+                SearchPill(
+                    query, actions.query, stringResource(R.string.diary_search), stringResource(R.string.close),
+                    Modifier, Modifier.focusRequester(focus), onClose = actions.closeSearch
+                )
+            } else Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GroupTitle(stringResource(R.string.diary_timeline), Modifier.weight(1f), top = 6.dp)
+                IconButton(onClick = actions.openSearch) {
+                    Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.diary_search), tint = mutedInk())
+                }
             }
         }
-        val lines = result?.items
-        val said = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
         when {
-            result == null -> Text(stringResource(R.string.loading), color = mutedInk(), modifier = said)
-            lines == null -> Text(stringResource(R.string.diary_offline_none), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = said)
+            result == null -> item(key = "loading") { Text(stringResource(R.string.loading), color = mutedInk(), modifier = said) }
+            lines == null -> item(key = "offline") { Text(stringResource(R.string.diary_offline_none), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = said) }
             else -> {
-                if (!result.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = Modifier.padding(horizontal = 24.dp))
-                if (lines.isEmpty()) Text(stringResource(R.string.diary_nothing), color = mutedInk(), modifier = said)
-                if (chats.isNotEmpty() || notesChip) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (notesChip) item(key = DiaryLogic.NOTES) {
-                        FilterPill(stringResource(R.string.tab_notes), onlyKey == DiaryLogic.NOTES, { actions.chip(DiaryLogic.NOTES, null) }, AppIcons.Note)
-                    }
-                    items(chats, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { actions.chip(c.key, c.label) }) }
-                }
-                if (lines.isNotEmpty() && narrowedEmpty) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), color = mutedInk(), modifier = said)
-                if (!narrowedEmpty && rows.isEmpty()) Text(stringResource(R.string.diary_nothing_match), color = mutedInk(), modifier = said)
-                LazyColumn(Modifier.fillMaxWidth().weight(1f), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
-                    items(rows.size) { at ->
-                        val (i, label) = rows[at]
-                        CardSlice(first = at == 0, last = at == rows.lastIndex) {
-                            TimelineRow(i, label, zone, thumb(i), { actions.mark(i) }, { actions.row(i) })
+                item(key = "state") {
+                    Column {
+                        if (!result.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = Modifier.padding(horizontal = 8.dp))
+                        if (lines.isEmpty()) Text(stringResource(R.string.diary_nothing), color = mutedInk(), modifier = said)
+                        if (chats.isNotEmpty() || notesChip) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (notesChip) item(key = DiaryLogic.NOTES) {
+                                FilterPill(stringResource(R.string.tab_notes), onlyKey == DiaryLogic.NOTES, { actions.chip(DiaryLogic.NOTES, null) }, AppIcons.Note)
+                            }
+                            items(chats, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { actions.chip(c.key, c.label) }) }
                         }
+                        if (lines.isNotEmpty() && narrowedEmpty) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), color = mutedInk(), modifier = said)
+                        if (!narrowedEmpty && rows.isEmpty()) Text(stringResource(R.string.diary_nothing_match), color = mutedInk(), modifier = said)
+                    }
+                }
+                items(rows.size) { at ->
+                    val (i, label) = rows[at]
+                    CardSlice(first = at == 0, last = at == rows.lastIndex) {
+                        TimelineRow(i, label, zone, thumb(i), { actions.mark(i) }, { actions.row(i) })
                     }
                 }
             }
         }
-    }
     }
 }
 
-/** The note's card: the lists' shape, with a thin quiet border. */
+/** A month: a dot in the accent for a day written on, a muted one for a day something happened. */
 @Composable
-internal fun DiaryCard(modifier: Modifier, content: @Composable () -> Unit) = Surface(
-    modifier, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainer,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), content = content
-)
+private fun CalendarCard(
+    month: YearMonth, today: LocalDate, chosen: LocalDate, firstDay: DayOfWeek, wrote: Set<LocalDate>, happened: Set<LocalDate>,
+    onDay: (LocalDate) -> Unit, onMonth: (YearMonth) -> Unit
+) {
+    val locale = LocalConfiguration.current.locales[0]
+    SettingsCard {
+        Column(Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { onMonth(month.minusMonths(1)) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.cal_prev_month))
+                }
+                Text(
+                    ListTimes.calendarTitle(month, locale), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).semantics { heading() }
+                )
+                IconButton(onClick = { onMonth(month.plusMonths(1)) }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.cal_next_month))
+                }
+            }
+            Row(Modifier.clearAndSetSemantics {}) {
+                MonthLogic.weekdays(firstDay).forEach {
+                    Text(
+                        it.getDisplayName(TextStyle.NARROW_STANDALONE, locale).uppercase(locale), style = MaterialTheme.typography.labelSmall,
+                        color = mutedInk(), textAlign = TextAlign.Center, modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+            MonthLogic.weeks(month, firstDay).forEach { week ->
+                Row {
+                    week.forEach { d ->
+                        if (d == null) Spacer(Modifier.weight(1f))
+                        else DayCell(d, today, d == chosen, d in wrote, d in happened, { onDay(d) }, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
 
-/** The day's note, written here: a card with a thin quiet border, its toolbar under it. */
 @Composable
-internal fun DiaryNoteBox(st: EditorState, uploading: Boolean, onImage: (() -> Unit)?, modifier: Modifier) {
-    Column(modifier) {
-        val s = MaterialTheme.colorScheme
-        OutlinedTextField(
-            st.value, { st.onChange(it) }, readOnly = uploading, modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            placeholder = { Text(stringResource(R.string.write_note), color = mutedInk()) }, shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = s.surfaceContainer, unfocusedContainerColor = s.surfaceContainer,
-                focusedBorderColor = s.outline, unfocusedBorderColor = s.outlineVariant
+private fun DayCell(d: LocalDate, today: LocalDate, chosen: Boolean, wrote: Boolean, happened: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val s = MaterialTheme.colorScheme
+    val (fill, ink) = accentFill()
+    val shape = RoundedCornerShape(12.dp)
+    val said = listOfNotNull(
+        ListTimes.dayTitle(d, today, LocalConfiguration.current.locales[0]),
+        stringResource(R.string.cal_today).takeIf { d == today },
+        stringResource(R.string.cal_wrote).takeIf { wrote },
+        stringResource(R.string.cal_happened).takeIf { happened }
+    ).joinToString(", ")
+    var box = modifier.padding(horizontal = 1.dp).heightIn(min = 44.dp).clip(shape)
+    if (chosen) box = box.background(fill) else if (d == today) box = box.border(1.5.dp, s.primary, shape)
+    Box(box.selectable(chosen, role = Role.Button, onClick = onClick), contentAlignment = Alignment.Center) {
+        Column(Modifier.padding(vertical = 3.dp).clearAndSetSemantics { contentDescription = said }, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "${d.dayOfMonth}", style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                color = if (chosen) ink else if (d > today) mutedInk().copy(alpha = 0.55f) else s.onSurface
             )
-        )
-        if (uploading) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
-        EditorToolbar(st, onImage, uploading)
+            Row(Modifier.height(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (wrote) Dot(if (chosen) ink else s.primary, 5)
+                if (happened) Dot(if (chosen) ink.copy(alpha = 0.6f) else mutedInk().copy(alpha = 0.6f), 5)
+            }
+        }
+    }
+}
+
+/** The day's note as it reads, and the way into the editor. */
+@Composable
+private fun DayNote(date: LocalDate, note: String?, api: NodeApi?, edit: () -> Unit, check: (Int) -> Unit) {
+    val written = note != null && DiaryLogic.written(date, note)
+    var galleryAt by remember(date) { mutableStateOf<Int?>(null) }
+    SettingsCard {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (written) 12.dp else 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (written) {
+                val blocks = MarkdownParse.blocks(DiaryLogic.body(date, note.orEmpty()))
+                if (api != null) galleryAt?.let { ImageGallery(GalleryLogic.fromBlocks(blocks), it, api) { galleryAt = null } }
+                MarkdownBlocks(blocks, check) { b -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } } }
+            }
+            TextButton(onClick = edit, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                Text(stringResource(if (written) R.string.note_edit else R.string.write_note))
+            }
+        }
     }
 }
 
