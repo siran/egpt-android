@@ -1,15 +1,8 @@
 package app.egpt.android
 
 import app.egpt.android.ui.EgptTheme
-import app.egpt.android.ui.AppTabBar
+import app.egpt.android.ui.AppFrame
 import app.egpt.android.ui.BarTab
-import app.egpt.android.ui.BarSpec
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import app.egpt.android.ui.Lang
 import android.content.Context
 import androidx.annotation.StringRes
@@ -44,19 +37,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.imePadding
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -322,78 +310,56 @@ private fun Root(vm: AppViewModel) {
     }
     // Chats stays composed under the other tabs so its page is never rebuilt; hidden, it draws nothing and takes no input.
     val chatsUp = tab == Tab.Chats.name && detail == null && pluginName == null
-    var barGone by remember { mutableStateOf(false) }
-    // A Chats page that draws the bar itself gets the WebView down to the window's bottom, under whichever tab is up.
-    var pageDraws by remember { mutableStateOf(false) }
-    var webHeight by remember { mutableStateOf(0) }
     val barTabs = Tab.entries.map { BarTab(it.name, stringResource(it.label)) } +
         plugins.map { BarTab(PluginLogic.tabKey(it.name), it.title, it.pending) }
-    val bar = BarSpec(barTabs, Tab.Chats.name, webHeight, WindowInsets.navigationBars.getBottom(LocalDensity.current))
+    // Chats while it is up goes to the list; from another tab it comes back to the page as it was left.
     val pick = { key: String ->
         if (Tab.entries.any { it.name == key }) vm.diaryBack.value = null
-        if (key == Tab.Chats.name) vm.showList()
+        if (key == Tab.Chats.name) { if (chatsUp) vm.toList() else vm.showList() }
         tab = key
-    }
-    val tapped by vm.tappedTab.collectAsState()
-    LaunchedEffect(tapped) {
-        tapped?.let { key ->
-            if (chatsUp && barTabs.any { it.key == key }) pick(key)
-            vm.tappedTab.value = null
-        }
     }
 
     ShareDialog(vm) { id -> tab = Tab.Notes.name; detail = "note:$id" }
     UpdateDialog(vm)
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snack) },
-        bottomBar = {
-            if (detail == null && !(chatsUp && barGone)) AppTabBar(barTabs, tab, pick)
+    AppFrame(barTabs, tab, detail = detail != null, onPick = pick, snackbar = { SnackbarHost(snack) }) {
+        val d = detail
+        if (tab != Tab.Settings.name || d != null) lastError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
         }
-    ) { pad ->
-        val direction = LocalLayoutDirection.current
-        val sides = PaddingValues(start = pad.calculateStartPadding(direction), top = pad.calculateTopPadding(), end = pad.calculateEndPadding(direction))
-        val under = PaddingValues(bottom = pad.calculateBottomPadding())
-        Column(Modifier.fillMaxSize().padding(sides).consumeWindowInsets(sides)) {
-            val d = detail
-            if (tab != Tab.Settings.name || d != null) lastError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
-            }
-            transfer?.let { t ->
-                Text(t.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
-                if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
-                else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
-            Box(Modifier.weight(1f, fill = true).fillMaxWidth().onSizeChanged { webHeight = it.height }) {
-            val web = if (pageDraws) Modifier else Modifier.padding(under).consumeWindowInsets(under)
-            Box(Modifier.fillMaxSize().then(web).imePadding().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
-                WebTab(vm, active = chatsUp, bar = bar, onPageDraws = { pageDraws = it }) { barGone = it }
+        transfer?.let { t ->
+            Text(t.label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 12.dp), maxLines = 1)
+            if (t.fraction >= 0f) LinearProgressIndicator(progress = { t.fraction }, modifier = Modifier.fillMaxWidth())
+            else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
+        Box(Modifier.weight(1f, fill = true).fillMaxWidth()) {
+            Box(Modifier.fillMaxSize().zIndex(-1f).graphicsLayer { alpha = if (chatsUp) 1f else 0f }) {
+                WebTab(vm, active = chatsUp)
                 if (!chatsUp) Box(Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } }
                 })
             }
-            Column(Modifier.fillMaxSize().padding(under).consumeWindowInsets(under).imePadding()) {
-            when {
-                d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
-                d == "phone" -> PhoneScreen(vm) { detail = null }
-                // Saved, so a return from a line's chat finds the same day and scroll place.
-                d == "diary" -> saveHolder.SaveableStateProvider("diary") { DiaryScreen(vm, { detail = "note:$it" }) { detail = null } }
-                d != null && SettingsRoute.pageOf(d) != null -> {
-                    val (node, route) = SettingsRoute.pageOf(d)!!
-                    SettingsPage(vm, node, route) { detail = null }
+            Column(Modifier.fillMaxSize()) {
+                when {
+                    d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
+                    d == "phone" -> PhoneScreen(vm) { detail = null }
+                    // Saved, so a return from a line's chat finds the same day and scroll place.
+                    d == "diary" -> saveHolder.SaveableStateProvider("diary") { DiaryScreen(vm, { detail = "note:$it" }) { detail = null } }
+                    d != null && SettingsRoute.pageOf(d) != null -> {
+                        val (node, route) = SettingsRoute.pageOf(d)!!
+                        SettingsPage(vm, node, route) { detail = null }
+                    }
+                    d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
+                    pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
+                    tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
+                        NotesScreen(vm, { saveHolder.removeState("diary"); detail = "diary" }) { detail = "note:${it ?: ""}" }
+                    }
+                    tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
+                    tab == Tab.Chats.name -> {}
+                    else -> saveHolder.SaveableStateProvider("settings") {
+                        SettingsScreen(vm, { detail = SettingsRoute.status(it) }, { detail = "phone" }) { node, route -> detail = SettingsRoute.page(node, route) }
+                    }
                 }
-                d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
-                pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
-                tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
-                    NotesScreen(vm, { saveHolder.removeState("diary"); detail = "diary" }) { detail = "note:${it ?: ""}" }
-                }
-                tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
-                tab == Tab.Chats.name -> {}
-                else -> saveHolder.SaveableStateProvider("settings") {
-                    SettingsScreen(vm, { detail = SettingsRoute.status(it) }, { detail = "phone" }) { node, route -> detail = SettingsRoute.page(node, route) }
-                }
-            }
-            }
             }
         }
     }

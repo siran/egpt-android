@@ -295,9 +295,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (NodeBeings.allowed(node(pageNode))) toList()
     }
 
-    /** A tab tapped on the bar the page draws (egptNative.openTab); the activity switches. */
-    val tappedTab = MutableStateFlow<String?>(null)
-
     /** The one Chats list is to be brought up (the activity does it). */
     val pendingList = MutableStateFlow(false)
 
