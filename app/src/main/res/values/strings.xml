@@ -624,4 +624,22 @@
     <string name="cal_today">today</string>
     <string name="cal_wrote">you wrote</string>
     <string name="cal_happened">something happened</string>
+    <string name="doc_document">Document</string>
+    <string name="doc_text">Text</string>
+    <string name="doc_page">Page</string>
+    <string name="doc_save_copy">Save a copy</string>
+    <string name="doc_discard">Discard</string>
+    <string name="doc_leave_title">Save the changes?</string>
+    <string name="doc_not_text">This file is not text, so it is not shown.</string>
+    <string name="doc_cant_open">This file could not be opened.</string>
+    <string name="doc_cut">Large file: only its first %1$d MB are shown, and it cannot be edited here.</string>
+    <string name="doc_too_big_to_edit">Too large to edit here (over %1$s characters).</string>
+    <string name="doc_markdown_as_text">Shown as plain text: Markdown is drawn up to %1$s characters.</string>
+    <string name="doc_html_as_text">Shown as text: a page is drawn up to %1$s characters.</string>
+    <string name="doc_blocks">Long document: text is selected one block at a time.</string>
+    <string name="doc_save_failed">Could not save. The file was not changed, and your text is still here.</string>
+    <string name="doc_save_damaged">Could not save, and the file may be incomplete now. Your text is still here: save a copy.</string>
+    <string name="doc_gone">The file can no longer be read. Your unsaved text is here: save a copy.</string>
+    <string name="doc_utf8">This file is Windows-1252, which cannot hold some of the characters in the text. Save it as UTF-8?</string>
+    <string name="doc_utf8_save">Save as UTF-8</string>
 </resources>

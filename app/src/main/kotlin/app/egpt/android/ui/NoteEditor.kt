@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 /** The editor's text, selection and undo history; the editing rules themselves are in [EditorLogic] and [EditHistory]. */
-class EditorState(initial: String = "") {
+class EditorState(initial: String = "", private val lists: Boolean = true) {
     var value by mutableStateOf(TextFieldValue(initial, TextRange(initial.length)))
         private set
     private val history = EditHistory()
@@ -62,7 +62,7 @@ class EditorState(initial: String = "") {
     fun onChange(new: TextFieldValue) {
         val old = ed(value)
         val n = ed(new)
-        val cont = EditorLogic.continueList(old, n)
+        val cont = if (lists) EditorLogic.continueList(old, n) else n
         if (cont != n) {
             history.record(old, cont, System.currentTimeMillis(), atomic = true)
             value = toValue(cont)
@@ -120,12 +120,13 @@ private fun ToolButton(label: String, description: String, enabled: Boolean = tr
     }
 }
 
-/** Undo, redo and the markdown buttons; [onImage] null leaves the image button out. */
+/** Undo, redo and the markdown buttons; [onImage] null leaves the image button out, [markdown] false all but undo and redo. */
 @Composable
-fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = false, modifier: Modifier = Modifier) {
+fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = false, modifier: Modifier = Modifier, markdown: Boolean = true) {
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         ToolButton("\u21B6", stringResource(R.string.editor_undo), st.canUndo) { st.undo() }
         ToolButton("\u21B7", stringResource(R.string.editor_redo), st.canRedo) { st.redo() }
+        if (!markdown) return@Row
         ToolButton("B", stringResource(R.string.editor_bold), bold = true) { st.apply { EditorLogic.wrap(it, "**") } }
         ToolButton("I", stringResource(R.string.editor_italic), italic = true) { st.apply { EditorLogic.wrap(it, "*") } }
         ToolButton("H", stringResource(R.string.editor_heading), bold = true) { st.apply { EditorLogic.heading(it) } }
