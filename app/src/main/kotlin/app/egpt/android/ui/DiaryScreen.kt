@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -355,15 +356,19 @@ private fun DayNote(date: LocalDate, note: String?, api: NodeApi?, edit: () -> U
     val written = note != null && DiaryLogic.written(date, note)
     var galleryAt by remember(date) { mutableStateOf<Int?>(null) }
     SettingsCard {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (written) 12.dp else 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = if (written) 12.dp else 4.dp, bottom = 4.dp)) {
             if (written) {
                 val blocks = MarkdownParse.blocks(DiaryLogic.body(date, note.orEmpty()))
                 if (api != null) galleryAt?.let { ImageGallery(GalleryLogic.fromBlocks(blocks), it, api) { galleryAt = null } }
-                MarkdownBlocks(blocks, check) { b -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } } }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MarkdownBlocks(blocks, check) { b -> NoteImage(b.alt, b.url, api) { galleryAt = blocks.filterIsInstance<Block.Image>().indexOfFirst { it === b } } }
+                }
             }
-            TextButton(onClick = edit, contentPadding = PaddingValues(horizontal = 0.dp)) {
-                Text(stringResource(if (written) R.string.note_edit else R.string.write_note))
-            }
+            Text(
+                stringResource(if (written) R.string.note_edit else R.string.write_note), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = edit).heightIn(min = 48.dp).wrapContentHeight()
+            )
         }
     }
 }

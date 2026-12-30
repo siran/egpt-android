@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.stringResource
+import app.egpt.android.R
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.graphics.Insets
@@ -104,7 +106,8 @@ class ScreenshotTest {
             captureRoboImage("build/screenshots/$name-${look.name}.png") {
                 EgptTheme {
                     Surface(Modifier.size(width.dp, 780.dp)) {
-                        AppFrame(barTabs.take(4), "Notes", detail = false, onPick = {}) { NotesFrame(view, {}, content) }
+                        val bar = listOf(R.string.tab_notes, R.string.tab_links, R.string.tab_chats, R.string.tab_settings).map { stringResource(it) }
+                        AppFrame(bar.mapIndexed { i, l -> BarTab("$i", l) }, "0", detail = false, onPick = {}) { NotesFrame(view, {}, content) }
                     }
                 }
             }
@@ -213,8 +216,9 @@ class ScreenshotTest {
     @Composable
     private fun diaryView(
         date: LocalDate = now, firstDay: DayOfWeek = DayOfWeek.MONDAY, searching: Boolean = false, query: String = "", onlyKey: String? = null,
-        note: String? = "# 2026-12-29\n\nQuiet day. Fixed the gate, long walk by the river."
+        words: String? = "Quiet day. Fixed the gate, long walk by the river."
     ) {
+        val note = words?.let { "${DiaryLogic.newBody(date)}\n$it" }
         val picture = picture()
         val rows = DiaryLogic.narrowed(day, onlyKey).map { it to (it.caption ?: it.title) }.filter { (i, label) -> DiaryLogic.matches(i, label, null, query) }
         DiaryContent(
@@ -226,7 +230,7 @@ class ScreenshotTest {
 
     @Test fun diary() {
         tab("diary", NotesView.Diary) { diaryView() }
-        tab("diary-other-day", NotesView.Diary, listOf(cream)) { diaryView(now.minusDays(19), DayOfWeek.SUNDAY, note = null) }
+        tab("diary-other-day", NotesView.Diary, listOf(cream)) { diaryView(now.minusDays(19), DayOfWeek.SUNDAY, words = null) }
         tab("diary-search", NotesView.Diary, listOf(cream)) { diaryView(searching = true, query = "hill", onlyKey = "Ride Club") }
     }
 

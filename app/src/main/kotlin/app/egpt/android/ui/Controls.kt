@@ -100,7 +100,8 @@ internal fun SegmentedSwitch(labels: List<String>, chosen: Int, onPick: (Int) ->
     ) {
         labels.forEachIndexed { at, label ->
             val on = at == chosen
-            Box(Modifier.weight(1f).selectable(on, role = Role.Tab) { onPick(at) }.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+            // A longer word gets a wider segment, so it fits on a narrow phone with large text.
+            Box(Modifier.weight(label.length + 6f).selectable(on, role = Role.Tab) { onPick(at) }.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.fillMaxWidth().background(if (on) fill else Color.Transparent, RoundedCornerShape(11.dp)).heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
                     Text(
                         label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
