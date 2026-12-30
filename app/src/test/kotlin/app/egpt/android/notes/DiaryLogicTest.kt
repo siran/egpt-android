@@ -111,6 +111,24 @@ class DiaryLogicTest {
         assertTrue(DiaryLogic.matches(note, "Compras", null, "  "))
     }
 
+    @Test fun aSavedMessageGoesToItsConversationAndAnOwnNoteOpensItself() {
+        val saved = DiaryItem(1, "note", "\u2605 Ada", note = "saved-0123456789abcdefghijkl")
+        assertEquals(DiaryLogic.Tap.SAVED, DiaryLogic.tap(saved, mark = false))
+        assertEquals(DiaryLogic.Tap.SAVED, DiaryLogic.tap(saved, mark = true))
+        assertEquals(DiaryLogic.Tap.THING, DiaryLogic.tap(DiaryItem(1, "note", "x", note = "n1", chatId = "telegram/1"), mark = false))
+    }
+
+    @Test fun onlyAPictureAndALinksIconOpenTheThing() {
+        fun of(kind: String, title: String) = DiaryItem(1, kind, title, url = "/app/files/abc", chatId = "telegram/1")
+        val all = listOf(of("voice", "a.ogg"), of("media", "a.pdf"), of("media", "a.mp4"), of("media", "a.jpg"), of("link", "a"))
+        assertEquals(List(5) { DiaryLogic.Tap.CHAT }, all.map { DiaryLogic.tap(it, mark = false) })
+        assertEquals(
+            listOf(DiaryLogic.Tap.CHAT, DiaryLogic.Tap.CHAT, DiaryLogic.Tap.CHAT, DiaryLogic.Tap.THING, DiaryLogic.Tap.THING),
+            all.map { DiaryLogic.tap(it, mark = true) }
+        )
+        assertEquals(DiaryLogic.Tap.THING, DiaryLogic.tap(DiaryItem(1, "voice", "a.ogg", url = "/app/files/abc"), mark = false))
+    }
+
     @Test fun timelineIsNewestFirst() {
         val items = listOf(DiaryItem(10, "link", "a"), DiaryItem(30, "media", "b"), DiaryItem(20, "note", "c"))
         assertEquals(listOf("b", "c", "a"), DiaryLogic.newestFirst(items).map { it.title })

@@ -759,10 +759,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         openFromNotes(homeNode() ?: return, i.chatId ?: return, i.hit)
     }
 
-    /** The conversation of a saved message, at it. */
-    fun openSaved(s: app.egpt.android.notes.Saved) {
-        val n = app.egpt.android.notes.SavedLogic.nodeFor(s.ref, _nodes.value, { it.nodeName }, homeNode()) ?: return
-        openFromNotes(n, s.ref.conversation ?: s.ref.chat ?: return, app.egpt.android.notes.SavedLogic.hit(s))
+    /** The conversation of a saved message, at it; false when there is none to open here. */
+    fun openSaved(s: app.egpt.android.notes.Saved): Boolean {
+        val n = app.egpt.android.notes.SavedLogic.nodeFor(s.ref, _nodes.value, { it.nodeName }, homeNode()) ?: return false
+        openFromNotes(n, s.ref.conversation ?: s.ref.chat ?: return false, app.egpt.android.notes.SavedLogic.hit(s))
+        return true
     }
 
     /** A timeline line's target: a link in the browser, a file downloaded from the home node and shown by the phone's viewer. */

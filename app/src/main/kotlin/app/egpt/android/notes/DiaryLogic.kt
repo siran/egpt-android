@@ -91,6 +91,17 @@ object DiaryLogic {
         return full + "\n" + block
     }
 
+    /** A saved message's conversation, a line's message in its chat, or the thing itself. */
+    enum class Tap { SAVED, CHAT, THING }
+
+    /** What a tap on a timeline line opens, or on its picture or icon ([mark]): only a picture's and a link's open the thing. */
+    fun tap(i: DiaryItem, mark: Boolean): Tap = when {
+        mark && (i.kind == "link" || i.url != null && DiaryLabel.isImage(i)) -> Tap.THING
+        i.note != null && SavedLogic.isSavedId(i.note) -> Tap.SAVED
+        i.kind == "note" || i.chatId == null -> Tap.THING
+        else -> Tap.CHAT
+    }
+
     /** The timeline newest first, whatever order it came in. */
     fun newestFirst(items: List<DiaryItem>): List<DiaryItem> = items.sortedByDescending { it.ts }
 

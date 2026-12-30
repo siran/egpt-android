@@ -88,6 +88,7 @@ import app.egpt.android.notes.DiaryItem
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
 import app.egpt.android.notes.MarkdownParse
+import app.egpt.android.notes.SavedLogic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -178,11 +179,19 @@ internal fun ColumnScope.DiaryView(
     if (imageApi != null) galleryAt?.let { at ->
         ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
     }
-    // The row's picture or icon opens the thing itself; a row with no message to go to does the same.
     fun openThing(i: DiaryItem) {
         if (imageApi != null && DiaryLabel.isImage(i) && i.url != null) galleryAt = GalleryLogic.indexOfItem(shown, i)
         else if (i.kind == "note" && i.note != null) open(i.note)
         else vm.openDiaryItem(i)
+    }
+    fun tap(i: DiaryItem, mark: Boolean) = when (DiaryLogic.tap(i, mark)) {
+        // One that cannot be opened there (unreadable, or its node is not paired) shows its note.
+        DiaryLogic.Tap.SAVED -> {
+            val saved = notes.firstOrNull { it.id == i.note }?.text?.let(SavedLogic::parseBody)
+            if (saved == null || !vm.openSaved(saved)) open(i.note) else Unit
+        }
+        DiaryLogic.Tap.CHAT -> vm.openDiaryChat(i)
+        DiaryLogic.Tap.THING -> openThing(i)
     }
     val phone = Resources.getSystem().configuration.locales[0]
     DiaryContent(
@@ -203,8 +212,8 @@ internal fun ColumnScope.DiaryView(
             query = { query = it },
             chip = { key, label -> onlyKey = if (key == onlyKey) null else key; if (label != null) onlyLabel = label },
             focused = { askFocus = false },
-            row = { i -> if (i.chatId != null) vm.openDiaryChat(i) else openThing(i) },
-            mark = { openThing(it) }
+            row = { tap(it, mark = false) },
+            mark = { tap(it, mark = true) }
         )
     )
 }
@@ -387,7 +396,7 @@ private fun timelineThumb(i: DiaryItem, api: NodeApi?): Bitmap? {
     return thumb
 }
 
-// The row goes to the message; its picture or icon opens the thing itself.
+// The row goes to the message; so does its icon, but a picture and a link's icon open the thing itself.
 @Composable
 private fun TimelineRow(i: DiaryItem, label: String, zone: ZoneId, thumb: Bitmap?, onMark: () -> Unit, onClick: () -> Unit) {
     Row(
