@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.res.stringResource
+import app.egpt.android.R
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.core.graphics.Insets
@@ -42,7 +44,12 @@ import app.egpt.android.notes.DiaryChat
 import app.egpt.android.notes.DiaryItem
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
-import app.egpt.android.notes.NotesFilter
+import app.egpt.android.notes.DiaryMatch
+import app.egpt.android.notes.Saved
+import app.egpt.android.notes.SavedRef
+import java.time.DayOfWeek
+import java.time.YearMonth
+import androidx.compose.foundation.layout.ColumnScope
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.Duration
 import java.time.LocalDate
@@ -87,36 +94,76 @@ class ScreenshotTest {
         }
     }
 
+    /** The three views of the Notes tab are drawn whole, on the day of the approved mockup. */
+    private val now = LocalDate.of(2026, 12, 29)
+
+    private val cream = Look("cream", "french-toast", "#4f46e5", "#d99a00")
+    private val tabLooks = listOf(cream, Look("dark", "dark"))
+
+    private fun tab(name: String, view: NotesView, only: List<Look> = tabLooks, width: Int = 360, content: @Composable ColumnScope.() -> Unit) {
+        for (look in only) {
+            ThemeState.set(RuntimeEnvironment.getApplication(), look.mode, look.accent, look.accent2)
+            captureRoboImage("build/screenshots/$name-${look.name}.png") {
+                EgptTheme {
+                    Surface(Modifier.size(width.dp, 780.dp)) {
+                        val bar = listOf(R.string.tab_notes, R.string.tab_links, R.string.tab_chats, R.string.tab_settings).map { stringResource(it) }
+                        AppFrame(bar.mapIndexed { i, l -> BarTab("$i", l) }, "0", detail = false, onPick = {}) { NotesFrame(view, {}, content) }
+                    }
+                }
+            }
+        }
+    }
+
     private val pins = listOf("note-pinned")
     private val notes = listOf(
-        Note("note-pinned", "Packing list for the lake house", at(12, 20, 8, 5)),
-        Note("note-1", "Call the plumber about the kitchen sink before the weekend, and ask about the boiler too", at(12, 27, 19, 3)),
-        Note("links-2026-12-27", "# Links 2026-12-27", at(12, 27, 16, 20)),
-        Note("diary-2026-12-27", "# 2026-12-27", at(12, 27, 9, 37)),
+        Note("note-pinned", "Packing list\nsocks, charger, the blue folder", at(12, 20, 8, 5)),
+        Note("note-1", "Call the plumber\nkitchen sink, ask about the boiler", at(12, 29, 19, 3)),
+        Note("note-2", "Ideas for the garden\n- lemon tree by the wall", at(12, 29, 11, 40)),
+        Note("note-3", "Recipe: lentil soup\ntwo carrots, one onion, cumin", at(12, 28, 21, 15)),
+        Note("note-4", "Books to read", at(12, 28, 9, 2))
+    )
+    private val older = listOf(
         Note("links-2026-12-27-conflict-web-1", "# Links 2026-12-27", at(12, 27, 9, 36)),
         Note("note-out", "Running late, start without me", at(12, 26, 23, 49), Outbox("n", "lake", "c", "Robin", "ob", sent = true, sentAt = at(12, 26, 23, 55))),
         Note("note-wait", "Bring the blue folder", at(12, 26, 18, 2), Outbox("n", "lake", "c", "Sasha", "ob2")),
-        Note("note-2", "Soup recipe", at(12, 23, 12, 0)),
-        Note("diary-2026-12-22", "# 2026-12-22", at(12, 22, 22, 12)),
-        Note("note-3", "Gift ideas", at(12, 4, 10, 0)),
-        Note("note-4", "Bike service record", at(11, 18, 10, 0))
+        Note("note-5", "Gift ideas", at(12, 4, 10, 0)),
+        Note("note-6", "Bike service record", at(11, 18, 10, 0))
     )
 
     @Composable
-    private fun notesScreen(only: NotesFilter.Kind? = null, query: String = "", failed: Boolean = false) = NotesContent(
-        NotesFilter.shown(notes, only, query), pins, NotesFilter.chips(notes, only), only, query,
-        if (failed) "Notes not synced with lake: timeout" else "Synced with lake at 19:57 (hill ok)", failed, today, zone, LazyListState(),
-        {}, {}, {}, {}, {}
+    private fun notesView(list: List<Note> = notes, diary: List<DiaryMatch> = emptyList(), query: String = "", failed: Boolean = false) = NotesContent(
+        list, pins, diary, query, if (failed) "Notes not synced with lake: timeout" else "Synced with lake at 19:57 (hill ok)", failed, now, zone, LazyListState(),
+        {}, {}, {}, {}
     )
 
     @Test fun notes() {
-        shoot("notes") { notesScreen() }
-        shoot("notes-failed-filtered", looks.take(1)) { notesScreen(NotesFilter.Kind.Links, failed = true) }
-        shoot("notes-search", looks.take(1)) { notesScreen(query = "links") }
-        // The end of the list: the older months and the sync line.
-        shoot("notes-end", looks.take(1)) {
-            NotesContent(notes.takeLast(4), emptyList(), emptyList(), null, "", "Synced with lake at 19:57 (hill ok)", false, today, zone, LazyListState(), {}, {}, {}, {}, {})
+        tab("notes", NotesView.Notes) { notesView() }
+        tab("notes-failed", NotesView.Notes, listOf(cream)) { notesView(older, failed = true) }
+        tab("notes-search", NotesView.Notes, listOf(cream)) {
+            notesView(notes.takeLast(2), listOf(DiaryMatch(now.minusDays(2), "Made the soup for everybody"), DiaryMatch(now.minusDays(40), "A recipe from the neighbour")), "soup")
         }
+    }
+
+    private fun saved(
+        id: String, month: Int, day: Int, h: Int, m: Int, surface: String, title: String, who: String, text: String,
+        mine: Boolean = false, elsewhere: String? = null
+    ) = SavedRow(id, "", at(month, day, h, m), Saved(SavedRef("c/$id", id, at(month, day, h, m), who, mine, title, surface), text), elsewhere)
+
+    private val savedRows = listOf(
+        saved("1", 12, 29, 18, 1, "whatsapp", "Ride Club", "Sam", "We meet at the fountain at 9, bring water and a spare tube."),
+        saved("2", 12, 29, 16, 53, "whatsapp", "Family", "You", "The wifi of the lake house: **CasaDelRio**", mine = true),
+        saved("3", 12, 28, 20, 12, "telegram", "Robin", "Robin", "The code for the gate changed, it is written on the fridge."),
+        saved("4", 12, 16, 9, 30, "whatsapp", "Choir", "Kim", "Rehearsal moves to Thursday"),
+        saved("5", 11, 18, 10, 0, "app", "Wren", "Wren", "\uD83C\uDFA4 Voice note", elsewhere = "hill")
+    )
+
+    @Composable
+    private fun savedView(rows: List<SavedRow> = savedRows, query: String = "") =
+        SavedContent(rows, query, now, zone, LazyListState(), {}, {}, {}, {})
+
+    @Test fun saved() {
+        tab("saved", NotesView.Saved) { savedView() }
+        tab("saved-empty", NotesView.Saved, listOf(cream)) { savedView(emptyList()) }
     }
 
     private fun link(url: String, title: String?, ts: Long, note: String? = null, source: String? = null, sent: String? = null, got: String? = null) = LinkGroup(
@@ -153,34 +200,53 @@ class ScreenshotTest {
     }
 
     private val day = listOf(
-        DiaryItem(at(12, 27, 19, 3), "note", "Call the plumber about the kitchen sink"),
-        DiaryItem(at(12, 27, 19, 0), "media", "IMG.jpg", "Ride Club", caption = "the view from the top of the hill, worth every metre"),
-        DiaryItem(at(12, 27, 17, 40), "voice", "20261227-174000-voice.ogg", "Family", caption = "Voice note from Sasha"),
-        DiaryItem(at(12, 27, 17, 35), "link", "https://www.example.org/recipes/lentil-soup-with-lemon-and-cumin", "Robin"),
-        DiaryItem(at(12, 27, 12, 10), "media", "tickets.pdf", "Family"),
-        DiaryItem(at(12, 27, 9, 5), "media", "clip.mp4", "Ride Club")
+        DiaryItem(at(12, 29, 19, 3), "note", "Call the plumber"),
+        DiaryItem(at(12, 29, 19, 0), "media", "IMG.jpg", "Ride Club", caption = "The view from the hill"),
+        DiaryItem(at(12, 29, 17, 40), "voice", "20261229-174000-voice.ogg", "Family", caption = "Voice note from Sam"),
+        DiaryItem(at(12, 29, 17, 35), "link", "Lentil soup with lemon", "Robin"),
+        DiaryItem(at(12, 29, 12, 10), "media", "tickets.pdf", "Family"),
+        DiaryItem(at(12, 29, 9, 5), "media", "clip.mp4", "Ride Club")
     )
     private val dayChats = listOf("Ride Club", "Family", "Robin").map { DiaryChat(it, it) }
 
+    private fun days(vararg d: Int) = d.map { LocalDate.of(2026, 12, it) }.toSet()
+    private val wrote = days(4, 5, 8, 12, 14, 16, 20, 23, 25, 26, 27, 29)
+    private val happened = days(1, 2, 4, 7, 8, 9, 11, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 26, 27, 28, 29)
+
     @Composable
-    private fun diaryScreen(preview: Boolean = false, searching: Boolean = false, query: String = "", onlyKey: String? = null) {
+    private fun diaryView(
+        date: LocalDate = now, firstDay: DayOfWeek = DayOfWeek.MONDAY, searching: Boolean = false, query: String = "", onlyKey: String? = null,
+        words: String? = "Quiet day. Fixed the gate, long walk by the river."
+    ) {
+        val note = words?.let { "${DiaryLogic.newBody(date)}\n$it" }
         val picture = picture()
         val rows = DiaryLogic.narrowed(day, onlyKey).map { it to (it.caption ?: it.title) }.filter { (i, label) -> DiaryLogic.matches(i, label, null, query) }
         DiaryContent(
-            today, today, zone, preview, searching, query, DiaryResult(day, true), rows, false,
-            dayChats, true, onlyKey, LazyListState(), false,
-            { modifier ->
-                if (preview) DiaryCard(modifier) { MarkdownPreview("# 2026-12-27\n\nQuiet day. Fixed the gate.", {}, Modifier.padding(16.dp), api = null) }
-                else DiaryNoteBox(EditorState("# 2026-12-27\n\nQuiet day. Fixed the gate."), false, {}, modifier)
-            },
-            { if (it.title == "IMG.jpg") picture else null },
-            DiaryActions({}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {})
+            date, now, zone, YearMonth.from(date), firstDay, wrote, happened, note, null, searching, query, DiaryResult(day, true), rows, false,
+            dayChats, true, onlyKey, LazyListState(), false, { if (it.title == "IMG.jpg") picture else null },
+            DiaryActions({}, {}, {}, {}, {}, {}, {}, {}, { _, _ -> }, {}, {}, {})
         )
     }
 
     @Test fun diary() {
-        shoot("diary") { diaryScreen() }
-        shoot("diary-search", looks.take(1)) { diaryScreen(preview = true, searching = true, query = "hill", onlyKey = "Ride Club") }
+        tab("diary", NotesView.Diary) { diaryView() }
+        tab("diary-other-day", NotesView.Diary, listOf(cream)) { diaryView(now.minusDays(19), DayOfWeek.SUNDAY, words = null) }
+        tab("diary-search", NotesView.Diary, listOf(cream)) { diaryView(searching = true, query = "hill", onlyKey = "Ride Club") }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h780dp-xxhdpi")
+    fun diaryWithLargeTextOnANarrowPhone() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        tab("diary-large-text", NotesView.Diary, listOf(cream), width = 320) { diaryView(now.minusDays(1)) }
+    }
+
+    @Test
+    @Config(qualifiers = "es-w320dp-h780dp-xxhdpi")
+    fun inSpanishWithLargeTextOnANarrowPhone() {
+        RuntimeEnvironment.setFontScale(1.3f)
+        tab("diary-large-text-es", NotesView.Diary, listOf(cream), width = 320) { diaryView(now.minusMonths(3)) }
+        tab("saved-large-text-es", NotesView.Saved, listOf(cream), width = 320) { savedView() }
     }
 
     private val barTabs = listOf(

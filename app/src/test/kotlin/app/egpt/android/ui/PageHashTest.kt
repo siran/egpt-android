@@ -25,8 +25,8 @@ class PageHashTest {
         assertTrue(onChat(page + chatHash("app:~.ab", "{}"), "app:~.ab"))
         listOf("", "#/", "#/chat/app%3Aother", "#/folder/app%3A~.ab", "#/chat/%").forEach { assertFalse(it, onChat(page + it, "app:~.ab")) }
         assertFalse(onChat(null, "app:~.ab"))
-        assertEquals(BackAction.DIARY, backAction(handled = false, onList = false, canBack = true, toDiary = true))
-        assertEquals(BackAction.NOTHING, backAction(handled = true, onList = true, canBack = true, toDiary = true))
+        assertEquals(BackAction.NOTES, backAction(handled = false, onList = false, canBack = true, toNotes = true))
+        assertEquals(BackAction.NOTHING, backAction(handled = true, onList = true, canBack = true, toNotes = true))
     }
 
     @Test fun chatAndHitRoutesArePercentEncoded() {

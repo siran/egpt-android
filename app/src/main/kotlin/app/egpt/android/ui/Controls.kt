@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -49,7 +52,7 @@ internal fun mutedInk(): Color {
 
 /** What fills the chosen chip and the + button, with the colour drawn on it: the accent, as the web's --accent. */
 @Composable
-private fun accentFill(): Pair<Color, Color> {
+internal fun accentFill(): Pair<Color, Color> {
     val s = MaterialTheme.colorScheme
     val coffee = ThemeState.choice(LocalContext.current).mode in ThemeLogic.looks
     return if (coffee) s.primaryContainer to s.onPrimaryContainer else s.primary to s.onPrimary
@@ -84,6 +87,29 @@ internal fun SearchPill(
                 }
             }
         )
+    }
+}
+
+/** One choice of a few, filling the width. */
+@Composable
+internal fun SegmentedSwitch(labels: List<String>, chosen: Int, onPick: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val (fill, ink) = accentFill()
+    Row(
+        modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(14.dp))
+            .padding(horizontal = 4.dp).selectableGroup()
+    ) {
+        labels.forEachIndexed { at, label ->
+            val on = at == chosen
+            // A longer word gets a wider segment, so it fits on a narrow phone with large text.
+            Box(Modifier.weight(label.length + 6f).selectable(on, role = Role.Tab) { onPick(at) }.padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().background(if (on) fill else Color.Transparent, RoundedCornerShape(11.dp)).heightIn(min = 40.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        label, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (on) ink else MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
     }
 }
 

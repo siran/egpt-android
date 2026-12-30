@@ -87,6 +87,12 @@ fun parseDiary(raw: String): List<app.egpt.android.notes.DiaryItem> {
     }
 }
 
+/** The days of a month with something in their timeline. */
+fun parseDiaryMonth(raw: String): Set<java.time.LocalDate> {
+    val a = JSONObject(raw).getJSONArray("days")
+    return (0 until a.length()).map { java.time.LocalDate.parse(a.getString(it)) }.toSet()
+}
+
 private val JSON = "application/json; charset=utf-8".toMediaType()
 
 fun parseMessage(o: JSONObject) = Message(
@@ -478,6 +484,9 @@ class NodeApi(baseUrl: String, private val token: String?) {
 
     /** The day's timeline, raw JSON (see [parseDiary]); [tzMin]: minutes east of UTC where the day is kept. */
     suspend fun diary(day: String, tzMin: Int): String = call(req("/app/diary/${enc(day)}?tz=$tzMin"))
+
+    /** The days of [month] (YYYY-MM) with something in their timeline, raw JSON (see [parseDiaryMonth]). */
+    suspend fun diaryMonth(month: String, zone: String): String = call(req("/app/diary/${enc(month)}?zone=${enc(zone)}"))
 
     suspend fun deleteNote(id: String, baseRev: Int): PutResult {
         val b = JSONObject().put("base_rev", baseRev)

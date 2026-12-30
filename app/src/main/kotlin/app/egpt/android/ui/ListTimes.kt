@@ -21,8 +21,10 @@ internal object ListTimes {
 
     private fun at(ts: Long, zone: ZoneId): LocalDateTime = Instant.ofEpochMilli(ts).atZone(zone).toLocalDateTime()
 
+    fun day(ts: Long, zone: ZoneId): LocalDate = at(ts, zone).toLocalDate()
+
     fun groupOf(ts: Long, today: LocalDate, zone: ZoneId): Group {
-        val day = at(ts, zone).toLocalDate()
+        val day = day(ts, zone)
         val ago = ChronoUnit.DAYS.between(day, today)
         return when {
             ago <= 0 -> Group.Today
@@ -55,10 +57,14 @@ internal object ListTimes {
         LocalDate.of(m.year, m.month, 1).format(DateTimeFormatter.ofPattern(if (m.year == today.year) "LLLL" else "LLLL yyyy", locale))
             .replaceFirstChar { it.titlecase(locale) }
 
-    /** The diary's header: the day, short enough to leave room for its buttons; another year takes the weekday's place. */
+    /** The calendar's own title: month and year. */
+    fun calendarTitle(month: java.time.YearMonth, locale: Locale): String =
+        month.format(DateTimeFormatter.ofPattern("LLLL yyyy", locale)).replaceFirstChar { it.titlecase(locale) }
+
+    /** A diary day in full, with its year when that is not today's. */
     fun dayTitle(day: LocalDate, today: LocalDate, locale: Locale): String {
         val es = locale.language == "es"
-        val pattern = if (day.year == today.year) (if (es) "EEE, d MMM" else "EEE, MMM d") else (if (es) "d MMM yyyy" else "MMM d, yyyy")
+        val pattern = (if (es) "EEEE, d 'de' MMMM" else "EEEE, MMMM d") + (if (day.year == today.year) "" else if (es) " 'de' yyyy" else ", yyyy")
         return day.format(DateTimeFormatter.ofPattern(pattern, locale)).replaceFirstChar { it.titlecase(locale) }
     }
 }

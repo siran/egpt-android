@@ -317,8 +317,6 @@
     <string name="diary_type_video">Video</string>
     <string name="diary_type_document">Document</string>
     <string name="diary_type_from">%1$s from %2$s</string>
-    <string name="diary_prev_day">Previous day</string>
-    <string name="diary_next_day">Next day</string>
     <string name="share_send_to">Send to…</string>
     <string name="share_to">Send to</string>
     <string name="share_send_to_x">Send to %1$s</string>
@@ -613,4 +611,17 @@
     <string name="yesterday">Yesterday</string>
     <string name="group_pinned">Pinned</string>
     <string name="group_week">This week</string>
+    <string name="saved">Saved</string>
+    <string name="search_saved">Search saved</string>
+    <string name="no_saved">Nothing saved yet. Hold a message and choose Save.</string>
+    <string name="no_saved_match">No saved message matches.</string>
+    <string name="saved_you">You</string>
+    <string name="unsave">Unsave</string>
+    <string name="unsaved">Unsaved.</string>
+    <string name="saved_on_node">On %1$s</string>
+    <string name="cal_prev_month">Previous month</string>
+    <string name="cal_next_month">Next month</string>
+    <string name="cal_today">today</string>
+    <string name="cal_wrote">you wrote</string>
+    <string name="cal_happened">something happened</string>
 </resources>

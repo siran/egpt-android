@@ -45,7 +45,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,7 +66,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
-import app.egpt.android.ui.DiaryScreen
 import app.egpt.android.ui.LinksScreen
 import app.egpt.android.ui.WebTab
 import app.egpt.android.ui.SettingsPage
@@ -256,6 +259,12 @@ private fun Root(vm: AppViewModel) {
     var detail by rememberSaveable { mutableStateOf<String?>(null) }
     val saveHolder = rememberSaveableStateHolder()
     val snack = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val offerUndo: (String, String, () -> Unit) -> Unit = { said, label, undo ->
+        scope.launch {
+            if (snack.showSnackbar(said, label, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) undo()
+        }
+    }
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
     val lastError by vm.lastError.collectAsState()
@@ -270,7 +279,7 @@ private fun Root(vm: AppViewModel) {
         if (pc != null && node != null) {
             vm.selectNode(node.id)
             vm.webHolder(node).navigateChat(pc.chat, pc.hit)
-            vm.diaryBack.value = pc.chat.takeIf { pc.diary }
+            vm.notesBack.value = pc.chat.takeIf { pc.fromNotes }
             tab = Tab.Chats.name
             detail = null
             vm.pendingChat.value = null
@@ -279,7 +288,7 @@ private fun Root(vm: AppViewModel) {
     val pendingList by vm.pendingList.collectAsState()
     LaunchedEffect(pendingList) {
         if (pendingList) {
-            vm.diaryBack.value = null
+            vm.notesBack.value = null
             vm.showList()
             NodeBeings.listNode(vm.nodes.value)?.let { vm.webHolder(it).showList() }
             tab = Tab.Chats.name
@@ -287,12 +296,13 @@ private fun Root(vm: AppViewModel) {
             vm.pendingList.value = false
         }
     }
-    val pendingDiary by vm.pendingDiary.collectAsState()
-    LaunchedEffect(pendingDiary) {
-        if (pendingDiary) {
+    // The Notes tab keeps the view it was left on.
+    val pendingNotes by vm.pendingNotes.collectAsState()
+    LaunchedEffect(pendingNotes) {
+        if (pendingNotes) {
             tab = Tab.Notes.name
-            detail = "diary"
-            vm.pendingDiary.value = false
+            detail = null
+            vm.pendingNotes.value = false
         }
     }
     LaunchedEffect(Unit) {
@@ -314,7 +324,7 @@ private fun Root(vm: AppViewModel) {
         plugins.map { BarTab(PluginLogic.tabKey(it.name), it.title, it.pending) }
     // Chats while it is up goes to the list; from another tab it comes back to the page as it was left.
     val pick = { key: String ->
-        if (Tab.entries.any { it.name == key }) vm.diaryBack.value = null
+        if (Tab.entries.any { it.name == key }) vm.notesBack.value = null
         if (key == Tab.Chats.name) { if (chatsUp) vm.toList() else vm.showList() }
         tab = key
     }
@@ -343,8 +353,6 @@ private fun Root(vm: AppViewModel) {
                 when {
                     d != null && SettingsRoute.statusNode(d) != null -> StatusScreen(vm, SettingsRoute.statusNode(d).orEmpty()) { detail = null }
                     d == "phone" -> PhoneScreen(vm) { detail = null }
-                    // Saved, so a return from a line's chat finds the same day and scroll place.
-                    d == "diary" -> saveHolder.SaveableStateProvider("diary") { DiaryScreen(vm, { detail = "note:$it" }) { detail = null } }
                     d != null && SettingsRoute.pageOf(d) != null -> {
                         val (node, route) = SettingsRoute.pageOf(d)!!
                         SettingsPage(vm, node, route) { detail = null }
@@ -352,7 +360,7 @@ private fun Root(vm: AppViewModel) {
                     d != null && d.startsWith("note:") -> NoteEditScreen(vm, d.removePrefix("note:").ifBlank { null }) { detail = null }
                     pluginName != null -> androidx.compose.runtime.key(pluginName) { PluginTab(vm, pluginName) }
                     tab == Tab.Notes.name -> saveHolder.SaveableStateProvider(Tab.Notes.name) {
-                        NotesScreen(vm, { saveHolder.removeState("diary"); detail = "diary" }) { detail = "note:${it ?: ""}" }
+                        NotesScreen(vm, offerUndo) { detail = "note:${it ?: ""}" }
                     }
                     tab == Tab.Links.name -> saveHolder.SaveableStateProvider(Tab.Links.name) { LinksScreen(vm) }
                     tab == Tab.Chats.name -> {}

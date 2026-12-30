@@ -1,8 +1,9 @@
 package app.egpt.android.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -17,8 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -34,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +49,7 @@ import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.data.Note
 import app.egpt.android.data.NotesSync
+import app.egpt.android.notes.DiaryMatch
 import app.egpt.android.notes.NotesFilter
 import app.egpt.android.notes.PinsLogic
 import java.text.DateFormat
@@ -57,68 +58,76 @@ import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
+enum class NotesView(@StringRes val label: Int) { Notes(R.string.tab_notes), Saved(R.string.saved), Diary(R.string.diary) }
+
+/** The Notes tab: one switch over its three views. [offerUndo] says something with an Undo. */
 @Composable
-fun NotesScreen(vm: AppViewModel, openDiary: () -> Unit, open: (String?) -> Unit) {
+fun ColumnScope.NotesScreen(vm: AppViewModel, offerUndo: (String, String, () -> Unit) -> Unit, open: (String?) -> Unit) {
+    var view by rememberSaveable { mutableStateOf(NotesView.Notes) }
+    // The diary's chosen day (null: today, whatever day it is) and the month shown (null: the day's).
+    var day by rememberSaveable { mutableStateOf<String?>(null) }
+    var month by rememberSaveable { mutableStateOf<String?>(null) }
+    val views = rememberSaveableStateHolder()
+    BackHandler(enabled = view != NotesView.Notes) { view = NotesView.Notes }
+    NotesFrame(view, { view = it }) {
+        views.SaveableStateProvider(view.name) {
+            when (view) {
+                NotesView.Notes -> NotesList(vm, { day = it.toString(); month = null; view = NotesView.Diary }, open)
+                NotesView.Saved -> SavedView(vm, offerUndo)
+                NotesView.Diary -> DiaryView(vm, day, month, { day = it; month = null }, { month = it }, open)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ColumnScope.NotesFrame(view: NotesView, onView: (NotesView) -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Header(stringResource(R.string.tab_notes))
+    SegmentedSwitch(
+        NotesView.entries.map { stringResource(it.label) }, view.ordinal, { onView(NotesView.entries[it]) },
+        Modifier.padding(horizontal = 16.dp).padding(top = 8.dp)
+    )
+    content()
+}
+
+@Composable
+private fun ColumnScope.NotesList(vm: AppViewModel, openDay: (LocalDate) -> Unit, open: (String?) -> Unit) {
     val all by vm.notes.notes.collectAsState()
     val pins = PinsLogic.parse(all.firstOrNull { it.id == PinsLogic.ID }?.text)
     val notes = remember(all, pins) { PinsLogic.order(all, pins) }
     val sync by NotesSync.status.collectAsState()
     val syncFailed by NotesSync.failed.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    var only by rememberSaveable { mutableStateOf<NotesFilter.Kind?>(null) }
     val listState = rememberLazyListState()
-    val chips = remember(notes, only) { NotesFilter.chips(notes, only) }
-    val shown = remember(notes, only, query) { NotesFilter.shown(notes, only, query) }
+    val shown = remember(notes, query) { NotesFilter.own(notes, query) }
+    val diary = remember(notes, query) { NotesFilter.diary(notes, query) }
     NotesContent(
-        shown, pins, chips, only, query, sync.ifEmpty { stringResource(R.string.sync_never) }, syncFailed, LocalDate.now(), ZoneId.systemDefault(), listState,
-        // Back to the top, or the list would hold its place and leave the Diary card above it.
+        shown, pins, diary, query, sync.ifEmpty { stringResource(R.string.sync_never) }, syncFailed, LocalDate.now(), ZoneId.systemDefault(), listState,
         onQuery = { query = it; listState.requestScrollToItem(0) },
-        onKind = { only = if (only == it) null else it; listState.requestScrollToItem(0) },
-        openDiary = openDiary, open = open,
+        openDay = openDay, open = open,
         togglePin = { id -> vm.notes.edit(PinsLogic.ID) { PinsLogic.render(PinsLogic.toggle(PinsLogic.parse(it), id)) } }
     )
 }
 
 @Composable
 internal fun NotesContent(
-    shown: List<Note>, pins: List<String>, chips: List<NotesFilter.Kind>, only: NotesFilter.Kind?, query: String,
+    shown: List<Note>, pins: List<String>, diary: List<DiaryMatch>, query: String,
     sync: String, syncFailed: Boolean, today: LocalDate, zone: ZoneId, listState: LazyListState,
-    onQuery: (String) -> Unit, onKind: (NotesFilter.Kind) -> Unit, openDiary: () -> Unit, open: (String?) -> Unit, togglePin: (String) -> Unit
+    onQuery: (String) -> Unit, openDay: (LocalDate) -> Unit, open: (String?) -> Unit, togglePin: (String) -> Unit
 ) {
     var pinMenu by remember { mutableStateOf<String?>(null) }
     val locale = LocalConfiguration.current.locales[0]
     val yesterday = stringResource(R.string.yesterday)
     val groups = ListTimes.group(shown, { it.updatedAt }, today, zone) { it.id in pins }
-    Header(stringResource(R.string.tab_notes))
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (syncFailed) SyncLine(sync, Modifier.padding(horizontal = 24.dp).padding(top = 8.dp))
             SearchPill(query, onQuery, stringResource(R.string.search_notes), stringResource(R.string.clear_search), Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
-            if (chips.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(chips, key = { it.name }) { k ->
-                    val label = when (k) {
-                        NotesFilter.Kind.Own -> R.string.tab_notes
-                        NotesFilter.Kind.Diary -> R.string.diary
-                        NotesFilter.Kind.Links -> R.string.tab_links
-                    }
-                    FilterPill(stringResource(label), only == k, { onKind(k) })
-                }
-            }
             // The bottom space keeps the last row clear of the + button.
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp)) {
-                if (query.isBlank()) item(key = "diary") {
-                    Box(Modifier.padding(top = 4.dp)) {
-                        SettingsCard {
-                            CardRow(
-                                stringResource(R.string.diary), DateFormat.getDateInstance(DateFormat.FULL, locale).format(Date.from(today.atStartOfDay(zone).toInstant())),
-                                rememberVectorPainter(AppIcons.Book), onClick = openDiary
-                            )
-                        }
-                    }
-                }
-                if (shown.isEmpty()) item(key = "none") {
+                if (shown.isEmpty() && diary.isEmpty()) item(key = "none") {
                     Text(
-                        stringResource(if (query.isBlank() && only == null) R.string.no_notes else R.string.no_note_match),
+                        stringResource(if (query.isBlank()) R.string.no_notes else R.string.no_note_match),
                         color = mutedInk(), modifier = Modifier.padding(8.dp)
                     )
                 }
@@ -138,6 +147,13 @@ internal fun NotesContent(
                                 }
                             }
                         }
+                    }
+                }
+                if (diary.isNotEmpty()) item(key = "diary") { GroupTitle(stringResource(R.string.diary)) }
+                items(diary.size, key = { "diary:${diary[it].date}" }) { at ->
+                    val d = diary[at]
+                    CardSlice(first = at == 0, last = at == diary.lastIndex) {
+                        CardRow(ListTimes.dayTitle(d.date, today, locale), d.line, rememberVectorPainter(AppIcons.Book), onClick = { openDay(d.date) })
                     }
                 }
                 if (!syncFailed) item(key = "sync") { SyncLine(sync, Modifier.padding(horizontal = 8.dp).padding(top = 16.dp)) }
@@ -169,21 +185,15 @@ private fun NoteRow(n: Note, pinned: Boolean, time: String, onClick: () -> Unit,
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (n.isConflict) IconTile(rememberVectorPainter(Icons.Filled.Warning), color = s.errorContainer, tint = s.onErrorContainer)
-        else IconTile(
-            rememberVectorPainter(
-                when (NotesFilter.kindOf(n.id)) {
-                    NotesFilter.Kind.Own -> AppIcons.Note
-                    NotesFilter.Kind.Diary -> AppIcons.Book
-                    NotesFilter.Kind.Links -> AppIcons.Link
-                }
-            )
-        )
+        else IconTile(rememberVectorPainter(AppIcons.Note))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row {
                 Text(n.title, style = MaterialTheme.typography.titleMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline())
                 RowTime(time, pinned, Modifier.alignByBaseline())
             }
+            val snippet = remember(n.text) { NotesFilter.snippet(n.text) }
+            if (snippet.isNotEmpty()) Text(snippet, style = MaterialTheme.typography.bodySmall, color = mutedInk(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (n.isConflict) Detail(stringResource(R.string.conflict_copy))
             if (o != null) Detail(
                 if (o.sent) stringResource(R.string.outbox_sent, o.label, o.nodeName, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(o.sentAt)))
@@ -196,7 +206,7 @@ private fun NoteRow(n: Note, pinned: Boolean, time: String, onClick: () -> Unit,
 
 /** A row's time at the right, behind the pin mark of a pinned one. */
 @Composable
-private fun RowTime(time: String, pinned: Boolean, modifier: Modifier) = Row(modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+internal fun RowTime(time: String, pinned: Boolean, modifier: Modifier) = Row(modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
     val pin = stringResource(R.string.group_pinned)
     if (pinned) Icon(AppIcons.Pin, contentDescription = null, modifier = Modifier.padding(end = 3.dp).size(14.dp).semantics { contentDescription = pin }, tint = MaterialTheme.colorScheme.primary)
     Text(time, style = MaterialTheme.typography.bodySmall, color = mutedInk())

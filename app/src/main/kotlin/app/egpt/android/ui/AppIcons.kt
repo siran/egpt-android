@@ -2,6 +2,8 @@ package app.egpt.android.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
@@ -12,6 +14,32 @@ internal object AppIcons {
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
     }
 
+    /** A conversation's network, as the web's net.js draws it (16x16). */
+    fun network(surface: String): ImageVector = when {
+        surface.startsWith("whatsapp") -> whatsApp
+        surface.startsWith("telegram") -> telegram
+        surface.startsWith("matrix") -> matrix
+        surface.startsWith("app") -> appNet
+        else -> otherNet
+    }
+
+    private fun net(name: String, line: String? = null, solid: String? = null): Lazy<ImageVector> = lazy {
+        ImageVector.Builder(name, 16.dp, 16.dp, 16f, 16f).apply {
+            if (line != null) addPath(addPathNodes(line), stroke = SolidColor(Color.Black), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+            if (solid != null) addPath(addPathNodes(solid), fill = SolidColor(Color.Black))
+        }.build()
+    }
+
+    private val whatsApp by net(
+        "WhatsApp", "M8 1.8a6.2 6.2 0 0 0-5.3 9.4L1.8 14.2l3.1-.8A6.2 6.2 0 1 0 8 1.8z",
+        "M5.6 5.4c.3 2.2 2.4 4.2 4.7 4.6l.8-1.2-1.6-.8-.7.6c-.8-.3-1.5-1-1.8-1.8l.6-.7-.8-1.6z"
+    )
+    private val telegram by net("Telegram", solid = "M14.4 2.2 1.6 7.3l3.8 1.5 1.3 4 2-2.2 3.3 2.4zM5.4 8.8l6.6-4.5-5.3 5.6")
+    private val appNet by net("App", "M4,1.8h8v12.4h-8z", "M7.1,11.8a0.9,0.9 0 1,0 1.8,0a0.9,0.9 0 1,0 -1.8,0z")
+    private val matrix by net("Matrix", "M5 2H2.6v12H5M11 2h2.4v12H11", "M6.4,8a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0z")
+    private val otherNet by net("Chat", "M2 3h12v8H7l-3 3v-3H2z")
+
+    val Copy by of("Copy", "M16,1H4C2.9,1 2,1.9 2,3v14h2V3h12V1zM19,5H8C6.9,5 6,5.9 6,7v14c0,1.1 0.9,2 2,2h11c1.1,0 2,-0.9 2,-2V7C21,5.9 20.1,5 19,5zM19,21H8V7h11V21z")
     val Note by of("Note", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V8L14,2zM16,18H8v-2h8V18zM16,14H8v-2h8V14zM13,9V3.5L18.5,9H13z")
     val Book by of("Book", "M18,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4C20,2.9 19.1,2 18,2zM6,4h5v8l-2.5,-1.5L6,12V4z")
     val Link by of("Link", "M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7C5.29,15.1 3.9,13.71 3.9,12zM8,13h8v-2H8V13zM17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5S19.76,7 17,7z")
