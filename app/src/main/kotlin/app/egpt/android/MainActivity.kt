@@ -91,7 +91,8 @@ class MainActivity : ComponentActivity() {
     private val mic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { vmRef?.micResult(it) }
     private val queued = mutableListOf<(AppViewModel) -> Unit>()
     private val chooser = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
-        vmRef?.chooserResult(r.resultCode, r.data)
+        // A recreated activity gets the result before the app is up: queued, not dropped.
+        withVm { it.chooserResult(r.resultCode, r.data) }
     }
 
     /** Runs now if the ViewModel is up, otherwise as soon as the gate lets the app start. */
