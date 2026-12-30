@@ -158,11 +158,12 @@ class ScreenshotTest {
     )
 
     @Composable
-    private fun savedView(rows: List<SavedRow> = savedRows, query: String = "") =
-        SavedContent(rows, query, now, zone, LazyListState(), {}, {}, {}, {})
+    private fun savedView(rows: List<SavedRow> = savedRows, query: String = "", onlyKey: String? = null) =
+        SavedContent(rows, query, onlyKey, now, zone, LazyListState(), {}, {}, {}, {}, {})
 
     @Test fun saved() {
         tab("saved", NotesView.Saved) { savedView() }
+        tab("saved-chosen", NotesView.Saved) { savedView(onlyKey = "c/3") }
         tab("saved-empty", NotesView.Saved, listOf(cream)) { savedView(emptyList()) }
     }
 
@@ -230,6 +231,8 @@ class ScreenshotTest {
 
     @Test fun diary() {
         tab("diary", NotesView.Diary) { diaryView() }
+        // The last chip chosen.
+        tab("diary-chosen", NotesView.Diary, listOf(cream)) { diaryView(onlyKey = "Robin") }
         tab("diary-other-day", NotesView.Diary, listOf(cream)) { diaryView(now.minusDays(19), DayOfWeek.SUNDAY, words = null) }
         tab("diary-search", NotesView.Diary, listOf(cream)) { diaryView(searching = true, query = "hill", onlyKey = "Ride Club") }
     }

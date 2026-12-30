@@ -46,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
@@ -88,6 +87,7 @@ import app.egpt.android.notes.DiaryItem
 import app.egpt.android.notes.DiaryLogic
 import app.egpt.android.notes.DiaryResult
 import app.egpt.android.notes.MarkdownParse
+import app.egpt.android.notes.SavedLogic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -178,11 +178,19 @@ internal fun ColumnScope.DiaryView(
     if (imageApi != null) galleryAt?.let { at ->
         ImageGallery(GalleryLogic.fromTimeline(shown) { labels[shown.indexOf(it)] }, at, imageApi) { galleryAt = null }
     }
-    // The row's picture or icon opens the thing itself; a row with no message to go to does the same.
     fun openThing(i: DiaryItem) {
         if (imageApi != null && DiaryLabel.isImage(i) && i.url != null) galleryAt = GalleryLogic.indexOfItem(shown, i)
         else if (i.kind == "note" && i.note != null) open(i.note)
         else vm.openDiaryItem(i)
+    }
+    fun tap(i: DiaryItem, mark: Boolean) = when (DiaryLogic.tap(i, mark)) {
+        // One that cannot be opened there (unreadable, or its node is not paired) shows its note.
+        DiaryLogic.Tap.SAVED -> {
+            val saved = notes.firstOrNull { it.id == i.note }?.text?.let(SavedLogic::parseBody)
+            if (saved == null || !vm.openSaved(saved)) open(i.note) else Unit
+        }
+        DiaryLogic.Tap.CHAT -> vm.openDiaryChat(i)
+        DiaryLogic.Tap.THING -> openThing(i)
     }
     val phone = Resources.getSystem().configuration.locales[0]
     DiaryContent(
@@ -201,17 +209,17 @@ internal fun ColumnScope.DiaryView(
             openSearch = { askFocus = true; searching = true; listState.requestScrollToItem(0) },
             closeSearch = { closeSearch() },
             query = { query = it },
-            chip = { key, label -> onlyKey = if (key == onlyKey) null else key; if (label != null) onlyLabel = label },
+            chip = { key, label -> onlyKey = if (key == onlyKey) null else key; onlyLabel = label },
             focused = { askFocus = false },
-            row = { i -> if (i.chatId != null) vm.openDiaryChat(i) else openThing(i) },
-            mark = { openThing(it) }
+            row = { tap(it, mark = false) },
+            mark = { tap(it, mark = true) }
         )
     )
 }
 
 internal class DiaryActions(
     val day: (LocalDate) -> Unit, val month: (YearMonth) -> Unit, val today: () -> Unit, val edit: () -> Unit, val check: (Int) -> Unit,
-    val openSearch: () -> Unit, val closeSearch: () -> Unit, val query: (String) -> Unit, val chip: (String, String?) -> Unit,
+    val openSearch: () -> Unit, val closeSearch: () -> Unit, val query: (String) -> Unit, val chip: (String, String) -> Unit,
     val focused: () -> Unit, val row: (DiaryItem) -> Unit, val mark: (DiaryItem) -> Unit
 )
 
@@ -261,12 +269,9 @@ internal fun DiaryContent(
                     Column {
                         if (!result.fresh) Text(stringResource(R.string.diary_offline_stale), style = MaterialTheme.typography.bodySmall, color = mutedInk(), modifier = Modifier.padding(horizontal = 8.dp))
                         if (lines.isEmpty()) Text(stringResource(R.string.diary_nothing), color = mutedInk(), modifier = said)
-                        if (chats.isNotEmpty() || notesChip) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (notesChip) item(key = DiaryLogic.NOTES) {
-                                FilterPill(stringResource(R.string.tab_notes), onlyKey == DiaryLogic.NOTES, { actions.chip(DiaryLogic.NOTES, null) }, AppIcons.Note)
-                            }
-                            items(chats, key = { it.key }) { c -> FilterPill(c.label, c.key == onlyKey, { actions.chip(c.key, c.label) }) }
-                        }
+                        val notesLabel = stringResource(R.string.tab_notes)
+                        val chips = listOfNotNull(Chip(DiaryLogic.NOTES, notesLabel, AppIcons.Note).takeIf { notesChip }) + chats.map { Chip(it.key, it.label) }
+                        if (chips.isNotEmpty()) ChipRow(chips, onlyKey, { actions.chip(it.key, it.label) })
                         if (lines.isNotEmpty() && narrowedEmpty) Text(stringResource(if (onlyKey == DiaryLogic.NOTES) R.string.diary_nothing_notes else R.string.diary_nothing_chat), color = mutedInk(), modifier = said)
                         if (!narrowedEmpty && rows.isEmpty()) Text(stringResource(R.string.diary_nothing_match), color = mutedInk(), modifier = said)
                     }
@@ -387,7 +392,7 @@ private fun timelineThumb(i: DiaryItem, api: NodeApi?): Bitmap? {
     return thumb
 }
 
-// The row goes to the message; its picture or icon opens the thing itself.
+// The row goes to the message; so does its icon, but a picture and a link's icon open the thing itself.
 @Composable
 private fun TimelineRow(i: DiaryItem, label: String, zone: ZoneId, thumb: Bitmap?, onMark: () -> Unit, onClick: () -> Unit) {
     Row(

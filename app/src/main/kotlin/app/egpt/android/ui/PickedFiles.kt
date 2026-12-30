@@ -11,6 +11,9 @@ object PickedFiles {
         else -> Pick.FILE
     }
 
-    /** The files of the clip ([many]) in the order picked, then the intent's own ([one]) when it is not among them; each once. */
-    fun <T> all(many: List<T>, one: List<T>): List<T> = (many + one).distinct()
+    /**
+     * The files of the clip ([many]) in the order picked, each once; with no clip, the intent's own ([one]). Beside a clip
+     * that is one of its files again, at times under another address, so it is not added.
+     */
+    fun <T> all(many: List<T>, one: List<T>): List<T> = many.ifEmpty { one }.distinct()
 }

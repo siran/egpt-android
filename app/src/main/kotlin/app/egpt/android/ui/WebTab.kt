@@ -675,7 +675,7 @@ class WebHolder(
             .apply { clipData = ClipData.newRawUri("", uri) }
     }
 
-    /** Every file picked: several come in the clip data, which parseResult does not read. */
+    /** Every file picked: several come in the clip data. */
     private fun pickedFiles(resultCode: Int, data: Intent?): Array<Uri>? {
         val clip = data?.clipData
         val many = (0 until (clip?.itemCount ?: 0)).mapNotNull { clip?.getItemAt(it)?.uri }

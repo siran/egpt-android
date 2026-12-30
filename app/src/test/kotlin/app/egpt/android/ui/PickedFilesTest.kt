@@ -10,6 +10,9 @@ class PickedFilesTest {
 
     @Test fun aFileInBothPlacesComesOnce() = assertEquals(listOf("a", "b"), PickedFiles.all(listOf("a", "b"), listOf("a")))
 
+    @Test fun theFirstFileUnderAnotherAddressDoesNotComeAgainAtTheEnd() =
+        assertEquals(listOf("a", "b"), PickedFiles.all(listOf("a", "b"), listOf("a-again")))
+
     @Test fun imagesAndVideosAreThePhotoPicker() =
         assertEquals(PickedFiles.Pick.GALLERY, PickedFiles.pick(listOf("image/*", "video/*"), false))
 

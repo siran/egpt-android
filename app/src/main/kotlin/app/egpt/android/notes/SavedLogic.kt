@@ -77,6 +77,13 @@ object SavedLogic {
         else -> v
     }
 
+    /** A saved message's conversation; an own chat's id is its node's. */
+    fun chatKey(r: SavedRef): String = r.conversation ?: "${r.node.orEmpty()}/${r.chat ?: r.title}"
+
+    /** The conversations saved from, in the order of [refs]. */
+    fun chatsOf(refs: List<SavedRef>): List<DiaryChat> =
+        DiaryLogic.chats(refs.filter { it.title.isNotBlank() }.map { ChatSeen(chatKey(it), it.title, it.surface) })
+
     /** The message as the page's #/goto/ takes it: a door's line is found by wid, an own chat's by time and text. */
     fun hit(s: Saved): String {
         val r = s.ref

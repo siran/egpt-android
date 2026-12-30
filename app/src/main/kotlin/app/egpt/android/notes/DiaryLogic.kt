@@ -26,8 +26,11 @@ data class DiaryItem(
     val hit: String? = null
 )
 
-/** A chat of a day's timeline, to filter it by. */
+/** A chat to filter a list by. */
 data class DiaryChat(val key: String, val label: String)
+
+/** One mention of a chat: what tells it apart, its name and its network. */
+data class ChatSeen(val key: String, val name: String, val network: String)
 
 /** What the screen has of a timeline: [items] null when there is none to show; [fresh] false when it is the saved copy. */
 data class DiaryResult(val items: List<DiaryItem>?, val fresh: Boolean)
@@ -91,19 +94,32 @@ object DiaryLogic {
         return full + "\n" + block
     }
 
+    /** A saved message's conversation, a line's message in its chat, or the thing itself. */
+    enum class Tap { SAVED, CHAT, THING }
+
+    /** What a tap on a timeline line opens, or on its picture or icon ([mark]): only a picture's and a link's open the thing. */
+    fun tap(i: DiaryItem, mark: Boolean): Tap = when {
+        mark && (i.kind == "link" || i.url != null && DiaryLabel.isImage(i)) -> Tap.THING
+        i.note != null && SavedLogic.isSavedId(i.note) -> Tap.SAVED
+        i.kind == "note" || i.chatId == null -> Tap.THING
+        else -> Tap.CHAT
+    }
+
     /** The timeline newest first, whatever order it came in. */
     fun newestFirst(items: List<DiaryItem>): List<DiaryItem> = items.sortedByDescending { it.ts }
 
     fun chatKey(i: DiaryItem): String? = i.chatId ?: i.chatTitle
 
-    /** The chats of [items], the one heard last first; two of the same name are told apart by their network. */
-    fun chatsOf(items: List<DiaryItem>): List<DiaryChat> {
-        val seen = newestFirst(items).filter { !it.chatTitle.isNullOrBlank() }.distinctBy { chatKey(it) }
-        val twice = seen.groupingBy { it.chatTitle }.eachCount()
-        return seen.map {
-            val net = it.chatId?.substringBefore('/', "")?.ifBlank { null } ?: "app"
-            DiaryChat(chatKey(it)!!, if (twice[it.chatTitle] == 1) it.chatTitle!! else "${it.chatTitle} \u00b7 ${LinkDisplay.network(net)}")
-        }
+    /** The chats of [items], the one heard last first. */
+    fun chatsOf(items: List<DiaryItem>): List<DiaryChat> = chats(newestFirst(items).filter { !it.chatTitle.isNullOrBlank() }.map {
+        ChatSeen(chatKey(it)!!, it.chatTitle!!, it.chatId?.substringBefore('/', "")?.ifBlank { null } ?: "app")
+    })
+
+    /** Each chat of [seen] once, in its order; two of the same name are told apart by their network. */
+    fun chats(seen: List<ChatSeen>): List<DiaryChat> {
+        val once = seen.distinctBy { it.key }
+        val twice = once.groupingBy { it.name }.eachCount()
+        return once.map { DiaryChat(it.key, if (twice[it.name] == 1) it.name else "${it.name} \u00b7 ${LinkDisplay.network(it.network)}") }
     }
 
     /** The filter that is no chat: the day's notes alone. */
