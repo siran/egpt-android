@@ -29,7 +29,7 @@ class SavedLogicTest {
         val own = SavedRef(null, null, ts, "rex", false, "rex", "app", chat = "app:rex", node = "lake")
         val refs = listOf(door, own, door, other, own.copy(node = "hill"))
         assertEquals(
-            listOf("Familia \u00b7 WhatsApp", "rex \u00b7 eGPT", "Familia \u00b7 Telegram", "rex \u00b7 eGPT"),
+            listOf("Familia \u00b7 WhatsApp", "rex \u00b7 App", "Familia \u00b7 Telegram", "rex \u00b7 App"),
             SavedLogic.chatsOf(refs).map { it.label }
         )
         assertEquals(listOf("Familia"), SavedLogic.chatsOf(listOf(door, door)).map { it.label })
