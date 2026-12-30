@@ -24,6 +24,18 @@ class SavedLogicTest {
 
     private fun body(quote: String, ref: String = block()) = "\u2605 Maria \u00b7 Familia\n\n$quote\n\n\u2014 2026-12-02 14:00 UTC\n\n$ref"
 
+    @Test fun theConversationsSavedFromOnceEachTwoOfAKindToldApart() {
+        val other = door.copy(conversation = "telegram/1", surface = "telegram")
+        val own = SavedRef(null, null, ts, "rex", false, "rex", "app", chat = "app:rex", node = "lake")
+        val refs = listOf(door, own, door, other, own.copy(node = "hill"))
+        assertEquals(
+            listOf("Familia \u00b7 WhatsApp", "rex \u00b7 eGPT", "Familia \u00b7 Telegram", "rex \u00b7 eGPT"),
+            SavedLogic.chatsOf(refs).map { it.label }
+        )
+        assertEquals(listOf("Familia"), SavedLogic.chatsOf(listOf(door, door)).map { it.label })
+        assertEquals("lake/app:rex", SavedLogic.chatKey(own))
+    }
+
     @Test fun theIdIsSavedAndTwentyTwoCharsAConflictCopyIsNot() {
         val id = "saved-0123456789abcdefghijkl"
         assertTrue(SavedLogic.isSavedId(id))

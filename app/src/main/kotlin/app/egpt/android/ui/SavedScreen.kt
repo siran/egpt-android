@@ -59,6 +59,7 @@ internal fun ColumnScope.SavedView(vm: AppViewModel, offerUndo: (String, String,
     val notes by vm.notes.notes.collectAsState()
     val nodes by vm.nodes.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
+    var onlyKey by rememberSaveable { mutableStateOf<String?>(null) }
     val listState = rememberLazyListState()
     // The store's order is the web list's: the latest saved first.
     val all = remember(notes, nodes) {
@@ -70,8 +71,9 @@ internal fun ColumnScope.SavedView(vm: AppViewModel, offerUndo: (String, String,
     val unsaved = stringResource(R.string.unsaved)
     val undo = stringResource(R.string.editor_undo)
     SavedContent(
-        all, query, LocalDate.now(), ZoneId.systemDefault(), listState,
+        all, query, onlyKey, LocalDate.now(), ZoneId.systemDefault(), listState,
         onQuery = { query = it; listState.requestScrollToItem(0) },
+        onChip = { onlyKey = if (it == onlyKey) null else it; listState.requestScrollToItem(0) },
         open = { vm.openSaved(it.saved) },
         copy = { vm.copyText(it.saved.text) },
         unsave = { row ->
@@ -83,14 +85,17 @@ internal fun ColumnScope.SavedView(vm: AppViewModel, offerUndo: (String, String,
 
 @Composable
 internal fun SavedContent(
-    all: List<SavedRow>, query: String, today: LocalDate, zone: ZoneId, listState: LazyListState,
-    onQuery: (String) -> Unit, open: (SavedRow) -> Unit, copy: (SavedRow) -> Unit, unsave: (SavedRow) -> Unit
+    all: List<SavedRow>, query: String, onlyKey: String?, today: LocalDate, zone: ZoneId, listState: LazyListState,
+    onQuery: (String) -> Unit, onChip: (String) -> Unit, open: (SavedRow) -> Unit, copy: (SavedRow) -> Unit, unsave: (SavedRow) -> Unit
 ) {
     val locale = LocalConfiguration.current.locales[0]
     val you = stringResource(R.string.saved_you)
+    val chats = remember(all) { SavedLogic.chatsOf(all.map { it.saved.ref }) }
+    // With one conversation, or the chosen one gone, there is nothing to narrow.
+    val chosen = onlyKey?.takeIf { k -> chats.size > 1 && chats.any { it.key == k } }
     val shown = all.filter { row ->
         val r = row.saved.ref
-        LinkDisplay.hasWords("${r.title}\n${if (r.mine) you else r.who}\n${row.saved.text}", query)
+        (chosen == null || SavedLogic.chatKey(r) == chosen) && LinkDisplay.hasWords("${r.title}\n${if (r.mine) you else r.who}\n${row.saved.text}", query)
     }
     var menu by remember { mutableStateOf<String?>(null) }
     val yesterday = stringResource(R.string.yesterday)
@@ -101,6 +106,7 @@ internal fun SavedContent(
         return ListTimes.short(ts, today, zone, locale, yesterday.takeUnless { sameDay })
     }
     SearchPill(query, onQuery, stringResource(R.string.search_saved), stringResource(R.string.clear_search), Modifier.padding(horizontal = 16.dp).padding(top = 8.dp))
+    if (chats.size > 1) ChipRow(chats.map { Chip(it.key, it.label) }, chosen, { onChip(it.key) }, PaddingValues(horizontal = 16.dp))
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp)) {
         if (shown.isEmpty()) item(key = "none") {
             Text(stringResource(if (all.isEmpty()) R.string.no_saved else R.string.no_saved_match), color = mutedInk(), modifier = Modifier.padding(8.dp))
