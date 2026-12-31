@@ -30,6 +30,9 @@ import app.egpt.android.data.ChatCache
 import app.egpt.android.data.Outbox
 import app.egpt.android.data.NotesSync
 import app.egpt.android.data.OutboxSender
+import app.egpt.android.data.NOTES_CHAT
+import app.egpt.android.data.VoiceItem
+import app.egpt.android.data.VoiceStore
 import app.egpt.android.phone.PhoneNode
 import app.egpt.android.plugins.PluginHub
 import app.egpt.android.plugins.PluginLogic
@@ -65,6 +68,7 @@ import app.egpt.android.share.GroupDest
 import app.egpt.android.share.HandedFile
 import app.egpt.android.share.ShareHandover
 import app.egpt.android.share.ShareDests
+import app.egpt.android.share.ShareNote
 import app.egpt.android.share.ShareTo
 import app.egpt.android.target.Recipient
 import app.egpt.android.target.Target
@@ -1055,6 +1059,54 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         deliverShared(g.nodeId, api, chat.id, s, draft.note, draft.seed, handle)
     }
 
+    /**
+     * A share of files saved as one new note, posted to no chat. The files are copied into the outbox's storage while the
+     * share's read grant lasts; the note is on the phone at once, and each file is attached when the home node answers.
+     */
+    fun saveShareNote(s: Shared) {
+        val draft = shareDraft
+        if (shared.value !== s || draft.saving) return
+        val node = NotesSync.syncNodes(ctx).firstOrNull() ?: return
+        draft.saving = true
+        draft.failed = null
+        viewModelScope.launch {
+            val copies = mutableListOf<File>()
+            try {
+                val files = s.uris.map { uri ->
+                    val f = outgoing(uri)
+                    fun checkSize(size: Long) { if (size > MAX_UPLOAD) throw IOException(str(R.string.file_too_big, f.name, size / 1048576)) }
+                    checkSize(f.size)
+                    val copy = File.createTempFile("share", null, ctx.cacheDir).also { copies.add(it) }
+                    withContext(Dispatchers.IO) { open(f).use { input -> copy.outputStream().use { input.copyTo(it) } } }
+                    checkSize(copy.length())
+                    f
+                }
+                val names = ShareNote.names(files.map { it.name to it.mime })
+                val fallback = if (files.all { it.mime.startsWith("image/") }) R.plurals.note_photos else R.plurals.note_files
+                val id = notes.save(null, ShareNote.body(draft.note, s.text.orEmpty(), ctx.resources.getQuantityString(fallback, files.size)))
+                val now = System.currentTimeMillis()
+                files.forEachIndexed { i, f ->
+                    VoiceStore.enqueue(
+                        ctx, copies[i],
+                        VoiceItem(
+                            node.id, NOTES_CHAT, str(R.string.tab_notes), UUID.randomUUID().toString(), f.mime, now + i,
+                            node.nodeName, noteId = id, name = names[i]
+                        )
+                    )
+                }
+                if (shared.value === s) share(null)
+                info.value = str(R.string.share_note_saved)
+                launch { try { OutboxSender.flush(ctx, node) } catch (e: Exception) { Diag.log(ctx, "share note: ${e.message}") } }
+            } catch (e: Exception) {
+                Log.w("egpt", "save share as note", e)
+                draft.failed = describeError(e)
+            } finally {
+                draft.saving = false
+                copies.forEach { it.delete() }
+            }
+        }
+    }
+
     fun newNoteFromShare(text: String): String {
         shared.value = null
         return notes.save(null, text)
@@ -1107,6 +1159,8 @@ class ShareDraft {
     var to by mutableStateOf<ShareTo?>(null)
     var note by mutableStateOf("")
     var failed by mutableStateOf<String?>(null)
+    /** The files of a share are being copied into a note. */
+    var saving by mutableStateOf(false)
 }
 
 data class Transfer(val label: String, val fraction: Float)

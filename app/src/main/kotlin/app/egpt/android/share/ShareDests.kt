@@ -43,6 +43,9 @@ object ShareDests {
     /** The beings' own chats and people matching [query], in the order the node gave them. */
     fun owns(all: List<Recipient>, query: String): List<Recipient> = all.filter { hit(query, it.label, it.id) }
 
+    /** Whether a share offers the Notes: text always; files only with a node the notes are kept on ([synced]), which holds them. */
+    fun notable(hasFiles: Boolean, text: String?, synced: Boolean): Boolean = if (hasFiles) synced else !text.isNullOrBlank()
+
     /** The remembered destinations that still exist, in memory order (newest first). */
     fun recents(keys: List<String>, groups: List<GroupDest>, owns: List<Recipient>, links: Boolean, notes: Boolean): List<ShareDest> {
         val byGroup = groups.associateBy { groupKey(it) }

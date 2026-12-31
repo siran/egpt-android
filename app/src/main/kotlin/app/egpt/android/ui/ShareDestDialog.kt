@@ -51,6 +51,7 @@ import app.egpt.android.share.GroupDest
 import app.egpt.android.share.ShareDest
 import app.egpt.android.share.ShareDests
 import app.egpt.android.share.ShareTo
+import app.egpt.android.target.Recipient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -68,29 +69,56 @@ fun ShareDestDialog(
     val recent by vm.shareRecents.collectAsState()
     val nodes by vm.nodes.collectAsState()
     val busy by vm.busy.collectAsState()
-    var query by rememberSaveable { mutableStateOf("") }
     val draft = vm.shareDraft
     LaunchedEffect(Unit) { vm.loadShareTargets() }
 
     fun pick(d: ShareDest) {
         when (d) {
             ShareDest.Links -> { vm.rememberShareDest(d.key); onLinks() }
-            ShareDest.Notes -> { vm.rememberShareDest(d.key); onNote() }
+            // Text opens as a new note; files go to the last step, to be saved in one.
+            ShareDest.Notes -> { vm.rememberShareDest(d.key); if (s.uris.isEmpty()) onNote() else draft.to = ShareTo(d) }
             is ShareDest.Own -> draft.to = ShareTo(d)
             is ShareDest.Group -> if (ShareDests.needsBeing(d.g)) draft.group = d.g
                 else draft.to = ShareTo(d, ShareDests.defaultBeing(d.g)?.handle)
         }
     }
+
+    val to = draft.to
+    if (to != null) {
+        NoteStep(s, draft, to, onConfirm = {
+            when (val d = to.dest) {
+                is ShareDest.Own -> vm.sendShared(d.r, s)
+                is ShareDest.Group -> vm.sendToGroup(d.g, to.handle, s)
+                ShareDest.Notes -> vm.saveShareNote(s)
+                ShareDest.Links -> Unit
+            }
+        })
+        return
+    }
+    DestStep(
+        draft, groups, owns, recent, links, notes, files = s.uris.isNotEmpty(), busy = busy, nodeCount = nodes.size,
+        nodeName = { id -> id?.let { vm.node(it)?.nodeName }.orEmpty() }, onPick = ::pick, onDismiss = onDismiss
+    )
+}
+
+/** Step 1, the destinations, and step 2, the being. [files]: the share has files, so the Notes are a place to save them. */
+@Composable
+internal fun DestStep(
+    draft: ShareDraft, groups: List<GroupDest>, owns: List<Recipient>, recent: List<String>, links: Boolean, notes: Boolean,
+    files: Boolean, busy: Boolean, nodeCount: Int, nodeName: (String?) -> String, onPick: (ShareDest) -> Unit, onDismiss: () -> Unit
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+
     @Composable fun DestRow(d: ShareDest) {
         val (title, sub) = when (d) {
             ShareDest.Links -> stringResource(R.string.share_links) to ""
-            ShareDest.Notes -> stringResource(R.string.share_notes) to ""
-            is ShareDest.Own -> d.r.label to nodeOf(nodes.size, d.r.nodeId?.let { vm.node(it)?.nodeName }.orEmpty())
+            ShareDest.Notes -> stringResource(if (files) R.string.share_save_note else R.string.share_notes) to ""
+            is ShareDest.Own -> d.r.label to nodeOf(nodeCount, nodeName(d.r.nodeId))
             is ShareDest.Group -> d.g.title to listOf(
-                d.g.surface, if (nodes.size > 1) d.g.nodeName else "", d.g.beings.joinToString(" · ") { "${it.emoji} ${it.handle}".trim() }
+                d.g.surface, if (nodeCount > 1) d.g.nodeName else "", d.g.beings.joinToString(" · ") { "${it.emoji} ${it.handle}".trim() }
             ).filter { it.isNotBlank() }.joinToString(" · ")
         }
-        TextButton(onClick = { pick(d) }) {
+        TextButton(onClick = { onPick(d) }) {
             Column(Modifier.fillMaxWidth()) {
                 Text(title)
                 if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.labelSmall)
@@ -98,15 +126,15 @@ fun ShareDestDialog(
         }
     }
 
-    val to = draft.to
-    if (to != null) {
-        NoteStep(vm, s, draft, to)
-        return
-    }
     val g = draft.group
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (g == null) stringResource(R.string.share_to) else stringResource(R.string.share_which_being, g.title)) },
+        title = {
+            Text(
+                if (g != null) stringResource(R.string.share_which_being, g.title)
+                else stringResource(if (files && notes) R.string.share_send_or_save else R.string.share_to)
+            )
+        },
         text = {
             if (g != null) {
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
@@ -153,28 +181,28 @@ fun ShareDestDialog(
     )
 }
 
-/** The last step: what is shared, a note to go with it, Send. The field is not focused, so the keyboard does not hide the preview. */
+/**
+ * The last step: what is shared, a note to go with it, then Send, or Save for the Notes. The field is not focused, so the
+ * keyboard does not hide the preview.
+ */
 @Composable
-private fun NoteStep(vm: AppViewModel, s: Shared, draft: ShareDraft, to: ShareTo) {
+internal fun NoteStep(
+    s: Shared, draft: ShareDraft, to: ShareTo, onConfirm: () -> Unit,
+    preview: @Composable (Uri, Dp) -> Unit = { uri, size -> SharedFile(uri, size) }
+) {
+    val save = to.dest == ShareDest.Notes
     val name = when (val d = to.dest) {
         is ShareDest.Own -> d.r.label
         is ShareDest.Group -> listOfNotNull(to.handle, d.g.title).joinToString(" · ")
         ShareDest.Links, ShareDest.Notes -> ""
     }
-    fun send() {
-        when (val d = to.dest) {
-            is ShareDest.Own -> vm.sendShared(d.r, s)
-            is ShareDest.Group -> vm.sendToGroup(d.g, to.handle, s)
-            ShareDest.Links, ShareDest.Notes -> Unit
-        }
-    }
     AlertDialog(
         onDismissRequest = { draft.to = null },
-        title = { Text(stringResource(R.string.share_send_to_x, name)) },
+        title = { Text(if (save) stringResource(R.string.share_save_note) else stringResource(R.string.share_send_to_x, name)) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (s.uris.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(s.uris) { SharedFile(it, if (s.uris.size == 1) 180.dp else 96.dp) }
+                    items(s.uris) { preview(it, if (s.uris.size == 1) 180.dp else 96.dp) }
                 }
                 s.text?.takeIf { it.isNotBlank() }?.let { Text(it, maxLines = 4, overflow = TextOverflow.Ellipsis) }
                 OutlinedTextField(
@@ -186,7 +214,7 @@ private fun NoteStep(vm: AppViewModel, s: Shared, draft: ShareDraft, to: ShareTo
                 draft.failed?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelMedium) }
             }
         },
-        confirmButton = { TextButton(onClick = { send() }) { Text(stringResource(R.string.send)) } },
+        confirmButton = { TextButton(onClick = onConfirm, enabled = !draft.saving) { Text(stringResource(if (save) R.string.save else R.string.send)) } },
         dismissButton = { TextButton(onClick = { draft.to = null }) { Text(stringResource(R.string.back)) } }
     )
 }

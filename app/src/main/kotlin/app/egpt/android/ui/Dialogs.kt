@@ -32,6 +32,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.egpt.android.AppViewModel
+import app.egpt.android.data.NotesSync
+import app.egpt.android.share.ShareDest
+import app.egpt.android.share.ShareDests
+import app.egpt.android.share.ShareTo
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 
 /** Pick a node (when there are several), then a being, then its own chat or one of its groups. */
 @Composable
@@ -123,6 +129,7 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     val pairing by vm.nodes.collectAsState()
     val s = shared ?: return
     val draft = vm.shareDraft
+    val ctx = LocalContext.current
     // Kept over a rotation; written when the dialog goes away, is replaced by another share, or the app stops, not only on the buttons.
     var note by rememberSaveable(s) { mutableStateOf("") }
     val noteable = s.logged > 0 && s.at != null
@@ -131,9 +138,15 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (noteable) vm.saveLinkNote(s, note) }
     val text = s.text.orEmpty()
     val isLink = s.uris.isEmpty() && LinkCleaner.urls(text).isNotEmpty()
+    val synced = remember(pairing) { NotesSync.syncNodes(ctx).isNotEmpty() }
+    val notable = ShareDests.notable(s.uris.isNotEmpty(), s.text, synced)
+    if (!draft.picking && draft.to?.dest == ShareDest.Notes) {
+        NoteStep(s, draft, ShareTo(ShareDest.Notes), onConfirm = { vm.saveShareNote(s) })
+        return
+    }
     if (draft.picking) {
         ShareDestDialog(
-            vm, s, links = !draft.direct && (isLink || s.logged > 0), notes = s.uris.isEmpty() && text.isNotBlank(),
+            vm, s, links = !draft.direct && (isLink || s.logged > 0), notes = notable,
             onLinks = { draft.picking = false; close() },
             onNote = { draft.picking = false; onNewNote(vm.newNoteFromShare(text)) },
             onDismiss = { if (draft.direct) close() else { draft.picking = false; draft.group = null; draft.to = null } }
@@ -170,6 +183,10 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                     },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 ) { Text(stringResource(R.string.share_send_to)) }
+                if (s.uris.isNotEmpty() && notable) OutlinedButton(
+                    onClick = { vm.rememberShareDest(ShareDest.Notes.key); draft.to = ShareTo(ShareDest.Notes) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(R.string.share_save_note)) }
                 if (isLink) {
                     TextButton(onClick = { vm.copyText(text); close() }) { Text(stringResource(R.string.copy)) }
                     TextButton(onClick = { vm.shareText(text); close() }) { Text(stringResource(R.string.share_again)) }

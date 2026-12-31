@@ -18,7 +18,7 @@ class EgptApp : Application() {
             val waiting = app.egpt.android.data.VoiceStore.pending(this).filter { !it.sendable }
             if (waiting.isNotEmpty()) app.egpt.android.notify.Notifier.ensureChannels(this)
             waiting.forEach {
-                if (it.failed.isNotEmpty()) app.egpt.android.notify.Notifier.voiceFailed(this, it.clientId, it.label, it.failed)
+                if (it.failed.isNotEmpty()) app.egpt.android.notify.Notifier.voiceFailed(this, it.clientId, it.label, it.failed, it.isNoteFile)
                 else app.egpt.android.notify.Notifier.voiceHeld(this, it.clientId, it.label)
             }
         } catch (_: Exception) {}
