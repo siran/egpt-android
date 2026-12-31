@@ -352,13 +352,14 @@ object Notifier {
         post(ctx, voiceNotifId(clientId), n)
     }
 
-    /** The node refused a voice note for good (4xx other than 408/429). */
-    fun voiceFailed(ctx: Context, clientId: String, label: String, reason: String) {
+    /** The node refused a voice note, or a note's file, for good (4xx other than 408/429). */
+    fun voiceFailed(ctx: Context, clientId: String, label: String, reason: String, noteFile: Boolean = false) {
         ensureChannels(ctx)
+        val title = if (noteFile) Lang.str(ctx, R.string.note_file_failed, reason) else Lang.str(ctx, R.string.voice_failed, label, reason)
         val n = NotificationCompat.Builder(ctx, CH_VOICE)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(Lang.str(ctx, R.string.voice_failed, label, reason))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(Lang.str(ctx, R.string.voice_failed, label, reason)))
+            .setContentTitle(title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(title))
             .setAutoCancel(false)
             .addAction(voiceAction(ctx, app.egpt.android.voice.VoiceActionReceiver.ACTION_DELETE, clientId, Lang.str(ctx, R.string.delete)))
             .build()

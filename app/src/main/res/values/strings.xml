@@ -323,6 +323,18 @@
     <string name="share_note_hint">Add a note</string>
     <string name="share_links">Links</string>
     <string name="share_notes">New note</string>
+    <string name="share_save_note">Save as a note</string>
+    <string name="share_send_or_save">Send or save</string>
+    <string name="share_note_saved">Saved to Notes</string>
+    <string name="note_file_failed">Couldn\'t attach a file to its note: %1$s</string>
+    <plurals name="note_photos">
+        <item quantity="one">Photo</item>
+        <item quantity="other">Photos</item>
+    </plurals>
+    <plurals name="note_files">
+        <item quantity="one">File</item>
+        <item quantity="other">Files</item>
+    </plurals>
     <string name="share_groups">Groups</string>
     <string name="share_recent">Recent</string>
     <string name="share_search">Search groups and beings</string>

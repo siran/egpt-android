@@ -48,6 +48,32 @@ class VoiceQueueTest {
         assertEquals(listOf("early", "late"), sends)
     }
 
+    private fun file(id: String, note: String, at: Long) = item(id, at = at).copy(noteId = note, name = "$id.png")
+
+    @Test fun aRefusedFileHoldsBackTheLaterFilesOfItsNoteOnly() = runBlocking {
+        val tried = ArrayList<String>(); val deleted = ArrayList<String>()
+        VoiceQueue.drain(
+            listOf(file("a", "note-one", 1), file("b", "note-one", 2), file("c", "note-two", 3), item("v", at = 4)), "n1",
+            { tried.add(it.clientId); if (it.clientId == "a") throw ApiException(503, "no") }, { deleted.add(it.clientId) }
+        )
+        assertEquals(listOf("a", "c", "v"), tried)
+        assertEquals(listOf("c", "v"), deleted)
+    }
+
+    @Test fun aRetryOfSeveralFilesSendsOnlyThoseStillWaitingInOrder() = runBlocking {
+        val queue = mutableListOf(file("c", "note-one", 3), file("a", "note-one", 1), file("b", "note-one", 2))
+        val tried = ArrayList<String>()
+        var down = true
+        suspend fun flush() = VoiceQueue.drain(
+            queue.toList(), "n1", { tried.add(it.clientId); if (down && it.clientId == "b") throw IOException("down") }, { queue.remove(it) }
+        )
+        flush()
+        down = false
+        flush()
+        assertEquals(listOf("a", "b", "b", "c"), tried)
+        assertTrue(queue.isEmpty())
+    }
+
     @Test fun heldIsSkippedUntilReleased() = runBlocking {
         val sends = ArrayList<String>()
         val held = item("a").copy(held = true)

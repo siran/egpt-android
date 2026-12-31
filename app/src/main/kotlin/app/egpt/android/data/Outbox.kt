@@ -9,6 +9,7 @@ import app.egpt.android.net.ChatInfo
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notify.Diag
 import app.egpt.android.notify.Notifier
+import app.egpt.android.share.ShareNote
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
@@ -71,25 +72,33 @@ object OutboxSender {
             voice, node.id,
             send = { v ->
                 val f = VoiceStore.audio(ctx, v)
-                if (v.isNotes) sendToNotes(ctx, api, v, f)
+                if (v.isNoteFile) attachToNote(ctx, api, v, f)
+                else if (v.isNotes) sendToNotes(ctx, api, v, f)
                 else api.upload(v.chatId, v.fileName, v.mime, f.length(), "", v.clientId, { f.inputStream() }, voice = true) {}
             },
             onSent = { v ->
                 VoiceStore.delete(ctx, v)
                 if (v.isNotes) notesSent = true
                 else Notifier.outboxSent(ctx, v.clientId, v.label, Lang.str(ctx, R.string.voice_note))
-                Diag.log(ctx, "outbox: sent voice note to ${v.label} on ${v.nodeName}")
+                Diag.log(ctx, "outbox: sent ${if (v.isNoteFile) "a note's file" else "voice note"} to ${v.label} on ${v.nodeName}")
             },
-            onRefused = { v, e -> Diag.log(ctx, "outbox: ${v.label} refused voice note: ${e.message}") },
+            onRefused = { v, e -> Diag.log(ctx, "outbox: ${v.label} refused ${if (v.isNoteFile) "a note's file" else "voice note"}: ${e.message}") },
             onFailed = { v, why ->
                 VoiceStore.markFailed(ctx, v, why)
-                Notifier.voiceFailed(ctx, v.clientId, v.label, why)
-                Diag.log(ctx, "outbox: voice note to ${v.label} permanently refused: $why")
+                Notifier.voiceFailed(ctx, v.clientId, v.label, why, v.isNoteFile)
+                Diag.log(ctx, "outbox: ${if (v.isNoteFile) "a note's file" else "voice note"} to ${v.label} permanently refused: $why")
             }
         ).also { if (it.stoppedOnIo) Diag.log(ctx, "outbox: ${node.nodeName} not answering, will retry voice") }
         if (notesSent) try { NotesSync.syncAll(ctx) } catch (_: Exception) {}
         Unit
     }
+
+    /** A file of a note made from a share; the note's text was saved on the phone when the share was. */
+    private suspend fun attachToNote(ctx: Context, api: NodeApi, v: VoiceItem, f: java.io.File) =
+        ShareNote.attachOnce(
+            v.noteId, v.name, sync = { NotesSync.syncAll(ctx) }, body = { NotesStore.get(ctx).get(v.noteId)?.text },
+            attach = { api.noteFile(v.noteId, v.name, v.mime, f.length()) { f.inputStream() } }
+        )
 
     /**
      * A voice note for the Notes: a section of that day's diary note, with the audio attached. Steps, each kept in the sidecar once

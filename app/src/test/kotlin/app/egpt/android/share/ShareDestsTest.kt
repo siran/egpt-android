@@ -42,6 +42,16 @@ class ShareDestsTest {
         assertEquals(listOf("c", "f", "e", "d", "b"), k)
     }
 
+    @Test fun filesOfferTheNotesWhereTheyCanBeKeptAndTextAsBefore() {
+        assertTrue(ShareDests.notable(true, null, true))
+        assertTrue(ShareDests.notable(true, "look", true))
+        assertFalse(ShareDests.notable(true, "look", false))
+        assertTrue(ShareDests.notable(false, "look", false))
+        assertFalse(ShareDests.notable(false, " ", true))
+        val keys = listOf(ShareDest.Notes.key)
+        assertEquals(listOf(ShareDest.Notes), ShareDests.recents(keys, emptyList(), emptyList(), false, ShareDests.notable(true, null, true)))
+    }
+
     @Test fun encodeDecodeRoundTrip() {
         val k = listOf("links", ShareDests.groupKey(group("c|1", "T", 1)))
         assertEquals(k, ShareDests.decode(ShareDests.encode(k)))

@@ -318,6 +318,18 @@
     <string name="share_note_hint">Añadir una nota</string>
     <string name="share_links">Enlaces</string>
     <string name="share_notes">Nota nueva</string>
+    <string name="share_save_note">Guardar como nota</string>
+    <string name="share_send_or_save">Enviar o guardar</string>
+    <string name="share_note_saved">Guardado en Notas</string>
+    <string name="note_file_failed">No se pudo adjuntar un archivo a su nota: %1$s</string>
+    <plurals name="note_photos">
+        <item quantity="one">Foto</item>
+        <item quantity="other">Fotos</item>
+    </plurals>
+    <plurals name="note_files">
+        <item quantity="one">Archivo</item>
+        <item quantity="other">Archivos</item>
+    </plurals>
     <string name="share_groups">Grupos</string>
     <string name="share_recent">Recientes</string>
     <string name="share_search">Buscar grupos y asistentes</string>
