@@ -4,15 +4,12 @@ import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.MutableContextWrapper
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
-import android.provider.MediaStore
-import androidx.core.content.FileProvider
 import java.io.File
 import android.speech.tts.TextToSpeech
 import java.util.Locale
@@ -39,6 +36,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
+import app.egpt.android.media.CameraCapture
 import app.egpt.android.media.PhotoOriginal
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.activity.result.contract.ActivityResultContracts
@@ -634,15 +632,14 @@ class WebHolder(
 
     /** The camera's photo, its location removed unless "Keep photo location" is on; if that fails, nothing is attached. */
     private fun deliverCapture(cb: ValueCallback<Array<Uri>>, resultCode: Int, shot: File) {
-        if (resultCode != Activity.RESULT_OK || shot.length() == 0L) {
-            shot.delete()
+        if (!CameraCapture.taken(resultCode, shot)) {
             cb.onReceiveValue(null)
             return
         }
         scope.launch {
             val out: Array<Uri>? = try {
-                if (!UiPrefs.keepPhotoLocation(appContext)) withContext(Dispatchers.IO) { PhotoOriginal.stripLocation(shot) }
-                arrayOf(captureUri(shot))
+                CameraCapture.stripLocation(appContext, shot)
+                arrayOf(CameraCapture.uri(appContext, shot))
             } catch (e: Exception) {
                 Diag.log(appContext, "camera: ${e.javaClass.simpleName}: ${e.message}")
                 shot.delete()
@@ -653,8 +650,6 @@ class WebHolder(
         }
     }
 
-    private fun captureUri(file: File): Uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.files", file)
-
     /** Android's photo picker, or what stands in for it on an older phone; no permission needed. */
     private fun galleryIntent(many: Boolean): Intent {
         val request = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
@@ -662,17 +657,11 @@ class WebHolder(
         else ActivityResultContracts.PickVisualMedia().createIntent(appContext, request)
     }
 
-    /** The phone's camera app, writing to our cache; the app holds no CAMERA permission, so none is asked. */
     private fun cameraIntent(): Intent {
-        val dir = File(appContext.cacheDir, "camera").apply { mkdirs() }
-        val old = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-        dir.listFiles()?.forEach { if (it.lastModified() < old) it.delete() }
-        val file = File(dir, "IMG_${System.currentTimeMillis()}.jpg")
-        val uri = captureUri(file)
+        val file = CameraCapture.newFile(appContext)
+        val intent = CameraCapture.intent(appContext, file)
         captureFile = file
-        return Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            .apply { clipData = ClipData.newRawUri("", uri) }
+        return intent
     }
 
     /** Every file picked: several come in the clip data. */

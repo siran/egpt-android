@@ -14,7 +14,12 @@ object NoteMerge {
         val m = Change.of(base, mine)
         val t = Change.of(base, theirs)
         val bothInsertAtOnePoint = m.start == m.end && t.start == t.end && m.start == t.start
-        if (bothInsertAtOnePoint) return base.substring(0, m.start) + t.text + m.text + base.substring(m.start)
+        if (bothInsertAtOnePoint) {
+            // Typing that goes on with a line stays on it, before the lines the store took in (a picture's link).
+            val mineFirst = t.text.startsWith("\n") && !m.text.startsWith("\n")
+            val joined = if (mineFirst) m.text + t.text else t.text + m.text
+            return base.substring(0, m.start) + joined + base.substring(m.start)
+        }
         val apart = m.end <= t.start || t.end <= m.start
         if (!apart) return null
         val (first, second) = if (m.start <= t.start) m to t else t to m

@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -35,14 +36,19 @@ import app.egpt.android.AppViewModel
 import app.egpt.android.R
 import app.egpt.android.data.NotesSync
 import app.egpt.android.media.PhotoOriginal
+import app.egpt.android.media.CameraCapture
 import app.egpt.android.net.NodeApi
 import app.egpt.android.notes.Ed
 import app.egpt.android.notes.EditHistory
 import app.egpt.android.notes.EditorLogic
+import app.egpt.android.notify.Diag
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.io.File
 
 /** The editor's text, selection and undo history; the editing rules themselves are in [EditorLogic] and [EditHistory]. */
 class EditorState(initial: String = "", private val lists: Boolean = true) {
@@ -120,13 +126,15 @@ private fun ToolButton(label: String, description: String, enabled: Boolean = tr
     }
 }
 
-/** Undo, redo and the markdown buttons; [onImage] null leaves the image button out, [markdown] false all but undo and redo. */
+/** Undo, redo and the markdown buttons; [onImage] and [onCamera] null leave their buttons out, [markdown] false all but undo and redo. */
 @Composable
-fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = false, modifier: Modifier = Modifier, markdown: Boolean = true) {
+fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = false, modifier: Modifier = Modifier, markdown: Boolean = true, onCamera: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
         ToolButton("\u21B6", stringResource(R.string.editor_undo), st.canUndo) { st.undo() }
         ToolButton("\u21B7", stringResource(R.string.editor_redo), st.canRedo) { st.redo() }
         if (!markdown) return@Row
+        if (onImage != null) ToolButton(AppIcons.Image, stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
+        if (onCamera != null) ToolButton(AppIcons.Camera, stringResource(R.string.editor_camera), enabled = !imageBusy) { onCamera() }
         ToolButton("B", stringResource(R.string.editor_bold), bold = true) { st.apply { EditorLogic.wrap(it, "**") } }
         ToolButton("I", stringResource(R.string.editor_italic), italic = true) { st.apply { EditorLogic.wrap(it, "*") } }
         ToolButton("H", stringResource(R.string.editor_heading), bold = true) { st.apply { EditorLogic.heading(it) } }
@@ -135,40 +143,84 @@ fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = 
         ToolButton("\u2610", stringResource(R.string.editor_checkbox)) { st.apply { EditorLogic.list(it, EditorLogic.Kind.Check) } }
         ToolButton(AppIcons.Link, stringResource(R.string.editor_link)) { st.apply { EditorLogic.link(it) } }
         ToolButton("<>", stringResource(R.string.editor_code)) { st.apply { EditorLogic.wrap(it, "`") } }
-        if (onImage != null) ToolButton(AppIcons.Image, stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
     }
 }
 
-/** The image picker for a note; [launch] opens it and [busy] is true while the picture goes up. */
-class ImageInsert(val launch: () -> Unit, val busy: Boolean)
+/** The text a note takes a picture with: a blank editor gets the saved text back, or [fallback] for a note with none. */
+internal fun textForPicture(editor: String, stored: String?, fallback: String): String =
+    editor.ifBlank { stored?.takeIf { it.isNotBlank() } ?: fallback }
+
+/** The picture buttons of a note: [launch] picks one, [camera] takes one; [busy] is true while a picked one goes up. */
+class ImageInsert(val launch: () -> Unit, val camera: () -> Unit, val busy: Boolean)
 
 /**
  * Picking an image saves the note ([ensureSaved] gives its id), syncs it so the home node has it, attaches the picture as a note
- * file and syncs again. The node adds the image link to the end of the note itself, so nothing is inserted here: the node's
- * text replaces the editor's when the sync brings it.
+ * file and syncs again. A taken photo exists nowhere else, so it goes through the outbox instead, which retries; [save] stores
+ * the typed text before the camera opens. The node adds the image link to the end of the note itself, so nothing is inserted
+ * here: the node's text replaces the editor's when the sync brings it.
  */
 @Composable
-fun rememberImageInsert(vm: AppViewModel, st: EditorState, ensureSaved: () -> String?): ImageInsert {
+fun rememberImageInsert(vm: AppViewModel, st: EditorState, save: () -> Unit, ensureSaved: () -> String?): ImageInsert {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        val id = if (uri != null) ensureSaved() else null
-        if (uri != null && id != null) {
-            busy = true
-            scope.launch {
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (NotesSync.syncNodes(ctx).isEmpty()) {
+            vm.info.value = Lang.str(ctx, R.string.editor_image_failed, Lang.str(ctx, R.string.pair_to_send_notes))
+            return@rememberLauncherForActivityResult
+        }
+        val id = ensureSaved() ?: return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) { uploadNoteImage(ctx, id, uri) }
+                vm.notes.get(id)?.text?.let { st.replaceText(it) }
+            } catch (e: Exception) {
+                vm.info.value = Lang.str(ctx, R.string.editor_image_failed, e.message ?: e.javaClass.simpleName)
+            } finally {
+                busy = false
+            }
+        }
+    }
+    // Saved with the screen: the camera app often gets our process killed.
+    var shot by rememberSaveable { mutableStateOf<String?>(null) }
+    val capture = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val file = shot?.let(::File) ?: return@rememberLauncherForActivityResult
+        shot = null
+        if (!CameraCapture.taken(r.resultCode, file)) return@rememberLauncherForActivityResult
+        // Finishes even if the editor is left meanwhile.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            withContext(NonCancellable) {
                 try {
-                    withContext(Dispatchers.IO) { uploadNoteImage(ctx, id, uri) }
-                    vm.notes.get(id)?.text?.let { st.replaceText(it) }
+                    CameraCapture.stripLocation(ctx, file)
+                    if (NotesSync.syncNodes(ctx).isEmpty()) vm.info.value = Lang.str(ctx, R.string.pair_to_send_notes)
+                    else ensureSaved()?.let { vm.attachPhoto(it, file) }
                 } catch (e: Exception) {
-                    vm.info.value = Lang.str(ctx, R.string.editor_image_failed, e.message ?: e.javaClass.simpleName)
-                } finally {
-                    busy = false
+                    Diag.log(ctx, "camera: ${e.javaClass.simpleName}: ${e.message}")
+                    file.delete()
+                    vm.error.value = Lang.str(ctx, R.string.camera_attach_failed)
                 }
             }
         }
     }
-    return ImageInsert({ pick.launch("image/*") }, busy)
+    val camera = camera@{
+        if (NotesSync.syncNodes(ctx).isEmpty()) {
+            vm.info.value = Lang.str(ctx, R.string.pair_to_send_notes)
+            return@camera
+        }
+        save()
+        val file = CameraCapture.newFile(ctx)
+        try {
+            shot = file.path
+            capture.launch(CameraCapture.intent(ctx, file))
+        } catch (e: Exception) {
+            shot = null
+            file.delete()
+            vm.error.value = Lang.str(ctx, R.string.cannot_open, e.message ?: e.javaClass.simpleName)
+        }
+    }
+    return ImageInsert({ pick.launch("image/*") }, camera, busy)
 }
 
 private suspend fun uploadNoteImage(ctx: Context, noteId: String, uri: Uri) {

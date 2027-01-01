@@ -350,6 +350,8 @@
     <string name="editor_link">Enlace</string>
     <string name="editor_code">Código</string>
     <string name="editor_image">Insertar imagen</string>
+    <string name="editor_camera">Tomar una foto</string>
+    <string name="camera_note_waiting">Foto guardada. Se añadirá a la nota cuando responda el nodo principal.</string>
     <string name="editor_image_uploading">Subiendo imagen…</string>
     <string name="editor_image_failed">No se pudo añadir la imagen: %1$s</string>
     <string name="editor_image_offline">El nodo principal no responde; la nota debe sincronizarse antes de añadir una imagen.</string>

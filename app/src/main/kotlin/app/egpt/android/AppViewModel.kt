@@ -1086,13 +1086,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val id = notes.save(null, ShareNote.body(draft.note, s.text.orEmpty(), ctx.resources.getQuantityString(fallback, files.size)))
                 val now = System.currentTimeMillis()
                 files.forEachIndexed { i, f ->
-                    VoiceStore.enqueue(
-                        ctx, copies[i],
-                        VoiceItem(
-                            node.id, NOTES_CHAT, str(R.string.tab_notes), UUID.randomUUID().toString(), f.mime, now + i,
-                            node.nodeName, noteId = id, name = names[i]
-                        )
-                    )
+                    VoiceStore.enqueue(ctx, copies[i], noteFile(node, id, names[i], f.mime, now + i))
                 }
                 if (shared.value === s) share(null)
                 info.value = str(R.string.share_note_saved)
@@ -1104,6 +1098,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 draft.saving = false
                 copies.forEach { it.delete() }
             }
+        }
+    }
+
+    private fun noteFile(node: Pairing, noteId: String, name: String, mime: String, createdAt: Long) = VoiceItem(
+        node.id, NOTES_CHAT, str(R.string.tab_notes), UUID.randomUUID().toString(), mime, createdAt,
+        node.nodeName, noteId = noteId, name = name
+    )
+
+    /** A photo just taken for a note: kept in the outbox until the home node takes it, so none is lost offline. */
+    fun attachPhoto(noteId: String, photo: File) {
+        val node = NotesSync.syncNodes(ctx).firstOrNull() ?: return
+        val item = noteFile(node, noteId, photo.name, "image/jpeg", System.currentTimeMillis())
+        VoiceStore.enqueue(ctx, photo, item)
+        viewModelScope.launch {
+            try { OutboxSender.flush(ctx, node) } catch (e: Exception) { Diag.log(ctx, "note photo: ${e.message}") }
+            if (VoiceStore.isPending(ctx, item.clientId)) info.value = str(R.string.camera_note_waiting)
         }
     }
 
