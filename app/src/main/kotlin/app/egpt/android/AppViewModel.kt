@@ -56,8 +56,6 @@ import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
-import app.egpt.android.links.LinkDisplay
-import app.egpt.android.links.LinkGroup
 import app.egpt.android.links.LinkNoteEdit
 import app.egpt.android.links.LinkNoteTarget
 import app.egpt.android.links.LinksLog
@@ -920,10 +918,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         info.value = str(R.string.copied)
     }
 
-    /** A saved link to a being or a group, its note filled in: straight to the destinations. */
-    fun sendLink(g: LinkGroup) {
-        share(Shared(g.url, emptyList()))
-        shareDraft.note = LinkDisplay.note(g)
+    /** A saved link to a being or a group, [note] filled in: straight to the destinations. */
+    fun sendLink(url: String, note: String) {
+        share(Shared(url, emptyList()))
+        shareDraft.note = note
         shareDraft.direct = true
         shareDraft.picking = true
     }

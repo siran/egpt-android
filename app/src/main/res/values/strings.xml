@@ -168,6 +168,7 @@
     <string name="link_note_add">Add note</string>
     <string name="link_note_edit">Edit note</string>
     <string name="link_note">Note: %1$s</string>
+    <string name="link_only">Only the link</string>
     <string name="crashed_last">The app crashed last time</string>
     <string name="crash_copy_hint">Copy the trace and send it along. Your notes and paired nodes are untouched.</string>
     <string name="continue_">Continue</string>

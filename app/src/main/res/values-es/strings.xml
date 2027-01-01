@@ -168,6 +168,7 @@
     <string name="link_note_add">Añadir nota</string>
     <string name="link_note_edit">Editar nota</string>
     <string name="link_note">Nota: %1$s</string>
+    <string name="link_only">Solo el enlace</string>
     <string name="crashed_last">La app se cerró con un error la última vez</string>
     <string name="crash_copy_hint">Copia el detalle del error y mándalo. Tus notas y servidores vinculados no se han tocado.</string>
     <string name="continue_">Continuar</string>

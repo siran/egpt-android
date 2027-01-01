@@ -181,7 +181,7 @@ class ScreenshotTest {
         link("https://weather.example.com/week", "The week ahead", at(12, 2, 9, 36), source = "Chrome", sent = "Family · whatsapp.1")
     )
     private val linkChats = listOf(LinkChat("a", "Robin"), LinkChat("b", "Ride Club"), LinkChat("c", "Family"))
-    private val noLinkActions = LinkActions({}, {}, {}, {}, {}, {})
+    private val noLinkActions = LinkActions({}, {}, { _, _ -> }, {}, { _, _ -> }, {})
 
     @Composable
     private fun linksScreen(unfolded: String? = null, query: String = "", onlyKey: String? = null) =
@@ -190,6 +190,7 @@ class ScreenshotTest {
     @Test fun links() {
         shoot("links") { linksScreen() }
         shoot("links-unfolded", looks.take(1)) { linksScreen(links[1].url, "soup", "a") }
+        shoot("links-pick", looks.take(1)) { NotePickItems(links[1].copy(notes = listOf("dinner this week", "ask Robin for the lentils"))) {} }
     }
 
     private fun picture(): Bitmap {
