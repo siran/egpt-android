@@ -118,6 +118,7 @@
     <string name="heartbeats">Tareas programadas</string>
     <string name="scripts">Scripts</string>
     <string name="paired_phones">Teléfonos vinculados</string>
+    <string name="voice_buttons">Botones de voz</string>
     <string name="unpair_title">¿Desvincular %1$s?</string>
     <string name="this_node">este servidor</string>
     <string name="unpair_text">Se quita la clave de este teléfono. Para anularla en el servidor, usa /devices revoke.</string>

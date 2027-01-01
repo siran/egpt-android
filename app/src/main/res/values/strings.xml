@@ -118,6 +118,7 @@
     <string name="heartbeats">Heartbeats</string>
     <string name="scripts">Scripts</string>
     <string name="paired_phones">Paired phones</string>
+    <string name="voice_buttons">Voice buttons</string>
     <string name="unpair_title">Unpair %1$s?</string>
     <string name="this_node">this node</string>
     <string name="unpair_text">The token is removed from this device. Revoke it on the node with /devices revoke.</string>

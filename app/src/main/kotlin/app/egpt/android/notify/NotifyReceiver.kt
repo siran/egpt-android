@@ -37,14 +37,16 @@ class NotifyReceiver : BroadcastReceiver() {
                 val nid = intent.getIntExtra("nid", 0)
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
+                    var failed = false
                     val body = try {
                         val p = PairingStore(context).get(chat.nodeId) ?: throw IllegalStateException("Node no longer paired")
                         if (NodeApi(p.url, p.token).answerPending(askChat, askId, answer)) Lang.str(context, R.string.ask_answered, answer)
                         else Lang.str(context, R.string.ask_gone)
                     } catch (e: Exception) {
+                        failed = true
                         Lang.str(context, R.string.ask_failed, describeError(e))
                     }
-                    Notifier.showReply(context, chat, nid, false, body)
+                    Notifier.showReply(context, chat, nid, false, body, failed, answered = !failed)
                     pending.finish()
                 }
             }
@@ -55,14 +57,16 @@ class NotifyReceiver : BroadcastReceiver() {
                 val summary = intent.getBooleanExtra("summary", false)
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.IO).launch {
+                    var failed = false
                     val body = try {
                         val p = PairingStore(context).get(chat.nodeId) ?: throw IllegalStateException("Node no longer paired")
                         NodeApi(p.url, p.token).send(chat.id, text, UUID.randomUUID().toString())
                         Lang.str(context, R.string.you_said, text)
                     } catch (e: Exception) {
+                        failed = true
                         Lang.str(context, R.string.reply_failed, describeError(e))
                     }
-                    Notifier.showReply(context, chat, nid, summary, body)
+                    Notifier.showReply(context, chat, nid, summary, body, failed)
                     pending.finish()
                 }
             }

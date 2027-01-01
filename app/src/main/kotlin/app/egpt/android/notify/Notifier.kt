@@ -3,6 +3,7 @@ package app.egpt.android.notify
 import app.egpt.android.ui.Lang
 import app.egpt.android.R
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationChannelGroup
 import android.app.NotificationManager
@@ -11,7 +12,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import android.os.PowerManager
+import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import android.os.Build
 import androidx.core.app.NotificationCompat
@@ -39,6 +42,11 @@ const val ACTION_ANSWER = "app.egpt.android.ANSWER"
 const val EXTRA_ASK_CHAT = "egpt_ask_chat"
 const val EXTRA_ASK_ID = "egpt_ask_id"
 const val EXTRA_ASK_ANSWER = "egpt_ask_answer"
+// On a message notification itself, so it can be cleared after a process restart.
+private const val SHOWN_NODE = "egpt_shown_node"
+private const val SHOWN_CHAT = "egpt_shown_chat"
+private const val SHOWN_TS = "egpt_shown_ts"
+private const val SHOWN_KEEP = "egpt_shown_keep"
 
 data class ChatRef(
     val id: String, val title: String, val being: String, val emoji: String,
@@ -138,7 +146,9 @@ object Notifier {
         ).build()
     }
 
-    private fun builder(ctx: Context, chat: ChatRef, id: Int, summary: Boolean, ask: Ask? = null): NotificationCompat.Builder {
+    private fun builder(
+        ctx: Context, chat: ChatRef, id: Int, summary: Boolean, ts: Long, keep: Boolean, ask: Ask? = null
+    ): NotificationCompat.Builder {
         val reply = PendingIntent.getBroadcast(
             ctx, id, extras(Intent(ctx, NotifyReceiver::class.java).setAction(ACTION_REPLY), chat, id, summary),
             PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
@@ -158,6 +168,16 @@ object Notifier {
             .setAutoCancel(true)
             .setGroup(group(chat))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .addExtras(Bundle().apply {
+                putString(SHOWN_NODE, chat.nodeId)
+                putString(SHOWN_CHAT, chat.id)
+                putString("title", chat.title)
+                putString("being", chat.being)
+                putString("emoji", chat.emoji)
+                putString("nodeName", chat.nodeName)
+                putLong(SHOWN_TS, ts)
+                putBoolean(SHOWN_KEEP, keep)
+            })
         val buttons = if (ask != null && !summary) AskButtons.of(ask, Lang.str(ctx, R.string.ask_yes), Lang.str(ctx, R.string.ask_no)) else emptyList()
         if (ask == null || buttons.isEmpty()) return b.addAction(replyAction).addAction(0, Lang.str(ctx, R.string.mute_chat), mute)
         buttons.forEach { b.addAction(answerAction(ctx, chat, id, ask, it)) }
@@ -170,12 +190,23 @@ object Notifier {
         try { nm.notify(id, n) } catch (_: SecurityException) {}
     }
 
-    private fun postSummary(ctx: Context, chat: ChatRef) {
+    /** This app's message notifications now showing. */
+    private fun showing(ctx: Context): List<StatusBarNotification> = try {
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.notification.extras.getString(SHOWN_CHAT) != null }
+    } catch (_: Exception) { emptyList() }
+
+    private val StatusBarNotification.ts get() = notification.extras.getLong(SHOWN_TS)
+    private val StatusBarNotification.keep get() = notification.extras.getBoolean(SHOWN_KEEP)
+    private val StatusBarNotification.isSummary get() = notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+
+    /** [ts]: the newest message's. [keep]: it says a failure. */
+    private fun postSummary(ctx: Context, chat: ChatRef, ts: Long, keep: Boolean) {
         val l = lines[chat.key] ?: return
         val id = summaryId(chat)
         val style = NotificationCompat.InboxStyle().setSummaryText(chat.title)
         l.forEach { style.addLine(it) }
-        val n = builder(ctx, chat, id, true)
+        val n = builder(ctx, chat, id, true, ts, keep)
             .setContentText(l.last())
             .setStyle(style)
             .setNumber(l.size)
@@ -197,7 +228,7 @@ object Notifier {
     fun show(ctx: Context, chat: ChatRef, m: Message, ask: Ask? = null) {
         val text = preview(chat, m)
         val id = chat.key.hashCode() * 31 + (m.seq.toInt() + 1)
-        val n = builder(ctx, chat, id, false, ask)
+        val n = builder(ctx, chat, id, false, m.ts, ask != null, ask)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setWhen(if (m.ts > 0) m.ts else System.currentTimeMillis())
@@ -205,8 +236,9 @@ object Notifier {
             .build()
         ids.getOrPut(chat.key) { mutableSetOf() }.add(id)
         remember(chat, text)
+        val summary = showing(ctx).firstOrNull { it.id == summaryId(chat) }
         post(ctx, id, n)
-        postSummary(ctx, chat)
+        postSummary(ctx, chat, maxOf(m.ts, summary?.ts ?: 0L), summary?.keep == true)
     }
 
     /** Background-work status: quiet while running, with sound when done. Tapping opens the chat. */
@@ -374,17 +406,61 @@ object Notifier {
         NotificationManagerCompat.from(ctx).cancel(("work-run:" + chat.key).hashCode())
     }
 
-    /** After a reply, show it on the notification that carried the reply box. */
+    /**
+     * After a reply, show it on the notification that carried the reply box. A [failed] one is kept when the chat is read
+     * elsewhere; so is a question, unless [answered].
+     */
     @Synchronized
-    fun showReply(ctx: Context, chat: ChatRef, nid: Int, summary: Boolean, body: String) {
+    fun showReply(ctx: Context, chat: ChatRef, nid: Int, summary: Boolean, body: String, failed: Boolean, answered: Boolean = false) {
         remember(chat, body)
+        val now = showing(ctx)
+        val own = now.firstOrNull { it.id == nid }
+        val top = now.firstOrNull { it.id == summaryId(chat) }
         if (!summary) {
-            val n = builder(ctx, chat, nid, false)
+            val n = builder(ctx, chat, nid, false, own?.ts ?: 0L, failed || (!answered && own?.keep == true))
                 .setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setOnlyAlertOnce(true).setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN).build()
             post(ctx, nid, n)
         }
-        postSummary(ctx, chat)
+        postSummary(ctx, chat, top?.ts ?: 0L, top?.keep == true || (summary && failed))
+    }
+
+    /** Chat ids of [nodeId] with message notifications showing. */
+    fun showingChats(ctx: Context, nodeId: String): Set<String> = showing(ctx)
+        .filter { it.notification.extras.getString(SHOWN_NODE) == nodeId }
+        .mapNotNull { it.notification.extras.getString(SHOWN_CHAT) }.toSet()
+
+    /** Read on another device up to [mark]: drops what it covers; newer ones, questions and failures stay. */
+    @Synchronized
+    fun clearRead(ctx: Context, key: String, mark: Mark) {
+        val mine = showing(ctx).filter {
+            val x = it.notification.extras
+            "${x.getString(SHOWN_NODE)}|${x.getString(SHOWN_CHAT)}" == key
+        }
+        val (summaries, children) = mine.partition { it.isSummary }
+        val summary = summaries.firstOrNull()
+        // A summary left alone stands for its newest message.
+        val gone = Seen.read((children.ifEmpty { summaries }).map { Shown(it.id, it.ts, it.keep) }, mark)
+        if (gone.isEmpty()) return
+        val nm = NotificationManagerCompat.from(ctx)
+        val left = children.filter { it.id !in gone }.sortedBy { it.ts }
+        gone.forEach { nm.cancel(it) }
+        ids[key]?.removeAll(gone)
+        if (left.isEmpty()) {
+            if (summary?.keep == true) return
+            summary?.let { nm.cancel(it.id) }
+            ids.remove(key)
+            lines.remove(key)
+        } else if (summary != null) {
+            val x = summary.notification.extras
+            val chat = ChatRef(
+                x.getString(SHOWN_CHAT).orEmpty(), x.getString("title").orEmpty(), x.getString("being").orEmpty(),
+                x.getString("emoji").orEmpty(), x.getString(SHOWN_NODE).orEmpty(), x.getString("nodeName").orEmpty()
+            )
+            lines.remove(key)
+            left.forEach { remember(chat, it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()) }
+            postSummary(ctx, chat, left.last().ts, summary.keep)
+        }
     }
 
     @Synchronized

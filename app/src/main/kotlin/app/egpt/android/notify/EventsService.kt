@@ -34,6 +34,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
@@ -190,12 +191,14 @@ class EventsService : Service() {
         var usePlugins = node.home && !node.guest
         var useNotes = !node.guest && (node.home || node.role.equals("operator", ignoreCase = true))
         var useHealth = PhoneNode.isOperator(node)
+        var useSeen = PhoneNode.isOperator(node)
+        var catchUp: Job? = null
         val judge = judges.getOrPut(id) { HealthJudge(prefs.healthSince("$id.node")) }
         while (scope.isActive) {
             val closed = CompletableDeferred<Int>()
             try {
                 if (!quiet) Diag.log(this, "[${node.nodeName}] connecting, since=${prefs.cursor(id).ifBlank { "(none)" }}")
-                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, plugins = usePlugins, health = useHealth, listener = object : EventSourceListener() {
+                val es = api.openEvents(prefs.cursor(id), notes = useNotes, phone = usePhone, plugins = usePlugins, health = useHealth, seen = useSeen, listener = object : EventSourceListener() {
                     override fun onOpen(eventSource: EventSource, response: Response) {
                         backoff = 1000L
                         quiet = false
@@ -209,6 +212,11 @@ class EventsService : Service() {
                         if (PhoneNode.isTarget(this@EventsService, node)) scope.launch { try { PhoneUpload.flush(this@EventsService) } catch (_: Exception) {} }
                         Diag.log(this@EventsService, "[${node.nodeName}] stream open, HTTP ${response.code}")
                         updateStatus(Lang.str(this@EventsService, R.string.listening))
+                        // Items missed while away are not replayed; the pause lets the backlog post first.
+                        if (useSeen) {
+                            catchUp?.cancel()
+                            catchUp = scope.launch { delay(CATCH_UP_MS); clearSeen(node, null) }
+                        }
                     }
 
                     override fun onEvent(eventSource: EventSource, sseId: String?, type: String?, data: String) {
@@ -243,12 +251,13 @@ class EventsService : Service() {
                 })
                 currents[id] = es
                 val code = try { closed.await() } finally { es.cancel() }
-                if ((useNotes || usePhone || usePlugins || useHealth) && code in 400..499 && code != 401 && code != 404) {
+                if ((useNotes || usePhone || usePlugins || useHealth || useSeen) && code in 400..499 && code != 401 && code != 404) {
                     useNotes = false
                     usePhone = false
                     usePlugins = false
                     useHealth = false
-                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1, ?phone=1, ?plugins=1 and ?health=1")
+                    useSeen = false
+                    Diag.log(this, "[${node.nodeName}] node does not take ?notes=1 (HTTP $code), reconnecting without ?notes=1, ?phone=1, ?plugins=1, ?health=1 and ?seen=1")
                     continue
                 }
                 if (code == 401) {
@@ -322,6 +331,13 @@ class EventsService : Service() {
         var cursor = sseId.orEmpty()
         try {
             val o = JSONObject(data)
+            // Not a message: no cursor, no "last event".
+            if (o.has("seen_changed")) {
+                cursor = ""
+                val s = o.optJSONObject("seen_changed")
+                if (s != null && PhoneNode.isOperator(node)) scope.launch { clearSeen(node, s) }
+                return
+            }
             if (cursor.isBlank()) cursor = o.optString("cursor")
             Diag.event(this, cursor, node.id)
             val c = o.optJSONObject("chat")
@@ -349,6 +365,30 @@ class EventsService : Service() {
             Diag.log(this, "[${node.nodeName}] event skipped: ${t.javaClass.simpleName}: ${t.message}")
         } finally {
             if (cursor.isNotBlank() && cursor != "null") prefs.setCursor(node.id, cursor)
+        }
+    }
+
+    /** Read on another device: [item] is a seen_changed; null asks the node for all its marks. */
+    private suspend fun clearSeen(node: Pairing, item: JSONObject?) {
+        try {
+            var chats = Notifier.showingChats(this, node.id)
+            if (item != null) {
+                val ids = item.optJSONArray("chats")
+                chats = chats intersect (0 until (ids?.length() ?: 0)).map { ids!!.optString(it) }.toSet()
+            }
+            if (chats.isEmpty()) return
+            val api = NodeApi(node.url, node.token)
+            val marks = Seen.marks(if (item != null) item.optJSONObject("marks") else api.seen())
+            val sole = item != null && marks.size == 1
+            // A group's mark is under its conversation, which only /app/chats tells.
+            val conversations = if (!sole && chats.any { it !in marks }) api.chats().associate { it.id to it.conversation } else emptyMap()
+            chats.forEach { id ->
+                Seen.markFor(id, marks, conversations, sole)?.let { Notifier.clearRead(this, "${node.id}|$id", it) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Diag.log(this, "[${node.nodeName}] read marks not applied: ${describeError(e)}")
         }
     }
 
@@ -407,6 +447,7 @@ class EventsService : Service() {
     companion object {
         const val ACTION_STOP = "app.egpt.android.STOP_EVENTS"
         private const val FG_ID = 4242
+        private const val CATCH_UP_MS = 3000L
         @Volatile var running = false
     }
 }
