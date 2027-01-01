@@ -190,7 +190,7 @@ class ScreenshotTest {
     @Test fun links() {
         shoot("links") { linksScreen() }
         shoot("links-unfolded", looks.take(1)) { linksScreen(links[1].url, "soup", "a") }
-        shoot("links-pick", looks.take(1)) { NotePickItems(links[1].copy(notes = listOf("dinner this week", "ask Robin for the lentils"))) {} }
+        shoot("links-pick", looks.take(1)) { NotePickItems(listOf("dinner this week", "ask Robin for the lentils")) {} }
     }
 
     private fun picture(): Bitmap {
