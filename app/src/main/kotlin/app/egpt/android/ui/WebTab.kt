@@ -854,6 +854,7 @@ class WebHolder(
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             allowFileAccess = false
             allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = false   // the chat starts the next audio by itself
         }
         wv.addJavascriptInterface(bridge, "egptNative")
         var failed = false
