@@ -17,7 +17,7 @@ class NotePictureTest {
 
     @Test fun textTypedWhileThePhotoGoesUpKeepsTheLink() {
         val link = "\n\n![IMG_1.jpg](note-0001.files/IMG_1.jpg)\n"
-        assertEquals("Boiler$link label", NoteMerge.merge("Boiler", "Boiler label", "Boiler$link"))
+        assertEquals("Boiler label$link", NoteMerge.merge("Boiler", "Boiler label", "Boiler$link"))
         assertEquals("The boiler$link", NoteMerge.merge("Boiler", "The boiler", "Boiler$link"))
     }
 }

@@ -133,6 +133,8 @@ fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = 
         ToolButton("\u21B6", stringResource(R.string.editor_undo), st.canUndo) { st.undo() }
         ToolButton("\u21B7", stringResource(R.string.editor_redo), st.canRedo) { st.redo() }
         if (!markdown) return@Row
+        if (onImage != null) ToolButton(AppIcons.Image, stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
+        if (onCamera != null) ToolButton(AppIcons.Camera, stringResource(R.string.editor_camera), enabled = !imageBusy) { onCamera() }
         ToolButton("B", stringResource(R.string.editor_bold), bold = true) { st.apply { EditorLogic.wrap(it, "**") } }
         ToolButton("I", stringResource(R.string.editor_italic), italic = true) { st.apply { EditorLogic.wrap(it, "*") } }
         ToolButton("H", stringResource(R.string.editor_heading), bold = true) { st.apply { EditorLogic.heading(it) } }
@@ -141,8 +143,6 @@ fun EditorToolbar(st: EditorState, onImage: (() -> Unit)?, imageBusy: Boolean = 
         ToolButton("\u2610", stringResource(R.string.editor_checkbox)) { st.apply { EditorLogic.list(it, EditorLogic.Kind.Check) } }
         ToolButton(AppIcons.Link, stringResource(R.string.editor_link)) { st.apply { EditorLogic.link(it) } }
         ToolButton("<>", stringResource(R.string.editor_code)) { st.apply { EditorLogic.wrap(it, "`") } }
-        if (onImage != null) ToolButton(AppIcons.Image, stringResource(R.string.editor_image), enabled = !imageBusy) { onImage() }
-        if (onCamera != null) ToolButton(AppIcons.Camera, stringResource(R.string.editor_camera), enabled = !imageBusy) { onCamera() }
     }
 }
 
