@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.egpt.android.data.Pairing
 import app.egpt.android.links.LinkCleaner
+import app.egpt.android.links.LinkDisplay
 import app.egpt.android.target.Recipient
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -189,7 +190,9 @@ fun ShareDialog(vm: AppViewModel, onNewNote: (String) -> Unit) {
                 ) { Text(stringResource(R.string.share_save_note)) }
                 if (isLink) {
                     TextButton(onClick = { vm.copyText(text); close() }) { Text(stringResource(R.string.copy)) }
-                    TextButton(onClick = { vm.shareText(text); close() }) { Text(stringResource(R.string.share_again)) }
+                    NotePick(listOf(note.trim()).filter { it.isNotEmpty() }, { vm.shareText(LinkDisplay.shared(text, it)); close() }) { pick ->
+                        TextButton(onClick = pick) { Text(stringResource(R.string.share_again)) }
+                    }
                 }
                 if (pairing.isEmpty()) {
                     Text(stringResource(R.string.pair_in_settings))

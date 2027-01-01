@@ -171,13 +171,13 @@ private fun LinkRow(g: LinkGroup, unfolded: Boolean, time: String, paired: Boole
             for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)
-            if (paired) NotePick(g, { actions.send(g.url, it) }) { pick ->
+            if (paired) NotePick(g.notes, { actions.send(g.url, it) }) { pick ->
                 Button(onClick = pick, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { actions.open(g.url) }) { Text(stringResource(R.string.open)) }
                 TextButton(onClick = { actions.copy(g.url) }) { Text(stringResource(R.string.copy)) }
-                NotePick(g, { actions.share(g.url, it) }) { pick -> TextButton(onClick = pick) { Text(stringResource(R.string.share)) } }
+                NotePick(g.notes, { actions.share(g.url, it) }) { pick -> TextButton(onClick = pick) { Text(stringResource(R.string.share)) } }
             }
             TextButton(onClick = { actions.note(g.url) }) { Text(stringResource(if (g.notes.isEmpty()) R.string.link_note_add else R.string.link_note_edit)) }
         }
@@ -186,17 +186,17 @@ private fun LinkRow(g: LinkGroup, unfolded: Boolean, time: String, paired: Boole
 
 /** A button that sends the link: it asks which of its notes goes with it, or none; a link without notes goes at once. */
 @Composable
-private fun NotePick(g: LinkGroup, go: (String) -> Unit, button: @Composable (pick: () -> Unit) -> Unit) {
+internal fun NotePick(notes: List<String>, go: (String) -> Unit, button: @Composable (pick: () -> Unit) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     Box {
-        button { if (g.notes.isEmpty()) go("") else choosing = true }
-        DropdownMenu(choosing, { choosing = false }) { NotePickItems(g) { choosing = false; go(it) } }
+        button { if (notes.isEmpty()) go("") else choosing = true }
+        DropdownMenu(choosing, { choosing = false }) { NotePickItems(notes) { choosing = false; go(it) } }
     }
 }
 
 @Composable
-internal fun NotePickItems(g: LinkGroup, pick: (String) -> Unit) {
-    for (n in g.notes.distinct()) DropdownMenuItem(
+internal fun NotePickItems(notes: List<String>, pick: (String) -> Unit) {
+    for (n in notes.distinct()) DropdownMenuItem(
         text = { Text(stringResource(R.string.link_note, n), maxLines = 2, overflow = TextOverflow.Ellipsis) }, onClick = { pick(n) }
     )
     DropdownMenuItem(text = { Text(stringResource(R.string.link_only)) }, onClick = { pick("") })
