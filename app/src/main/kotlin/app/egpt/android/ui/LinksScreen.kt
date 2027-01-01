@@ -93,15 +93,15 @@ fun LinksScreen(vm: AppViewModel) {
         onQuery = { query = it; listState.requestScrollToItem(0) },
         onChip = { c -> onlyKey = if (c.key == onlyKey) null else c.key; onlyLabel = c.label; listState.requestScrollToItem(0) },
         actions = LinkActions(
-            toggle = { open = if (open == it) null else it }, open = vm::openUrl, send = vm::sendLink, copy = vm::copyText, share = vm::shareText,
+            toggle = { open = if (open == it) null else it }, open = vm::openUrl, send = vm::sendLink, copy = vm::copyText, share = { vm.shareText(LinkDisplay.shared(it)) },
             note = { draft = vm.linkNoteTarget(it)?.current.orEmpty(); editing = it }
         )
     )
 }
 
 internal class LinkActions(
-    val toggle: (String) -> Unit, val open: (String) -> Unit, val send: (String) -> Unit, val copy: (String) -> Unit,
-    val share: (String) -> Unit, val note: (String) -> Unit
+    val toggle: (String) -> Unit, val open: (String) -> Unit, val send: (LinkGroup) -> Unit, val copy: (String) -> Unit,
+    val share: (LinkGroup) -> Unit, val note: (String) -> Unit
 )
 
 @Composable
@@ -168,11 +168,11 @@ private fun LinkRow(g: LinkGroup, unfolded: Boolean, time: String, paired: Boole
             for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)
-            if (paired) Button(onClick = { actions.send(g.url) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
+            if (paired) Button(onClick = { actions.send(g) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { actions.open(g.url) }) { Text(stringResource(R.string.open)) }
                 TextButton(onClick = { actions.copy(g.url) }) { Text(stringResource(R.string.copy)) }
-                TextButton(onClick = { actions.share(g.url) }) { Text(stringResource(R.string.share)) }
+                TextButton(onClick = { actions.share(g) }) { Text(stringResource(R.string.share)) }
             }
             TextButton(onClick = { actions.note(g.url) }) { Text(stringResource(if (g.notes.isEmpty()) R.string.link_note_add else R.string.link_note_edit)) }
         }
