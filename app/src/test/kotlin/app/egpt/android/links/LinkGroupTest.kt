@@ -30,10 +30,9 @@ class LinkGroupTest {
 
     private fun groups() = groupLinks(LinksLog.allEntries(listOf("links-2026-12-19" to day19, "links-2026-12-20" to day20), utc))
 
-    @Test fun aLinkIsSharedWithItsNotes() {
-        val g = groups()[0]
-        assertEquals("https://other.com/page", LinkDisplay.shared(g))
-        assertEquals("fake soup\nfor lunch\nhttps://other.com/page", LinkDisplay.shared(g.copy(notes = listOf("fake soup", "for lunch", "fake soup"))))
+    @Test fun aLinkIsSharedWithTheNotePicked() {
+        assertEquals("https://other.com/page", LinkDisplay.shared("https://other.com/page", ""))
+        assertEquals("fake soup\nhttps://other.com/page", LinkDisplay.shared("https://other.com/page", "fake soup"))
     }
 
     @Test fun threeSharesAreOneRow() {

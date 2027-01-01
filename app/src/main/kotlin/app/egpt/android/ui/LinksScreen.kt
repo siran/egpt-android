@@ -4,6 +4,7 @@ import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -93,15 +96,15 @@ fun LinksScreen(vm: AppViewModel) {
         onQuery = { query = it; listState.requestScrollToItem(0) },
         onChip = { c -> onlyKey = if (c.key == onlyKey) null else c.key; onlyLabel = c.label; listState.requestScrollToItem(0) },
         actions = LinkActions(
-            toggle = { open = if (open == it) null else it }, open = vm::openUrl, send = vm::sendLink, copy = vm::copyText, share = { vm.shareText(LinkDisplay.shared(it)) },
+            toggle = { open = if (open == it) null else it }, open = vm::openUrl, send = vm::sendLink, copy = vm::copyText, share = { url, note -> vm.shareText(LinkDisplay.shared(url, note)) },
             note = { draft = vm.linkNoteTarget(it)?.current.orEmpty(); editing = it }
         )
     )
 }
 
 internal class LinkActions(
-    val toggle: (String) -> Unit, val open: (String) -> Unit, val send: (LinkGroup) -> Unit, val copy: (String) -> Unit,
-    val share: (LinkGroup) -> Unit, val note: (String) -> Unit
+    val toggle: (String) -> Unit, val open: (String) -> Unit, val send: (String, String) -> Unit, val copy: (String) -> Unit,
+    val share: (String, String) -> Unit, val note: (String) -> Unit
 )
 
 @Composable
@@ -168,13 +171,33 @@ private fun LinkRow(g: LinkGroup, unfolded: Boolean, time: String, paired: Boole
             for (l in LinkDisplay.shareLines(g)) Text(stringResource(R.string.link_shared, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.sentLines(g)) Text(stringResource(R.string.link_sent, l), style = MaterialTheme.typography.bodySmall)
             for (l in LinkDisplay.gotLines(g)) Text(stringResource(R.string.link_got, l), style = MaterialTheme.typography.bodySmall)
-            if (paired) Button(onClick = { actions.send(g) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
+            if (paired) NotePick(g, { actions.send(g.url, it) }) { pick ->
+                Button(onClick = pick, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { Text(stringResource(R.string.share_send_to)) }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 TextButton(onClick = { actions.open(g.url) }) { Text(stringResource(R.string.open)) }
                 TextButton(onClick = { actions.copy(g.url) }) { Text(stringResource(R.string.copy)) }
-                TextButton(onClick = { actions.share(g) }) { Text(stringResource(R.string.share)) }
+                NotePick(g, { actions.share(g.url, it) }) { pick -> TextButton(onClick = pick) { Text(stringResource(R.string.share)) } }
             }
             TextButton(onClick = { actions.note(g.url) }) { Text(stringResource(if (g.notes.isEmpty()) R.string.link_note_add else R.string.link_note_edit)) }
         }
     }
+}
+
+/** A button that sends the link: it asks which of its notes goes with it, or none; a link without notes goes at once. */
+@Composable
+private fun NotePick(g: LinkGroup, go: (String) -> Unit, button: @Composable (pick: () -> Unit) -> Unit) {
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        button { if (g.notes.isEmpty()) go("") else choosing = true }
+        DropdownMenu(choosing, { choosing = false }) { NotePickItems(g) { choosing = false; go(it) } }
+    }
+}
+
+@Composable
+internal fun NotePickItems(g: LinkGroup, pick: (String) -> Unit) {
+    for (n in g.notes.distinct()) DropdownMenuItem(
+        text = { Text(stringResource(R.string.link_note, n), maxLines = 2, overflow = TextOverflow.Ellipsis) }, onClick = { pick(n) }
+    )
+    DropdownMenuItem(text = { Text(stringResource(R.string.link_only)) }, onClick = { pick("") })
 }
