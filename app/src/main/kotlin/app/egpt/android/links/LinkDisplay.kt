@@ -77,6 +77,12 @@ object LinkDisplay {
     fun gotLines(g: LinkGroup, zone: ZoneId = ZoneId.systemDefault()): List<String> =
         g.got.map { gotOf(it, stamp(it.at, zone)) }
 
+    /** All its notes, one a line; "" when it has none. */
+    fun note(g: LinkGroup): String = g.notes.distinct().joinToString("\n")
+
+    /** What leaves when it is shared: the note, then the link. */
+    fun shared(g: LinkGroup): String = listOf(note(g), g.url).filter { it.isNotBlank() }.joinToString("\n")
+
     /** The URL without its scheme. */
     fun bare(url: String): String = url.replaceFirst(Regex("^https?://", RegexOption.IGNORE_CASE), "")
 

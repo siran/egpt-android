@@ -56,6 +56,8 @@ import app.egpt.android.net.describeError
 import app.egpt.android.net.fallbackUrl
 import app.egpt.android.net.normalizeUrl
 import app.egpt.android.notify.Diag
+import app.egpt.android.links.LinkDisplay
+import app.egpt.android.links.LinkGroup
 import app.egpt.android.links.LinkNoteEdit
 import app.egpt.android.links.LinkNoteTarget
 import app.egpt.android.links.LinksLog
@@ -918,14 +920,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         info.value = str(R.string.copied)
     }
 
-    /** Android's chooser with the text; eGPT itself is left out of it. */
-    /** A saved link to a being or a group: straight to the destinations. */
-    fun sendLink(url: String) {
-        share(Shared(url, emptyList()))
+    /** A saved link to a being or a group, its note filled in: straight to the destinations. */
+    fun sendLink(g: LinkGroup) {
+        share(Shared(g.url, emptyList()))
+        shareDraft.note = LinkDisplay.note(g)
         shareDraft.direct = true
         shareDraft.picking = true
     }
 
+    /** Android's chooser with the text; eGPT itself is left out of it. */
     fun shareText(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
         val chooser = Intent.createChooser(send, null)
