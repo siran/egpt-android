@@ -236,6 +236,9 @@ class NodeApi(baseUrl: String, private val token: String?) {
         }
     }
 
+    /** How far the operator has read, {key: [ts, n]} (operator devices; older nodes: 404). */
+    suspend fun seen(): JSONObject? = JSONObject(call(req("/app/seen"))).optJSONObject("seen")
+
     suspend fun chats(): List<ChatInfo> {
         val a = JSONArray(call(req("/app/chats")))
         return (0 until a.length()).map { chat(a.getJSONObject(it)) }
@@ -505,13 +508,14 @@ class NodeApi(baseUrl: String, private val token: String?) {
     }
 
     /** Node-wide event stream for notifications; resumes after `since`. */
-    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false, health: Boolean = false): EventSource {
+    fun openEvents(since: String, listener: EventSourceListener, notes: Boolean = false, phone: Boolean = false, plugins: Boolean = false, health: Boolean = false, seen: Boolean = false): EventSource {
         val q = listOfNotNull(
             if (since.isNotBlank()) "since=${enc(since)}" else null,
             if (notes) "notes=1" else null,
             if (phone) "phone=1" else null,
             if (plugins) "plugins=1" else null,
-            if (health) "health=1" else null
+            if (health) "health=1" else null,
+            if (seen) "seen=1" else null
         ).joinToString("&")
         val rb = req("/app/events" + if (q.isNotEmpty()) "?$q" else "")
             .header("Accept", "text/event-stream")

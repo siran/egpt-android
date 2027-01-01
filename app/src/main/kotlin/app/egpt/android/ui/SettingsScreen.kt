@@ -366,7 +366,7 @@ fun SettingsPage(vm: AppViewModel, nodeId: String, route: String, close: () -> U
         onDispose { holder.onSettingsClose = null }
     }
     // While the page is not up, there is no page Back: this one is the app's.
-    if (state != WebState.Ready) Header(route.replaceFirstChar { it.uppercase() }, onBack = close)
+    if (state != WebState.Ready) Header(route.replace('-', ' ').replaceFirstChar { it.uppercase() }, onBack = close)
     WebContent(vm, holder, allowSwitch = false, pageBack = false)
 }
 

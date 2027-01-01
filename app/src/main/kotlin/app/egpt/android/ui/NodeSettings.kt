@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.egpt.android.AppViewModel
@@ -124,6 +125,8 @@ internal fun NodePage(vm: AppViewModel, n: Pairing, openStatus: (String) -> Unit
             CardRow(stringResource(R.string.scripts), icon = rememberVectorPainter(Icons.AutoMirrored.Filled.List), onClick = { openPage(n.id, "scripts") })
             RowDivider()
             CardRow(stringResource(R.string.paired_phones), icon = rememberVectorPainter(Icons.Filled.Phone), onClick = { openPage(n.id, "devices") })
+            RowDivider()
+            CardRow(stringResource(R.string.voice_buttons), icon = painterResource(R.drawable.ic_set_voices), onClick = { openPage(n.id, "voice-buttons") })
             RowDivider()
         }
         CardRow(
