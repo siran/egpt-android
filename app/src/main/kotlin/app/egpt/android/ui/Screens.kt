@@ -2,6 +2,7 @@ package app.egpt.android.ui
 
 import app.egpt.android.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -70,9 +71,10 @@ fun Header(title: String, onBack: (() -> Unit)? = null, actions: @Composable () 
 
 @Composable
 fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close: () -> Unit) {
-    var noteId by remember { mutableStateOf(id) }
+    // Saved: a new note's id must come back with the screen after the camera app.
+    var noteId by rememberSaveable { mutableStateOf(id) }
     // A diary day not yet written opens on its heading, which alone is not saved.
-    val st = remember { EditorState(id?.let { vm.notes.get(it)?.text ?: DiaryLogic.dateOfId(it)?.let(DiaryLogic::newBody) } ?: "") }
+    val st = remember { EditorState(noteId?.let { vm.notes.get(it)?.text ?: DiaryLogic.dateOfId(it)?.let(DiaryLogic::newBody) } ?: "") }
     var preview by rememberSaveable(id) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -113,7 +115,9 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
         }
     }
 
-    val image = rememberImageInsert(vm, st) {
+    val noText = pluralStringResource(R.plurals.note_photos, 1)
+    val image = rememberImageInsert(vm, st, ::persist) {
+        if (st.text.isBlank()) st.replaceText(textForPicture(st.text, noteId?.let { vm.notes.get(it)?.text }, noText))
         persist()
         noteId?.also { if (vm.notes.get(it) == null) vm.notes.save(it, st.text) }
     }
@@ -146,7 +150,7 @@ fun NoteEditScreen(vm: AppViewModel, id: String?, quick: Boolean = false, close:
                 modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(focus), placeholder = { Text(stringResource(R.string.write_note)) }
             )
             if (image.busy) Text(stringResource(R.string.editor_image_uploading), style = MaterialTheme.typography.bodySmall)
-            EditorToolbar(st, if (quick) null else image.launch, image.busy)
+            EditorToolbar(st, if (quick) null else image.launch, image.busy, onCamera = if (quick) null else image.camera)
         }
         if (pairing != null) {
             Row {

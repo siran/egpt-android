@@ -355,6 +355,8 @@
     <string name="editor_link">Link</string>
     <string name="editor_code">Code</string>
     <string name="editor_image">Insert image</string>
+    <string name="editor_camera">Take a photo</string>
+    <string name="camera_note_waiting">Photo saved. It goes into the note when the home node answers.</string>
     <string name="editor_image_uploading">Uploading image…</string>
     <string name="editor_image_failed">Could not add the image: %1$s</string>
     <string name="editor_image_offline">The home node does not answer; the note must be synced before a picture can be added.</string>
