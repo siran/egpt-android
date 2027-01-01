@@ -18,7 +18,7 @@ class ClearReadTest {
     private val chat = ChatRef("app:fake", "Fake chat", "fake", "", "node-fake", "lake")
     private val minute = 1_800_000_000_000L - 1_800_000_000_000L % 60_000
 
-    private fun message(seq: Long) = Message(seq = seq, id = "m$seq", from = "fake", text = "fake line $seq", ts = minute + seq * 1_000)
+    private fun message(seq: Long) = Message(seq = seq, id = "m$seq", from = "fake", text = "fake line $seq", ts = minute + seq * 1_000, edited = false)
 
     /** The texts showing, the summary's left out. */
     private fun texts() = ctx.getSystemService(NotificationManager::class.java).activeNotifications
