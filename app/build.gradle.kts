@@ -24,7 +24,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt() + 1
-        versionName = System.getenv("APP_VERSION") ?: "0.52.0"
+        versionName = System.getenv("APP_VERSION") ?: "0.53.0"
     }
 
     val ksPath = System.getenv("KEYSTORE_PATH")
